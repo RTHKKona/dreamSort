@@ -237,3 +237,11 @@ $RECYCLE.BIN/
 
 # heartbeat file used by the freeze watchdog
 *.log.beat
+
+# files the app writes while running (settings, caches, downloads, logs)
+/config.json
+/config.json.bak
+/update_cache/
+/downloads/
+*.log
+*.log.beat
