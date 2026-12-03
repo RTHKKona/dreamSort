@@ -3,7 +3,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QApplication, QHeaderView, QListWidgetItem, QPushButton,
@@ -185,3 +185,37 @@ class QueueTests(unittest.TestCase):
                                       "Start download queue", "Close")]
         self.assertEqual(
             texts, ["Add to queue", "Start download queue", "Close"])
+
+
+class DisposeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_dispose_waits_for_running_threads_before_deleting(self):
+        import time
+        from PySide6.QtCore import QEventLoop, QTimer
+        from shiboken6 import isValid
+        from dreamsort.workers.thread_worker import run_in_thread
+
+        dialog = GameBananaCatalogDialog(None, object())
+        thread, _worker = run_in_thread(dialog, time.sleep, 0.4)
+        dialog.dispose()
+
+        self.assertTrue(isValid(dialog))
+        self.assertTrue(thread.isRunning())
+
+        loop = QEventLoop()
+        QTimer.singleShot(1500, loop.quit)
+        loop.exec()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertFalse(isValid(dialog))
+
+    def test_dispose_without_threads_deletes_immediately(self):
+        from PySide6.QtCore import QEvent
+        from shiboken6 import isValid
+
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog.dispose()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertFalse(isValid(dialog))

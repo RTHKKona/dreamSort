@@ -526,6 +526,23 @@ class GameBananaCatalogDialog(QDialog):
                              "The image format is invalid.")
         return image
 
+    def dispose(self):
+        # Close/reject never reach closeEvent, and deleting the dialog while a
+        # request is in flight destroys its QThread children mid-run (abort).
+        # Ignore late results and delete once every thread has finished.
+        self._search_generation += 1
+        self._selected_mod_id = ""
+        self.hide()
+        if not self._active_threads:
+            self.deleteLater()
+            return
+        for thread, _worker in list(self._active_threads):
+            thread.finished.connect(self._delete_when_idle)
+
+    def _delete_when_idle(self):
+        if not self._active_threads:
+            self.deleteLater()
+
     def closeEvent(self, event):
         if any(thread.isRunning() for thread, _worker in self._active_threads):
             self.status.setText("Waiting for the GameBanana request to finish…")

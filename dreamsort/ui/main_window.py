@@ -5915,7 +5915,7 @@ class MainWindow(QMainWindow):
         accepted = dialog.exec() == QDialog.Accepted
         self.gb_service.queue_changed.disconnect(sync_waiting)
         self._gb_catalog_dialog = None
-        dialog.deleteLater()
+        dialog.dispose()
         if accepted:
             self.gb_service.start_waiting()
 
