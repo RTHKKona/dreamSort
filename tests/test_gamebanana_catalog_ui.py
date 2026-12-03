@@ -5,7 +5,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QHeaderView, QTableWidgetItem
+from PySide6.QtWidgets import (
+    QApplication, QHeaderView, QListWidgetItem, QPushButton,
+    QTableWidgetItem)
 
 from dreamsort.ui.gamebanana_catalog import (
     DEFAULT_COLUMN_WIDTHS, PREVIEW_ROW_MARGIN, PREVIEW_SIZE,
@@ -129,3 +131,56 @@ class GameBananaCatalogUiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _show(self, dialog, mod_id, name, files):
+        dialog._selected_mod_id = mod_id
+        dialog._profile = {"name": name}
+        dialog.files.clear()
+        for index, file_id in enumerate(files):
+            item = QListWidgetItem("file %s" % file_id, dialog.files)
+            item.setData(Qt.UserRole, file_id)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if index == 0 else Qt.Unchecked)
+        dialog._update_download_state()
+
+    def test_queue_collects_files_across_mods(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        self.assertFalse(dialog.queue_btn.isEnabled())
+        self.assertFalse(dialog.download_btn.isEnabled())
+
+        self._show(dialog, "1", "First", ["10", "11"])
+        self.assertTrue(dialog.queue_btn.isEnabled())
+        dialog._add_to_queue()
+        self.assertFalse(dialog.queue_btn.isEnabled())
+        self.assertTrue(dialog.download_btn.isEnabled())
+        self.assertEqual(dialog.queue_label.text(), "Queue: 1 file")
+
+        self._show(dialog, "2", "Second", ["20"])
+        dialog._accept_selection()
+
+        self.assertEqual(dialog.selected_downloads,
+                         [("1", "10"), ("2", "20")])
+        self.assertEqual(dialog.result(), dialog.DialogCode.Accepted)
+
+    def test_duplicates_are_not_queued_twice(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        self._show(dialog, "1", "First", ["10"])
+        dialog._add_to_queue()
+        self._show(dialog, "1", "First", ["10"])
+        dialog._add_to_queue()
+        dialog._accept_selection()
+        self.assertEqual(dialog.selected_downloads, [("1", "10")])
+
+    def test_buttons_order_matches_layout(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        texts = [button.text() for button in dialog.findChildren(QPushButton)
+                 if button.text() in ("Add to queue",
+                                      "Download selected files", "Close")]
+        self.assertEqual(
+            texts, ["Add to queue", "Download selected files", "Close"])

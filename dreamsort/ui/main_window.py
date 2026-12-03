@@ -5919,7 +5919,7 @@ class MainWindow(QMainWindow):
         if self.view is None:
             return
         dialog = GameBananaCatalogDialog(self, self.gb_service.client)
-        if dialog.exec() != QDialog.Accepted or not dialog.selected_file_ids:
+        if dialog.exec() != QDialog.Accepted or not dialog.selected_downloads:
             dialog.deleteLater()
             return
         if self.view.mode == "recomp":
@@ -5933,10 +5933,9 @@ class MainWindow(QMainWindow):
                 "Select a valid mods folder before downloading a mod.")
             return
 
-        mod_id = dialog.selected_mod_id
         self._gb_catalog_queue = [
             "https://gamebanana.com/mmdl/%s,Mod,%s" % (file_id, mod_id)
-            for file_id in dialog.selected_file_ids
+            for mod_id, file_id in dialog.selected_downloads
         ]
         self._gb_catalog_active = False
         dialog.deleteLater()

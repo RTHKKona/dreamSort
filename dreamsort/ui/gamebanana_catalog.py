@@ -115,6 +115,8 @@ class GameBananaCatalogDialog(QDialog):
         self._search_generation = 0
         self._gallery_images = {}
         self.selected_file_ids = []
+        self.selected_downloads = []
+        self._queue = []
         self.setWindowTitle("Download from GameBanana")
         self.setModal(True)
         self.resize(1120, 720)
@@ -205,11 +207,17 @@ class GameBananaCatalogDialog(QDialog):
         layout.addWidget(self.status)
 
         buttons = QHBoxLayout()
+        self.queue_label = QLabel("", self)
+        buttons.addWidget(self.queue_label)
+        buttons.addStretch(1)
+        self.queue_btn = QPushButton("Add to queue", self)
+        self.queue_btn.setEnabled(False)
+        self.queue_btn.clicked.connect(self._add_to_queue)
+        buttons.addWidget(self.queue_btn)
         self.download_btn = QPushButton("Download selected files", self)
         self.download_btn.setEnabled(False)
         self.download_btn.clicked.connect(self._accept_selection)
         buttons.addWidget(self.download_btn)
-        buttons.addStretch(1)
         close = QPushButton("Close", self)
         close.clicked.connect(self.reject)
         buttons.addWidget(close)
@@ -224,7 +232,7 @@ class GameBananaCatalogDialog(QDialog):
         self._profile = None
         self._selected_mod_id = ""
         self.files.clear()
-        self.download_btn.setEnabled(False)
+        self._update_download_state()
         self._clear_gallery("Select a mod to view its images.")
         run_in_thread(self, self.client.search_mods, query,
                       on_done=self._show_results,
@@ -277,7 +285,7 @@ class GameBananaCatalogDialog(QDialog):
         self._selected_mod_id = str(mod_id)
         self.files.clear()
         self._profile = None
-        self.download_btn.setEnabled(False)
+        self._update_download_state()
         self._clear_gallery("Loading images…")
         self.title.setText("Loading mod details…")
         self.description.clear()
@@ -331,20 +339,56 @@ class GameBananaCatalogDialog(QDialog):
         self.status.setText("")
         self._update_download_state()
 
+    def _checked_files(self):
+        if self._profile is None:
+            return []
+        mod_id = self._selected_mod_id
+        name = self._profile.get("name") or mod_id
+        return [(mod_id, self.files.item(i).data(Qt.UserRole), name)
+                for i in range(self.files.count())
+                if self.files.item(i).checkState() == Qt.Checked]
+
     def _update_download_state(self, *_args):
-        self.download_btn.setEnabled(
-            self._profile is not None
-            and any(self.files.item(i).checkState() == Qt.Checked
-                    for i in range(self.files.count())))
+        has_checked = bool(self._checked_files())
+        self.queue_btn.setEnabled(has_checked)
+        self.download_btn.setEnabled(has_checked or bool(self._queue))
+        count = len(self._queue)
+        self.queue_label.setText(
+            "Queue: %d file%s" % (count, "" if count == 1 else "s")
+            if count else "")
+        self.queue_label.setToolTip("\n".join(
+            "%s (file %s)" % (name, file_id)
+            for _mod, file_id, name in self._queue))
+
+    def _add_to_queue(self):
+        queued = {(mod_id, file_id) for mod_id, file_id, _name in self._queue}
+        added = 0
+        for entry in self._checked_files():
+            if entry[:2] not in queued:
+                self._queue.append(entry)
+                queued.add(entry[:2])
+                added += 1
+        for index in range(self.files.count()):
+            self.files.item(index).setCheckState(Qt.Unchecked)
+        self.status.setText(
+            "%d file(s) added to the queue." % added if added
+            else "Those files are already in the queue.")
+        self._update_download_state()
 
     def _accept_selection(self):
-        self.selected_file_ids = [
-            self.files.item(i).data(Qt.UserRole)
-            for i in range(self.files.count())
-            if self.files.item(i).checkState() == Qt.Checked
-        ]
-        if self.selected_file_ids:
-            self.accept()
+        # the queue plus whatever is still checked on the current mod
+        downloads = list(self._queue)
+        queued = {(mod_id, file_id) for mod_id, file_id, _name in downloads}
+        for entry in self._checked_files():
+            if entry[:2] not in queued:
+                downloads.append(entry)
+        if not downloads:
+            return
+        self.selected_downloads = [
+            (mod_id, file_id) for mod_id, file_id, _name in downloads]
+        self.selected_file_ids = [file_id for _mod, file_id in
+                                  self.selected_downloads]
+        self.accept()
 
     @property
     def selected_mod_id(self):
