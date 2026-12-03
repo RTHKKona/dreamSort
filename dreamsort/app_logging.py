@@ -8,6 +8,8 @@ from __future__ import annotations
 import faulthandler
 import logging
 import os
+import shutil
+import subprocess
 import sys
 import time
 from logging.handlers import RotatingFileHandler
@@ -178,13 +180,44 @@ def _qt_level(mode):
 
 
 FREEZE_SECONDS = 5
-_watchdog = {"file": None, "timer": None, "beat": None}
+_watchdog = {"file": None, "timer": None, "beat": None, "beat_file": None}
+
+# separate process: it keeps running when the app deadlocks (even on the GIL)
+# and records the native stacks that faulthandler cannot see
+_NATIVE_WATCHER = """
+import os, subprocess, sys, time
+pid, beat, log = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+dumped = None
+while True:
+    time.sleep(1)
+    try:
+        os.kill(pid, 0)
+        stamp = os.stat(beat).st_mtime
+    except OSError:
+        break
+    if time.time() - stamp < 8 or dumped == stamp:
+        continue
+    dumped = stamp
+    try:
+        out = subprocess.run(
+            ["gdb", "-batch", "-p", str(pid), "-ex", "thread apply all bt"],
+            capture_output=True, text=True, timeout=90).stdout
+    except Exception as exc:
+        out = "gdb failed: %s" % exc
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write("\\nNative stacks of a frozen GUI (gdb):\\n" + out + "\\n")
+"""
 
 
 def _heartbeat():
     now = time.monotonic()
     previous = _watchdog["beat"]
     _watchdog["beat"] = now
+    if _watchdog["beat_file"]:
+        try:
+            os.utime(_watchdog["beat_file"])
+        except OSError:
+            pass
     if previous is not None and now - previous > FREEZE_SECONDS:
         warning("GUI thread was blocked for %.1f s (stacks above)",
                 now - previous)
@@ -205,9 +238,34 @@ def start_freeze_watchdog(parent=None):
         _watchdog["file"] = open(path, "a", encoding="utf-8")
     except OSError:
         return
+    _start_native_watcher(path)
     timer = QTimer(parent)
     timer.setInterval(1000)
     timer.timeout.connect(_heartbeat)
     timer.start()
     _watchdog["timer"] = timer
     _heartbeat()
+
+
+def _start_native_watcher(log_path):
+    # linux source runs only; a descendant may ptrace its parent's children
+    # only under ptrace_scope 1, so gdb is run from a child of this app
+    if (not sys.platform.startswith("linux") or getattr(sys, "frozen", False)
+            or not shutil.which("gdb")):
+        return
+    beat_file = log_path + ".beat"
+    try:
+        with open(beat_file, "a"):
+            pass
+        # yama ptrace_scope=1 only lets gdb attach if we name a ptracer;
+        # PR_SET_PTRACER_ANY applies to this process only
+        import ctypes
+        ctypes.CDLL(None).prctl(0x59616D61, ctypes.c_ulong(-1))
+        subprocess.Popen(
+            [sys.executable, "-c", _NATIVE_WATCHER, str(os.getpid()),
+             beat_file, log_path],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+    except (OSError, AttributeError):
+        return
+    _watchdog["beat_file"] = beat_file
