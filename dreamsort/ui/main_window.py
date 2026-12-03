@@ -1656,29 +1656,32 @@ class DreamSortView(QWidget):
         analyzer = self.recomp
         ordered = analyzer.get_ordered_mods()
 
-        # all mods
-        all_section = CollapsibleSection(
-            "All Mods (%d)" % len(ordered), collapsed=True, body=ModListWidget())
-        all_section.body.dropPaths.connect(self._on_paths_dropped)
-        self._build_recomp_mod_rows(all_section.body, ordered, analyzer,
-                                    draggable=False, primary=False)
-        self.list_widget.add_item(all_section)
+        # every mod takes part in the load order, plugin-only ones included
+        order_section = CollapsibleSection(
+            "Mods (%d)" % len(ordered), body=ModListWidget())
+        order_section.body.dropPaths.connect(self._on_paths_dropped)
+        order_section.body.reorderRequested.connect(
+            lambda mod_id, index: self._on_reorder_requested(
+                mod_id, index, order_section.body))
+        self._build_recomp_mod_rows(order_section.body, ordered, analyzer,
+                                    draggable=True, primary=True)
+        if not ordered:
+            order_section.body.add_item(self._empty_label("(no mods)"))
+        self.list_widget.add_item(order_section)
+        self.recomp_mods_section = order_section
 
-        # romfs mods
+        # romfs mods, a read-only view of the list above
         romfs_mods = [(n, d) for n, d in ordered if d.get("has_romfs")]
         romfs_section = CollapsibleSection(
-            "romFS Mods (%d)" % len(romfs_mods), body=ModListWidget())
+            "romFS Mods (%d)" % len(romfs_mods), collapsed=True,
+            body=ModListWidget())
         romfs_section.body.dropPaths.connect(self._on_paths_dropped)
-        romfs_section.body.reorderRequested.connect(
-            lambda mod_id, index: self._on_reorder_requested(
-                mod_id, index, romfs_section.body))
         self._build_recomp_mod_rows(romfs_section.body, romfs_mods, analyzer,
-                                    draggable=True, primary=True)
+                                    draggable=False, primary=False)
         if not romfs_mods:
             romfs_section.body.add_item(
                 self._empty_label("(no mods with romFS content)"))
         self.list_widget.add_item(romfs_section)
-        self.recomp_mods_section = romfs_section
 
         # forge plugins
         plugins_section = CollapsibleSection(
