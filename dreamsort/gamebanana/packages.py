@@ -191,9 +191,21 @@ def inspect_package_groups(path, profile=None):
     ]
     mod_groups = [group for group in groups.values()
                   if group["install_kind"] == "mod"]
+    owned_prefixes = [group["member_prefix"].rstrip("/") + "/"
+                      for group in groups.values() if group["member_prefix"]]
+    # a manifest inside another group's folder belongs to that group
+    loose_manifests = [
+        name for name in manifests
+        if not any(name.replace("\\", "/").startswith(prefix)
+                   for prefix in owned_prefixes)]
     for group in mod_groups:
+        own = group["member_prefix"].rstrip("/") + "/"
         group["member_paths"].extend(
-            name for name in manifests if name not in group["member_paths"])
+            name for name in manifests
+            if name not in group["member_paths"]
+            and (name in loose_manifests
+                 or (group["member_prefix"]
+                     and name.replace("\\", "/").startswith(own))))
         group["has_manifest"] = _has_root_manifest(
             group["member_paths"], group["member_prefix"])
 
