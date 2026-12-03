@@ -61,3 +61,20 @@ class HeldQueueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RemoveTests(HeldQueueTests):
+    def test_remove_drops_waiting_and_finished_but_not_running(self):
+        self._enqueue("1", hold=True)
+        self._enqueue("2", hold=True)
+        first, second = [entry["id"] for entry in self.service.entries()]
+        self.assertTrue(self.service.remove_download(first))
+        self.assertEqual(self.service.waiting_count(), 1)
+
+        self.service.entries()[0]["status"] = "downloading"
+        self.assertFalse(self.service.remove_download(second))
+        self.assertEqual(len(self.service.entries()), 1)
+
+        self.service.entries()[0]["status"] = "error"
+        self.assertTrue(self.service.remove_download(second))
+        self.assertEqual(self.service.entries(), [])

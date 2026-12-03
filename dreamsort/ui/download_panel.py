@@ -1,8 +1,9 @@
 # download queue panel
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -48,6 +49,9 @@ class DownloadQueuePanel(QWidget):
                                  % Colors.TEXT_MUTED)
         header.addWidget(self.title)
         header.addStretch(1)
+        self.start_btn = QPushButton("Start download queue", self)
+        self.start_btn.clicked.connect(self.service.start_waiting)
+        header.addWidget(self.start_btn)
         self.clear_btn = QPushButton("Clear finished", self)
         self.clear_btn.setFixedWidth(120)
         self.clear_btn.clicked.connect(self.service.clear_finished)
@@ -57,6 +61,10 @@ class DownloadQueuePanel(QWidget):
         self.list = QListWidget(self)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
+        self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        QShortcut(QKeySequence(Qt.Key_Delete), self.list,
+                  activated=self._remove_selected,
+                  context=Qt.WidgetShortcut)
         layout.addWidget(self.list, 1)
 
         service.queue_changed.connect(self.refresh)
@@ -83,6 +91,15 @@ class DownloadQueuePanel(QWidget):
         active = self.service.active_count()
         suffix = " (%d active)" % active if active else ""
         self.title.setText("DOWNLOADS%s" % suffix)
+        waiting = self.service.waiting_count()
+        self.start_btn.setEnabled(waiting > 0)
+        self.start_btn.setText(
+            "Start download queue (%d)" % waiting if waiting
+            else "Start download queue")
+
+    def _remove_selected(self):
+        for item in self.list.selectedItems():
+            self.service.remove_download(item.data(Qt.UserRole))
 
     def _add_row(self, entry):
         item = QListWidgetItem()
@@ -142,6 +159,9 @@ class DownloadQueuePanel(QWidget):
         if entry["status"] in ("waiting", "queued", "downloading"):
             menu.addAction("Cancel",
                            lambda: self.service.cancel_download(entry["id"]))
+        if entry["status"] != "downloading":
+            menu.addAction("Remove from queue",
+                           lambda: self.service.remove_download(entry["id"]))
         menu.addAction("Open downloads folder", self.open_folder_requested.emit)
         menu.exec(self.list.viewport().mapToGlobal(pos))
 

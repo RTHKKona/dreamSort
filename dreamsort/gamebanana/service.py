@@ -317,6 +317,16 @@ class GameBananaService(QObject):
             self._pump()
         self.queue_changed.emit()
 
+    def remove_download(self, entry_id):
+        # a running download must be canceled first: its worker still reports
+        # back through the entry, which has to stay until it finishes
+        entry = self._entry_by_id(entry_id)
+        if entry is None or entry["status"] == "downloading":
+            return False
+        self._queue.remove(entry)
+        self.queue_changed.emit()
+        return True
+
     def mark_installed(self, entry_id):
         entry = self._entry_by_id(entry_id)
         if entry is not None:
