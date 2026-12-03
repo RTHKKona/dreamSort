@@ -4,6 +4,8 @@ import json
 import os
 import random
 import time
+from datetime import datetime, timezone
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -11,7 +13,16 @@ import urllib.request
 from .urls import page_url
 
 API_BASE = "https://gamebanana.com/apiv11/Mod/%s/ProfilePage"
+SEARCH_BASE = "https://gamebanana.com/apiv11/Mod/Index"
 FILE_URL = "https://gamebanana.com/dl/%s"
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_PREVIEW_IMAGE_BYTES = 2 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {
+    "image/gif", "image/jpeg", "image/png", "image/webp",
+}
+MHGU_GAME_ID = "17088"
+SEARCH_PAGE_SIZE = 50
+SEARCH_MAX_PAGES = 10
 USER_AGENT = "dreamSort/7.2 (mod manager; https://gamebanana.com/tools/20124)"
 JITTER = (0.8, 1.5)
 
@@ -25,6 +36,14 @@ class GBError(Exception):
         self.retryable = retryable
         self.gone = gone            # 404 / 410, never retried
         self.retry_after = retry_after
+
+
+class _ImageRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers,
+                         new_url):
+        GameBananaClient._validate_image_url(new_url)
+        return super().redirect_request(
+            request, response, code, message, headers, new_url)
 
 
 def _retry_after(headers):
@@ -68,6 +87,63 @@ class GameBananaClient:
     def fetch_profile(self, mod_id):
         return self.fetch_profile_meta(mod_id)[0]
 
+    def search_mods(self, query="", limit=30):
+        query = str(query or "").strip().casefold()
+        limit = max(1, min(int(limit), 100))
+        page_count = SEARCH_MAX_PAGES if query else 1
+        matches = []
+        seen = set()
+
+        for page in range(1, page_count + 1):
+            params = urllib.parse.urlencode({
+                "_aFilters[Generic_Game]": MHGU_GAME_ID,
+                "_nPage": page,
+                "_nPerpage": SEARCH_PAGE_SIZE,
+            })
+            data, _meta = self._request_json(
+                "%s?%s" % (SEARCH_BASE, params))
+            records = data.get("_aRecords") if isinstance(data, dict) else None
+            if not isinstance(records, list):
+                raise GBError("GameBanana returned an invalid mod list.")
+
+            for record in records:
+                if not isinstance(record, dict):
+                    continue
+                mod_id = _text(record.get("_idRow"))
+                name = _text(record.get("_sName"))
+                if not mod_id.isdigit() or not name or mod_id in seen:
+                    continue
+                tags = record.get("_aTags") or []
+                searchable = " ".join(
+                    [name] + [_text(tag) for tag in tags
+                              if isinstance(tag, (str, int, float))]
+                ).casefold()
+                if query and query not in searchable:
+                    continue
+                seen.add(mod_id)
+                preview, _screenshots = _preview_media(
+                    record, thumbnail=True)
+                matches.append({
+                    "mod_id": mod_id,
+                    "name": name,
+                    "updated_at": _format_timestamp(
+                        record.get("_tsDateModified")),
+                    "page_url": _text(record.get("_sProfileUrl"))
+                                or page_url(mod_id),
+                    "preview_image_url": preview,
+                })
+                if len(matches) >= limit:
+                    return matches
+
+            metadata = data.get("_aMetadata") or {}
+            try:
+                page_size = int(metadata.get("_nPerpage") or SEARCH_PAGE_SIZE)
+            except (AttributeError, TypeError, ValueError):
+                page_size = SEARCH_PAGE_SIZE
+            if not records or len(records) < page_size:
+                break
+        return matches
+
     def fetch_profile_meta(self, mod_id, force=False):
         # profile plus the response facts worth caching
         mod_id = str(mod_id)
@@ -79,6 +155,68 @@ class GameBananaClient:
         meta["fetched_at"] = int(time.time())
         self._cache[mod_id] = (time.time() + self.cache_ttl, profile, meta)
         return profile, meta
+
+    def fetch_image(self, image_url, max_bytes=MAX_IMAGE_BYTES):
+        _validate_image_url(image_url)
+        try:
+            max_bytes = max(1, min(int(max_bytes), MAX_IMAGE_BYTES))
+        except (TypeError, ValueError):
+            raise ValueError("Image size limit must be a positive integer.")
+        request = urllib.request.Request(
+            image_url, headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "image/*",
+            })
+        opener = urllib.request.build_opener(_ImageRedirectHandler())
+        try:
+            with opener.open(request, timeout=self.timeout) as response:
+                _validate_image_url(response.geturl())
+                content_type = response.headers.get_content_type().casefold()
+                if content_type not in ALLOWED_IMAGE_TYPES:
+                    raise GBError(
+                        "GameBanana returned an unsupported image format.",
+                        retryable=False)
+                content_length = response.headers.get("Content-Length")
+                if content_length:
+                    try:
+                        if int(content_length) > max_bytes:
+                            if max_bytes < MAX_IMAGE_BYTES:
+                                raise GBError(
+                                    "The GameBanana image exceeds the "
+                                    "requested size limit.",
+                                    retryable=False)
+                            raise GBError(
+                                "The GameBanana image exceeds 20 MiB.",
+                                retryable=False)
+                    except ValueError as exc:
+                        raise GBError(
+                            "GameBanana returned an invalid image size.",
+                            retryable=False) from exc
+                chunks = []
+                total = 0
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        if max_bytes < MAX_IMAGE_BYTES:
+                            raise GBError(
+                                "The GameBanana image exceeds the requested "
+                                "size limit.",
+                                retryable=False)
+                        raise GBError(
+                            "The GameBanana image exceeds 20 MiB.",
+                            retryable=False)
+                    chunks.append(chunk)
+        except GBError:
+            raise
+        except (urllib.error.URLError, http.client.HTTPException,
+                TimeoutError, OSError) as exc:
+            raise GBError("Could not load a GameBanana image: %s" % exc) from exc
+        if total == 0:
+            raise GBError("GameBanana returned an empty image.", retryable=False)
+        return b"".join(chunks)
 
     def _request_json(self, url):
         # one request, retried only when the failure looks temporary
@@ -171,6 +309,7 @@ class GameBananaClient:
                 "name": _text(item.get("_sFile")),
                 "size": int(item.get("_nFilesize") or 0),
                 "date": _text(item.get("_tsDateAdded")),
+                "version": _text(item.get("_sVersion")),
                 "md5": _text(item.get("_sMd5Checksum")),
                 "url": _text(item.get("_sDownloadUrl"))
                        or (FILE_URL % file_id if file_id else ""),
@@ -178,12 +317,13 @@ class GameBananaClient:
             })
         game = raw.get("_aGame")
         game = game if isinstance(game, dict) else {}
+        preview, screenshots = _preview_media(raw)
         return {
             "mod_id": str(mod_id),
             "name": _text(raw.get("_sName"), "Unknown mod"),
             "author": author,
             "version": _text(raw.get("_sVersion")),
-            "updated_at": _text(raw.get("_tsDateModified")),
+            "updated_at": _format_timestamp(raw.get("_tsDateModified")),
             "page_url": _text(raw.get("_sProfileUrl")) or page_url(mod_id),
             "game": {
                 "id": _text(game.get("_idRow")),
@@ -192,6 +332,70 @@ class GameBananaClient:
             },
             "category": _name_of(raw.get("_aCategory")),
             "super_category": _name_of(raw.get("_aSuperCategory")),
+            "description": _text(raw.get("_sDescription")),
+            "text": _text(raw.get("_sText")),
+            "preview_image_url": preview,
+            "screenshot_urls": screenshots,
             "files": files,
             "remote_install": remote_install,
         }
+
+
+def _preview_media(raw, thumbnail=False):
+    media = raw.get("_aPreviewMedia")
+    images = media.get("_aImages") if isinstance(media, dict) else None
+    if not isinstance(images, list):
+        return "", []
+    urls = []
+    for image in images:
+        if not isinstance(image, dict):
+            continue
+        base = _text(image.get("_sBaseUrl")).rstrip("/")
+        if thumbnail:
+            filename = (_text(image.get("_sFile220"))
+                        or _text(image.get("_sFile100"))
+                        or _text(image.get("_sFile530"))
+                        or _text(image.get("_sFile")))
+        else:
+            filename = (_text(image.get("_sFile"))
+                        or _text(image.get("_sFile530"))
+                        or _text(image.get("_sFile220"))
+                        or _text(image.get("_sFile100")))
+        if base and filename:
+            url = urllib.parse.urljoin(
+                base.rstrip("/") + "/",
+                urllib.parse.quote(filename.lstrip("/"), safe="-_."))
+            try:
+                _validate_image_url(url)
+            except GBError:
+                continue
+            if url not in urls:
+                urls.append(url)
+    return (urls[0] if urls else ""), urls
+
+
+def _validate_image_url(url):
+    parsed = urllib.parse.urlsplit(str(url or ""))
+    try:
+        trusted = (parsed.scheme == "https"
+                   and parsed.hostname == "images.gamebanana.com"
+                   and not parsed.username and not parsed.password
+                   and parsed.port in (None, 443))
+    except ValueError:
+        trusted = False
+    if not trusted:
+        raise GBError("GameBanana provided an untrusted image URL.",
+                      retryable=False)
+
+
+def _format_timestamp(value):
+    try:
+        timestamp = int(value)
+    except (TypeError, ValueError):
+        return _text(value)
+    if timestamp <= 0:
+        return ""
+    try:
+        return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""

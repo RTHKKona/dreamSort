@@ -23,11 +23,34 @@ def _file_id(file):
         return 0
 
 
-def _usable_files(page):
-    # files we could actually open once downloaded
+def current_files(page):
+    # files from the current GameBanana release that we can install
     files = page.get("files") if isinstance(page, dict) else None
-    return [file for file in (files or [])
-            if archive_usable(file.get("name"))]
+    usable = [file for file in (files or [])
+              if archive_usable(file.get("name"))]
+    if len(usable) < 2:
+        return usable
+
+    def key(file):
+        try:
+            file_id = int(file.get("id") or 0)
+        except (TypeError, ValueError):
+            file_id = 0
+        try:
+            date = int(file.get("date") or 0)
+        except (TypeError, ValueError):
+            date = 0
+        return date, file_id
+
+    newest = max(usable, key=key)
+    newest_version = _norm(newest.get("version"))
+    if newest_version:
+        current = [file for file in usable
+                   if _norm(file.get("version")) == newest_version]
+    else:
+        newest_date = key(newest)[0]
+        current = [file for file in usable if key(file)[0] == newest_date]
+    return _newest_first(current)
 
 
 def _newest_first(files):
@@ -63,7 +86,7 @@ def evaluate(record, page):
     # status, the file that would replace the installed one, other options
     if not record:
         return UNLINKED, None, []
-    usable = _usable_files(page)
+    usable = current_files(page)
     if not usable:
         return UNKNOWN, None, []
 
@@ -107,14 +130,14 @@ def evaluate(record, page):
 
 def known_ids_for(page, record=None):
     # ids visible now, so a later check can tell new from old
-    ids = {_norm(file.get("id")) for file in _usable_files(page)}
+    ids = {_norm(file.get("id")) for file in current_files(page)}
     ids |= _known_ids(record or {})
     return sorted(ids, key=_as_id)
 
 
 def pick_installable_file(page, record, want_id=None):
     # newest usable file, pinned to the one already installed when possible
-    files = _usable_files(page)
+    files = current_files(page)
     if not files:
         return None
     files = _newest_first(files)

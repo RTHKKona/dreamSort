@@ -27,10 +27,15 @@ from ..analyzers import trimmed as trimmed_arcs
 from ..analyzers import EdenAnalyzer, RecompAnalyzer, RyujinxAnalyzer
 from ..constants import Colors, VERSION
 from ..gamebanana.client import GameBananaClient
-from ..gamebanana.links import build_record, read_record, write_record
+from ..gamebanana.links import (
+    build_record, gamebanana_records, read_record, write_record,
+)
 from ..gamebanana import profiles as gb_profiles
+from ..gamebanana.packages import inspect_package_groups
 from ..gamebanana.service import GameBananaService
-from ..gamebanana.policy import mode_for_profile
+from ..gamebanana.policy import (
+    generated_manifest_metadata, is_recomp_module, mode_for_profile,
+)
 from ..gamebanana.updater import Updater
 from ..gamebanana.updates import known_ids_for, pick_installable_file
 from ..gamebanana.urls import page_url, parse_link
@@ -45,6 +50,7 @@ from ..rules import store as rules_store
 from ..rules.model import ModRules, clean_folder
 from ..rules.versions import satisfies
 from ..helpers.files import is_process_running, open_in_file_explorer
+from ..helpers.layout import is_mode_mismatch
 from ..install.commit import STAGING_PREFIX, recover_interrupted, sweep_dir
 from ..launchers import launch_eden, launch_recomp, launch_ryujinx
 from ..launchers import exit_codes
@@ -80,6 +86,9 @@ from .details_panel import (
 )
 from .download_panel import DownloadsDialog, DownloadQueuePanel
 from .dnd import MOD_ROW_MIME
+from .gamebanana_catalog import (
+    GameBananaCatalogDialog, GameBananaPackageDialog,
+)
 from .icons import action_icon, set_icon
 from .mod_list import ModListWidget, ModScrollArea
 from .mod_row import CheckMark, ChildRow, FileRow, ModRow
@@ -93,6 +102,7 @@ FILE_TAG_PRIORITY = {"conflict": 0, "enable_conflict": 1, "override": 2, "safe":
 
 # a dependency chip's mark follows its status colour
 DEP_MARKS = {Colors.CONFLICT: "\u2715", Colors.DRAG_HIGHLIGHT: "\u26a0"}
+ENGINE_MODULE_UPDATE_PREFIX = "engine_module:"
 
 
 def dep_note(text):
@@ -497,6 +507,8 @@ class DreamSortView(QWidget):
             return
         self._actions_wide = wide
         for button, text in ((self.import_mods_btn, "Import Mods"),
+                             (self.gamebanana_btn,
+                              "Download from GameBanana"),
                              (self.refresh_btn, "Refresh"),
                              (self.more_btn, "More")):
             button.setText(text if wide else "")
@@ -586,6 +598,13 @@ class DreamSortView(QWidget):
             "Install mods from files, folders or archives")
         self.import_mods_btn.clicked.connect(self.import_mods_popup)
         actions.addWidget(self.import_mods_btn)
+
+        self.gamebanana_btn = QPushButton("Download from GameBanana", bar)
+        set_icon(self.gamebanana_btn, "download")
+        self.gamebanana_btn.setToolTip(
+            "Search GameBanana and install selected MHGU mod files")
+        self.gamebanana_btn.clicked.connect(self.open_gamebanana_catalog)
+        actions.addWidget(self.gamebanana_btn)
 
         self.refresh_btn = QPushButton("Refresh", bar)
         set_icon(self.refresh_btn, "refresh")
@@ -920,10 +939,10 @@ class DreamSortView(QWidget):
         self.status_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout.addWidget(self.status_label, 1)
 
-        self.updates_btn = QPushButton("Updates", bar)
+        self.updates_btn = QPushButton("Check Updates", bar)
         self.updates_btn.setFixedWidth(120)
         self.updates_btn.setToolTip(
-            "GameBanana updates for the linked mods in this folder")
+            "Check linked GameBanana and GitHub mods for updates")
         self.updates_btn.clicked.connect(self.show_updates)
         layout.addWidget(self.updates_btn, 0)
 
@@ -3598,6 +3617,9 @@ class DreamSortView(QWidget):
         self._set_state("idle")
         if status:
             self._status(status)
+        window = self.window()
+        if window._gb_catalog_active:
+            window._finish_gb_catalog_install()
 
     def _build_install_jobs(self, context):
         items = context["items"]
@@ -3657,29 +3679,94 @@ class DreamSortView(QWidget):
                     continue
             else:
                 dest_name = stem
-            if update_dir and os.path.isdir(update_dir):
-                commit_target = os.path.dirname(update_dir)
-                commit_name = os.path.basename(update_dir)
-            else:
-                commit_target = target_dir
-                commit_name = dest_name
-                destination = os.path.join(target_dir, dest_name)
-                if os.path.exists(destination):
-                    if not dialogs.confirm(
-                            self, "Mod Already Exists",
-                            "'%s' already exists.\n\nOverwrite it?" % dest_name):
+            groups = gb_meta.get("selected_groups") or [{
+                "id": "__root__", "name": "Mod principal",
+                "member_prefix": "",
+                "install_kind": "mod",
+            }]
+            for group in groups:
+                install_kind = group.get("install_kind", "mod")
+                if install_kind == "unknown":
+                    raise ValueError(
+                        "Choose whether this GameBanana content is a mod or "
+                        "a Recomp Module before installing.")
+                if install_kind == "module" and self.mode != "recomp":
+                    raise ValueError(
+                        "Recomp Modules can only be installed in MHGU Recomp "
+                        "mode.")
+                group_record = dict(record) if record else None
+                group_id = str(group.get("id") or "__root__")
+                group_name = str(group.get("name") or "Mod principal")
+                if group_record and group_record.get("gb_mod_id"):
+                    group_record["gb_group_id"] = group_id
+                    group_record["gb_group_name"] = group_name
+
+                group_target = (self.recomp.engine_modules_path
+                                if install_kind == "module"
+                                else target_dir)
+                module_name = str(group.get("module_name") or "")
+                if install_kind == "module" and not module_name:
+                    raise ValueError(
+                        "Could not determine the Recomp Module name from "
+                        "this archive.")
+                if update_dir and os.path.isdir(update_dir):
+                    commit_target = os.path.dirname(update_dir)
+                    commit_name = os.path.basename(update_dir)
+                elif install_kind == "module":
+                    commit_target = group_target
+                    commit_name = module_name
+                    destination = os.path.join(group_target, commit_name)
+                    if os.path.exists(destination) and not dialogs.confirm(
+                            self, "Recomp Module Already Exists",
+                            "Recomp Module '%s' already exists.\n\n"
+                            "Overwrite it?" % commit_name):
                         continue
-            staging = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target_dir)
-            self._install_staging.append(staging)
-            jobs.append({"kind": kind, "src": item, "dest": staging,
-                         "label": commit_name,
-                         "entry_id": gb_meta.get("entry_id"),
-                         "require_manifest": require_manifest,
-                         "allow_scripts": bool(context.get("allow_scripts")),
-                         "commit": {"target_dir": commit_target,
-                                    "dest_name": commit_name, "record": record,
-                                    "display_name": "" if update_dir else
-                                    profile.get("name", "")}})
+                else:
+                    commit_target = group_target
+                    display_name = profile.get("name") or dest_name
+                    if group_name != "Mod principal":
+                        display_name = "%s - %s" % (display_name, group_name)
+                    commit_name = display_name
+                    destination = os.path.join(group_target, commit_name)
+                    if os.path.exists(destination):
+                        if not dialogs.confirm(
+                                self, "Content Already Exists",
+                                "'%s' already exists.\n\nOverwrite it?"
+                                % commit_name):
+                            continue
+
+                staging = tempfile.mkdtemp(
+                    prefix=STAGING_PREFIX, dir=target_dir)
+                self._install_staging.append(staging)
+                jobs.append({
+                    "kind": kind,
+                    "src": item,
+                    "dest": staging,
+                    "label": commit_name,
+                    "entry_id": gb_meta.get("entry_id"),
+                    "require_manifest": (require_manifest
+                                         and install_kind != "module"),
+                    "allow_scripts": bool(context.get("allow_scripts")),
+                    "member_prefix": group.get("member_prefix") or "",
+                    "member_paths": group.get("member_paths"),
+                    "allow_module": install_kind == "module",
+                    "generate_manifest": bool(
+                        group.get("generate_manifest")),
+                    "commit": {
+                        "target_dir": commit_target,
+                        "dest_name": commit_name,
+                        "install_kind": install_kind,
+                        "module_name": module_name,
+                        "manifest_metadata": (
+                            generated_manifest_metadata(
+                                profile, group,
+                                (gb_meta.get("file") or {}).get("id"))
+                            if group.get("generate_manifest")
+                            and install_kind != "module" else None),
+                        "record": group_record,
+                        "display_name": "" if update_dir else commit_name,
+                    },
+                })
 
         if not jobs:
             if handled:
@@ -3713,10 +3800,7 @@ class DreamSortView(QWidget):
         installed = len(payload.get("done", []))
         mismatched = []
         for job in payload.get("done", []):
-            kind = job.get("layout_kind")
-            if self.mode == "recomp" and kind == "emulator":
-                mismatched.append(job.get("label", ""))
-            elif self.mode != "recomp" and kind == "recomp":
+            if is_mode_mismatch(self.mode, job.get("layout_kind")):
                 mismatched.append(job.get("label", ""))
         self._install_staging = []
         self._set_state("idle")
@@ -3739,6 +3823,9 @@ class DreamSortView(QWidget):
             self.run_scan()
         elif not errors:
             self._status("Nothing was installed.")
+        window = self.window()
+        if window._gb_catalog_active:
+            window._finish_gb_catalog_install()
 
     def _on_install_error(self, error_text):
         # the next scan sweeps whatever is left in staging
@@ -3746,21 +3833,38 @@ class DreamSortView(QWidget):
         self._set_state("idle")
         dialogs.error(self, "Install Failed", error_text)
         self.run_scan()
+        window = self.window()
+        if window._gb_catalog_active:
+            window._finish_gb_catalog_install()
 
     def _install_downloaded(self, archive, meta):
         # archive handed over by the gb service
         if self._emulator_running():
             dialogs.warn(self, "Emulator Running",
                          "Close the emulator before installing this mod.")
+            window = self.window()
+            if window._gb_catalog_active:
+                window._stop_gb_catalog_batch()
             return
         if not archive or not os.path.exists(archive):
             dialogs.error(self, "Install", "Downloaded archive was not found.")
+            window = self.window()
+            if window._gb_catalog_active:
+                window._stop_gb_catalog_batch()
             return
         self._install_mod_items([archive], gb_meta=meta)
 
     # gamebanana hooks
     def _mod_record(self, mod_id):
-        path = self._mod_folder(mod_id)
+        module_id = str(mod_id)
+        if module_id.startswith(ENGINE_MODULE_UPDATE_PREFIX):
+            module_id = module_id[len(ENGINE_MODULE_UPDATE_PREFIX):]
+            path = self._module_folder(module_id)
+        else:
+            path = (self._module_folder(module_id)
+                    if self.mode == "recomp"
+                    and module_id in self.recomp.modules
+                    else self._mod_folder(module_id))
         if not path or not os.path.isdir(path):
             return None
         return read_record(path)
@@ -3831,7 +3935,14 @@ class DreamSortView(QWidget):
             dialogs.warn(self, "Emulator Running",
                          "Close the emulator before updating this mod.")
             return
-        existing = self._mod_folder(mod_id)
+        update_id = str(mod_id)
+        module_update = update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX)
+        module_id = (update_id[len(ENGINE_MODULE_UPDATE_PREFIX):]
+                     if module_update else update_id)
+        existing = (self._module_folder(module_id)
+                    if (module_update or (self.mode == "recomp"
+                                          and module_id in self.recomp.modules))
+                    else self._mod_folder(module_id))
         if not existing or not os.path.isdir(existing):
             dialogs.error(self, "Update", "Mod folder was not found.")
             return
@@ -3841,8 +3952,9 @@ class DreamSortView(QWidget):
         self._status("Updating '%s'..." % mod_id)
         service.install_from_url(
             record.get("page_url") or page_url(record["gb_mod_id"]),
-            context={"update_mod_id": mod_id,
-                     "want_file_id": str(file_id or "")})
+            context={"update_mod_id": update_id,
+                     "want_file_id": str(file_id or ""),
+                     "gb_group_id": str(record.get("gb_group_id") or "")})
 
     def _link_github(self, mod_id):
         # a repo or a release link, the tag we install is the one recorded
@@ -3989,14 +4101,19 @@ class DreamSortView(QWidget):
             self._status("Checking GitHub for updates...")
 
     def _update_records(self):
-        # the rows on screen, whatever container they sit in
-        records = {}
-        for mod_id in list(self.mod_rows):
-            folder = self._mod_folder(mod_id)
-            record = read_record(folder) if folder else None
-            if record and record.get("gb_mod_id"):
-                records[mod_id] = record
-        return records
+        folders = {}
+        if self.mode == "recomp":
+            folders.update({
+                mod_id: self._mod_folder(mod_id)
+                for mod_id in self.recomp.mods
+            })
+            for mod_id in self.recomp.modules:
+                folders[ENGINE_MODULE_UPDATE_PREFIX + mod_id] = (
+                    self._module_folder(mod_id))
+        else:
+            for mod_id in self._rows_by_id:
+                folders[mod_id] = self._mod_folder(mod_id)
+        return gamebanana_records(folders)
 
     def _github_records(self):
         # rows that carry a github release source
@@ -4010,7 +4127,7 @@ class DreamSortView(QWidget):
 
     def _updates_root(self):
         if self.mode == "recomp":
-            return self.recomp.mods_path or ""
+            return self.recomp.root_path or ""
         return self.emulator.mods_path or ""
 
     def refresh_update_badges(self):
@@ -4026,6 +4143,11 @@ class DreamSortView(QWidget):
             text, kind = states.get(mod_id, ("", "none"))
             if hasattr(row, "set_badge"):
                 row.set_badge(text, kind)
+        for mod_id, row in self.module_rows.items():
+            text, kind = states.get(
+                ENGINE_MODULE_UPDATE_PREFIX + mod_id, ("", "none"))
+            if hasattr(row, "set_badge"):
+                row.set_badge(text, kind)
         self._refresh_updates_btn()
 
     def _refresh_updates_btn(self):
@@ -4038,7 +4160,7 @@ class DreamSortView(QWidget):
                    + gh.get("updates", 0))
         self.updates_btn.setText(
             "%d update%s" % (pending, "" if pending == 1 else "s")
-            if pending else "Updates")
+            if pending else "Check Updates")
         linked = summary.get("linked", 0) + gh.get("linked", 0)
         self.updates_btn.setToolTip(
             "%d linked mod%s" % (linked, "" if linked == 1 else "s"))
@@ -4083,6 +4205,9 @@ class DreamSortView(QWidget):
         if kind is None or not items:
             return
         self._install_mod_items(items)
+
+    def open_gamebanana_catalog(self):
+        self.window().open_gamebanana_catalog()
 
     # cheats
     def _parse_cheat_blocks(self, text):
@@ -5601,6 +5726,8 @@ class MainWindow(QMainWindow):
         self.view = None
         self._pending_urls = []
         self._pending_archives = []
+        self._gb_catalog_queue = []
+        self._gb_catalog_active = False
         self._protocol_sockets = []
         self.gb_service = GameBananaService(self)
         self.gb_service.profile_ready.connect(self._on_gb_profile)
@@ -5788,6 +5915,53 @@ class MainWindow(QMainWindow):
         self._flush_pending_archives()
 
     # gamebanana / protocol
+    def open_gamebanana_catalog(self):
+        if self.view is None:
+            return
+        dialog = GameBananaCatalogDialog(self, self.gb_service.client)
+        if dialog.exec() != QDialog.Accepted or not dialog.selected_file_ids:
+            dialog.deleteLater()
+            return
+        if self.view.mode == "recomp":
+            ready = bool(self.view.recomp.mods_path)
+        else:
+            ready = bool(self.view.emulator.mods_path)
+        if not ready:
+            dialog.deleteLater()
+            dialogs.info(
+                self, "GameBanana",
+                "Select a valid mods folder before downloading a mod.")
+            return
+
+        mod_id = dialog.selected_mod_id
+        self._gb_catalog_queue = [
+            "https://gamebanana.com/mmdl/%s,Mod,%s" % (file_id, mod_id)
+            for file_id in dialog.selected_file_ids
+        ]
+        self._gb_catalog_active = False
+        dialog.deleteLater()
+        self._start_next_gb_catalog_download()
+
+    def _start_next_gb_catalog_download(self):
+        if (self._gb_catalog_active or not self._gb_catalog_queue
+                or self.view is None):
+            return
+        if self.view._scanning or self.view.current_state == "working":
+            QTimer.singleShot(250, self._start_next_gb_catalog_download)
+            return
+        url = self._gb_catalog_queue.pop(0)
+        self._gb_catalog_active = True
+        self.gb_service.install_from_url(url)
+
+    def _finish_gb_catalog_install(self):
+        self._gb_catalog_active = False
+        if self._gb_catalog_queue:
+            QTimer.singleShot(250, self._start_next_gb_catalog_download)
+
+    def _stop_gb_catalog_batch(self):
+        self._gb_catalog_queue.clear()
+        self._gb_catalog_active = False
+
     def _install_from_gb(self):
         url = dialogs.ask_text(self, "GameBanana Link",
                                "Paste a GameBanana mod link:")
@@ -5797,6 +5971,17 @@ class MainWindow(QMainWindow):
     def _on_gb_profile(self, payload):
         profile = payload["profile"]
         file = payload["file"]
+        if (is_recomp_module(profile)
+                and os.path.splitext(file.get("name") or "")[1].lower()
+                != ".zip"):
+            self.gb_service.cancel_pending()
+            dialogs.warn(
+                self, "Recomp Module",
+                "Recomp Modules are currently supported from ZIP archives "
+                "only. Choose a ZIP file for this GameBanana page.")
+            if self._gb_catalog_active:
+                self._finish_gb_catalog_install()
+            return
         want_mode = mode_for_profile(profile)
         if (want_mode and self.view is not None
                 and self.view.mode != want_mode):
@@ -5811,6 +5996,8 @@ class MainWindow(QMainWindow):
                        profile.get("category") or "a Recomp section",
                        self.view._mode_label())):
                 self.gb_service.cancel_pending()
+                if self._gb_catalog_active:
+                    self._finish_gb_catalog_install()
                 return
             self._build_view(want_mode)
             self.view.save_config()
@@ -5823,18 +6010,127 @@ class MainWindow(QMainWindow):
             self.gb_service.proceed_download()
         else:
             self.gb_service.cancel_pending()
+            if self._gb_catalog_active:
+                self._finish_gb_catalog_install()
 
     def _on_gb_archive(self, payload):
         ctx = payload.get("context") or {}
         update_mod_id = ctx.get("update_mod_id")
         if update_mod_id and self.view is not None:
-            payload["update_dir"] = self.view._mod_folder(update_mod_id)
+            update_id = str(update_mod_id)
+            if update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX):
+                module_id = update_id[len(ENGINE_MODULE_UPDATE_PREFIX):]
+                payload["update_dir"] = self.view._module_folder(module_id)
+            else:
+                payload["update_dir"] = (
+                    self.view._module_folder(update_id)
+                    if (self.view.mode == "recomp"
+                        and update_id in self.view.recomp.modules)
+                    else self.view._mod_folder(update_id))
+        if (self.view is not None
+                and (self.view._scanning
+                     or self.view.current_state == "working")):
+            self._pending_archives.append(payload)
+            QTimer.singleShot(250, self._flush_pending_archives)
+        elif self.view is not None:
+            self._prepare_gb_package(payload)
+        else:
+            self._pending_archives.append(payload)
+
+    def _prepare_gb_package(self, payload):
+        profile = payload.get("profile") or {}
+        archive = payload.get("archive") or ""
+        is_zip = os.path.splitext(archive)[1].lower() == ".zip"
+        if is_recomp_module(profile) and not is_zip:
+            self._on_gb_package_error(
+                "Recomp Modules are currently supported from ZIP archives "
+                "only. Choose a ZIP file for this GameBanana page.")
+            return
+        if is_zip:
+            run_in_thread(
+                self, inspect_package_groups, archive, profile,
+                on_done=lambda groups: self._on_gb_package_groups(
+                    payload, groups),
+                on_error=lambda message: self._on_gb_package_error(message))
+            return
+        self._on_gb_package_groups(payload, [{
+            "id": "__root__", "name": "Mod principal",
+            "member_prefix": "",
+            "install_kind": "mod",
+            "has_manifest": False,
+        }])
+
+    def _on_gb_package_groups(self, payload, groups):
+        context = payload.get("context") or {}
+        update_mod_id = context.get("update_mod_id")
+        wanted_id = str(context.get("gb_group_id") or "")
+        if wanted_id:
+            selected = [group for group in groups
+                        if str(group.get("id")) == wanted_id]
+            if not selected:
+                dialogs.warn(
+                    self, "Update",
+                    "The update changed its content folders. Open the "
+                    "GameBanana catalog and choose the replacement content "
+                    "instead of updating this installation automatically.")
+                if self._gb_catalog_active:
+                    self._stop_gb_catalog_batch()
+                return
+        elif update_mod_id and len(groups) > 1:
+            dialogs.warn(
+                self, "Update",
+                "This linked installation has no saved content-folder "
+                "selection. Reinstall it from the GameBanana catalog before "
+                "using the updater.")
+            return
+        elif (len(groups) > 1
+              or any(group.get("install_kind") == "unknown"
+                     for group in groups)
+              or any(group.get("install_kind") != "module"
+                     and not group.get("has_manifest", False)
+                     for group in groups)):
+            dialog = GameBananaPackageDialog(
+                payload.get("profile") or {}, groups, self)
+            accepted = dialog.exec() == QDialog.Accepted
+            selected = dialog.selected_groups
+            dialog.deleteLater()
+            if not accepted:
+                if self._gb_catalog_active:
+                    self._stop_gb_catalog_batch()
+                return
+        else:
+            selected = list(groups)
+        if update_mod_id:
+            for group in selected:
+                group["generate_manifest"] = (
+                    group.get("install_kind") != "module"
+                    and not group.get("has_manifest", False))
+        if any(group.get("install_kind") == "module" for group in selected):
+            if self.view is not None and self.view.mode != "recomp":
+                if not dialogs.confirm(
+                        self, "Switch to MHGU Recomp",
+                        "This archive contains a Recomp Module, which cannot "
+                        "be loaded by this setup. Switch to MHGU Recomp mode "
+                        "before installing it?"):
+                    if self._gb_catalog_active:
+                        self._stop_gb_catalog_batch()
+                    return
+                self._build_view("recomp")
+                self.view.save_config()
+        payload["selected_groups"] = selected
         if self.view is not None:
             self.view._install_downloaded(payload["archive"], payload)
         else:
             self._pending_archives.append(payload)
 
+    def _on_gb_package_error(self, message):
+        dialogs.error(self, "GameBanana archive", message)
+        if self._gb_catalog_active:
+            self._stop_gb_catalog_batch()
+
     def _on_gb_failed(self, message):
+        if self._gb_catalog_active:
+            self._stop_gb_catalog_batch()
         dialogs.warn(self, "GameBanana", message)
 
     def _on_updater_statuses(self, payload):
@@ -5887,9 +6183,12 @@ class MainWindow(QMainWindow):
     def _flush_pending_archives(self):
         if self.view is None:
             return
-        while self._pending_archives:
+        if (self.view._scanning or self.view.current_state == "working"):
+            QTimer.singleShot(250, self._flush_pending_archives)
+            return
+        if self._pending_archives:
             payload = self._pending_archives.pop(0)
-            self.view._install_downloaded(payload["archive"], payload)
+            self._prepare_gb_package(payload)
 
     def _save_app_config(self):
         if self.view is not None:

@@ -39,7 +39,7 @@ def _has_marker(path, markers):
 
 
 def classify_layout(source_dir):
-    # rough mode guess from the top level
+    # rough structure guess from the top level; Recomp also reads romfs/exefs
     if _has_marker(source_dir, EMULATOR_MARKERS):
         return "emulator"
     if _has_marker(source_dir, RECOMP_MARKERS):
@@ -47,6 +47,11 @@ def classify_layout(source_dir):
     if _has_marker(source_dir, CHEAT_MARKERS):
         return "cheat"
     return "unknown"
+
+
+def is_mode_mismatch(mode, layout_kind):
+    # Recomp accepts standard romfs/exefs mods; only its own layout is exclusive.
+    return mode != "recomp" and layout_kind == "recomp"
 
 
 def sanitize_name(name, fallback="Imported Mod"):
