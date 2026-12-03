@@ -3142,7 +3142,7 @@ class DreamSortView(QWidget):
         enabled = self._plugin_enabled((entry["mod"], entry["rel_path"]), entry)
         location = os.path.dirname(entry["path"])
         full_path = redact_path(location)
-        rule = rules_store.rules_from_manifest(raw)
+        rule = rules_store.rules_from_manifest(raw, self.mode)
         requires_rows, conflict_rows, _counts = self._rule_status_rows(rule)
 
         mod_folder = self.recomp.get_current_mod_path(entry["mod"]) or ""
@@ -5315,7 +5315,8 @@ class DreamSortView(QWidget):
         if mod_id in self._rules_cache:
             return self._rules_cache[mod_id]
         raw = self._load_manifest_raw(mod_id)
-        rules = rules_store.rules_from_manifest(raw) if raw else None
+        rules = (rules_store.rules_from_manifest(raw, self.mode)
+                 if raw else None)
         self._rules_cache[mod_id] = rules
         return rules
 

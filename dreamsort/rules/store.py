@@ -15,13 +15,26 @@ def _groups_from_options(manifest):
     return tuple(tuple(members) for members in groups.values())
 
 
-def rules_from_manifest(manifest):
+# what each mode ships with, so mods that require it are not blocked
+BUILTIN_PROVIDES = {"recomp": ("forge",)}
+
+
+def is_builtin(ref, mode):
+    # "fexty12573/forge" and a bare "forge" both name the same thing
+    tail = str(ref).strip().casefold().rsplit("/", 1)[-1]
+    return tail in BUILTIN_PROVIDES.get(mode, ())
+
+
+def rules_from_manifest(manifest, mode=None):
     if not manifest or not manifest.get("id"):
         return None
+    requires = {ref: constraint
+                for ref, constraint in (manifest.get("requires") or {}).items()
+                if not is_builtin(ref, mode)}
     return ModRules(
         mod_id=manifest["id"],
         version=manifest.get("version"),
-        requires=dict(manifest.get("requires") or {}),
+        requires=requires,
         conflicts=dict(manifest.get("conflicts") or {}),
         load_after=tuple(manifest.get("load_after") or ()),
         load_before=tuple(manifest.get("load_before") or ()),
