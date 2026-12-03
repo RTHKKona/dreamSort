@@ -138,9 +138,9 @@ class QueueTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
-    def _show(self, dialog, mod_id, name, files):
+    def _show(self, dialog, mod_id, files):
         dialog._selected_mod_id = mod_id
-        dialog._profile = {"name": name}
+        dialog._profile = {"name": "Mod %s" % mod_id}
         dialog.files.clear()
         for index, file_id in enumerate(files):
             item = QListWidgetItem("file %s" % file_id, dialog.files)
@@ -149,38 +149,39 @@ class QueueTests(unittest.TestCase):
             item.setCheckState(Qt.Checked if index == 0 else Qt.Unchecked)
         dialog._update_download_state()
 
-    def test_queue_collects_files_across_mods(self):
+    def test_add_emits_request_and_clears_checks(self):
         dialog = GameBananaCatalogDialog(None, object())
+        requests = []
+        dialog.add_requested.connect(
+            lambda mod_id, files: requests.append((mod_id, files)))
         self.assertFalse(dialog.queue_btn.isEnabled())
+        self._show(dialog, "1", ["10", "11"])
+        self.assertTrue(dialog.queue_btn.isEnabled())
+
+        dialog._add_to_queue()
+
+        self.assertEqual(requests, [("1", ["10"])])
+        self.assertFalse(dialog.queue_btn.isEnabled())
+
+    def test_start_button_follows_the_app_queue_count(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        self.assertFalse(dialog.download_btn.isEnabled())
+        dialog.set_queued_count(2)
+        self.assertTrue(dialog.download_btn.isEnabled())
+        self.assertIn("2", dialog.queue_label.text())
+        dialog.set_queued_count(0)
         self.assertFalse(dialog.download_btn.isEnabled())
 
-        self._show(dialog, "1", "First", ["10", "11"])
-        self.assertTrue(dialog.queue_btn.isEnabled())
-        dialog._add_to_queue()
-        self.assertFalse(dialog.queue_btn.isEnabled())
-        self.assertTrue(dialog.download_btn.isEnabled())
-        self.assertEqual(dialog.queue_label.text(), "Queue: 1 file")
-
-        self._show(dialog, "2", "Second", ["20"])
-        dialog._accept_selection()
-
-        self.assertEqual(dialog.selected_downloads,
-                         [("1", "10"), ("2", "20")])
+    def test_start_closes_the_dialog_as_accepted(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog.set_queued_count(1)
+        dialog.download_btn.click()
         self.assertEqual(dialog.result(), dialog.DialogCode.Accepted)
 
-    def test_duplicates_are_not_queued_twice(self):
-        dialog = GameBananaCatalogDialog(None, object())
-        self._show(dialog, "1", "First", ["10"])
-        dialog._add_to_queue()
-        self._show(dialog, "1", "First", ["10"])
-        dialog._add_to_queue()
-        dialog._accept_selection()
-        self.assertEqual(dialog.selected_downloads, [("1", "10")])
-
-    def test_buttons_order_matches_layout(self):
+    def test_button_order(self):
         dialog = GameBananaCatalogDialog(None, object())
         texts = [button.text() for button in dialog.findChildren(QPushButton)
                  if button.text() in ("Add to queue",
-                                      "Download selected files", "Close")]
+                                      "Start download queue", "Close")]
         self.assertEqual(
-            texts, ["Add to queue", "Download selected files", "Close"])
+            texts, ["Add to queue", "Start download queue", "Close"])

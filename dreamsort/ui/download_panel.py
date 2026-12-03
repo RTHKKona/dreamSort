@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from ..constants import Colors
 
 STATE_TEXT = {
+    "waiting": "Waiting",
     "queued": "Queued",
     "downloading": "Downloading",
     "ready": "Downloaded",
@@ -138,7 +139,7 @@ class DownloadQueuePanel(QWidget):
         if entry is None:
             return
         menu = QMenu(self)
-        if entry["status"] in ("queued", "downloading"):
+        if entry["status"] in ("waiting", "queued", "downloading"):
             menu.addAction("Cancel",
                            lambda: self.service.cancel_download(entry["id"]))
         menu.addAction("Open downloads folder", self.open_folder_requested.emit)

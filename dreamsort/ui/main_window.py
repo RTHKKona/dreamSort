@@ -3617,9 +3617,6 @@ class DreamSortView(QWidget):
         self._set_state("idle")
         if status:
             self._status(status)
-        window = self.window()
-        if window._gb_catalog_active:
-            window._finish_gb_catalog_install()
 
     def _build_install_jobs(self, context):
         items = context["items"]
@@ -3823,9 +3820,6 @@ class DreamSortView(QWidget):
             self.run_scan()
         elif not errors:
             self._status("Nothing was installed.")
-        window = self.window()
-        if window._gb_catalog_active:
-            window._finish_gb_catalog_install()
 
     def _on_install_error(self, error_text):
         # the next scan sweeps whatever is left in staging
@@ -3833,24 +3827,15 @@ class DreamSortView(QWidget):
         self._set_state("idle")
         dialogs.error(self, "Install Failed", error_text)
         self.run_scan()
-        window = self.window()
-        if window._gb_catalog_active:
-            window._finish_gb_catalog_install()
 
     def _install_downloaded(self, archive, meta):
         # archive handed over by the gb service
         if self._emulator_running():
             dialogs.warn(self, "Emulator Running",
                          "Close the emulator before installing this mod.")
-            window = self.window()
-            if window._gb_catalog_active:
-                window._stop_gb_catalog_batch()
             return
         if not archive or not os.path.exists(archive):
             dialogs.error(self, "Install", "Downloaded archive was not found.")
-            window = self.window()
-            if window._gb_catalog_active:
-                window._stop_gb_catalog_batch()
             return
         self._install_mod_items([archive], gb_meta=meta)
 
@@ -5726,8 +5711,8 @@ class MainWindow(QMainWindow):
         self.view = None
         self._pending_urls = []
         self._pending_archives = []
-        self._gb_catalog_queue = []
-        self._gb_catalog_active = False
+        self._gb_prompting = False
+        self._gb_catalog_dialog = None
         self._protocol_sockets = []
         self.gb_service = GameBananaService(self)
         self.gb_service.profile_ready.connect(self._on_gb_profile)
@@ -5919,47 +5904,41 @@ class MainWindow(QMainWindow):
         if self.view is None:
             return
         dialog = GameBananaCatalogDialog(self, self.gb_service.client)
-        if dialog.exec() != QDialog.Accepted or not dialog.selected_downloads:
-            dialog.deleteLater()
+        self._gb_catalog_dialog = dialog
+
+        def sync_waiting():
+            dialog.set_queued_count(self.gb_service.waiting_count())
+
+        dialog.add_requested.connect(self._queue_gb_catalog_files)
+        self.gb_service.queue_changed.connect(sync_waiting)
+        sync_waiting()
+        accepted = dialog.exec() == QDialog.Accepted
+        self.gb_service.queue_changed.disconnect(sync_waiting)
+        self._gb_catalog_dialog = None
+        dialog.deleteLater()
+        if accepted:
+            self.gb_service.start_waiting()
+
+    def _queue_gb_catalog_files(self, mod_id, file_ids):
+        if self.view is None:
             return
-        if self.view.mode == "recomp":
-            ready = bool(self.view.recomp.mods_path)
-        else:
-            ready = bool(self.view.emulator.mods_path)
+        ready = (self.view.recomp.mods_path if self.view.mode == "recomp"
+                 else self.view.emulator.mods_path)
         if not ready:
-            dialog.deleteLater()
             dialogs.info(
-                self, "GameBanana",
+                self._gb_dialog_parent(), "GameBanana",
                 "Select a valid mods folder before downloading a mod.")
             return
+        for file_id in file_ids:
+            if self.gb_service.has_active_file(file_id):
+                continue
+            self.gb_service.install_from_url(
+                "https://gamebanana.com/mmdl/%s,Mod,%s" % (file_id, mod_id),
+                context={"hold": True})
 
-        self._gb_catalog_queue = [
-            "https://gamebanana.com/mmdl/%s,Mod,%s" % (file_id, mod_id)
-            for mod_id, file_id in dialog.selected_downloads
-        ]
-        self._gb_catalog_active = False
-        dialog.deleteLater()
-        self._start_next_gb_catalog_download()
-
-    def _start_next_gb_catalog_download(self):
-        if (self._gb_catalog_active or not self._gb_catalog_queue
-                or self.view is None):
-            return
-        if self.view._scanning or self.view.current_state == "working":
-            QTimer.singleShot(250, self._start_next_gb_catalog_download)
-            return
-        url = self._gb_catalog_queue.pop(0)
-        self._gb_catalog_active = True
-        self.gb_service.install_from_url(url)
-
-    def _finish_gb_catalog_install(self):
-        self._gb_catalog_active = False
-        if self._gb_catalog_queue:
-            QTimer.singleShot(250, self._start_next_gb_catalog_download)
-
-    def _stop_gb_catalog_batch(self):
-        self._gb_catalog_queue.clear()
-        self._gb_catalog_active = False
+    def _gb_dialog_parent(self):
+        # the catalog is modal, so prompts raised meanwhile must sit above it
+        return self._gb_catalog_dialog or self
 
     def _install_from_gb(self):
         url = dialogs.ask_text(self, "GameBanana Link",
@@ -5970,23 +5949,23 @@ class MainWindow(QMainWindow):
     def _on_gb_profile(self, payload):
         profile = payload["profile"]
         file = payload["file"]
+        pending = payload.get("pending")
+        parent = self._gb_dialog_parent()
         if (is_recomp_module(profile)
                 and os.path.splitext(file.get("name") or "")[1].lower()
                 != ".zip"):
-            self.gb_service.cancel_pending()
+            self.gb_service.cancel_pending(pending)
             dialogs.warn(
-                self, "Recomp Module",
+                parent, "Recomp Module",
                 "Recomp Modules are currently supported from ZIP archives "
                 "only. Choose a ZIP file for this GameBanana page.")
-            if self._gb_catalog_active:
-                self._finish_gb_catalog_install()
             return
         want_mode = mode_for_profile(profile)
         if (want_mode and self.view is not None
                 and self.view.mode != want_mode):
             # this section is only read by the recomp; do not install elsewhere
             if not dialogs.confirm(
-                    self, "Wrong Mode",
+                    parent, "Wrong Mode",
                     "'%s' is in %s, which only MHGU Recomp loads.\n\n"
                     "dreamSort is in %s mode right now. Switch to MHGU Recomp "
                     "and install it there?\n\n"
@@ -5994,9 +5973,7 @@ class MainWindow(QMainWindow):
                     % (profile.get("name") or file.get("name") or "That mod",
                        profile.get("category") or "a Recomp section",
                        self.view._mode_label())):
-                self.gb_service.cancel_pending()
-                if self._gb_catalog_active:
-                    self._finish_gb_catalog_install()
+                self.gb_service.cancel_pending(pending)
                 return
             self._build_view(want_mode)
             self.view.save_config()
@@ -6005,12 +5982,10 @@ class MainWindow(QMainWindow):
         text = ("Name: %s\nAuthor: %s\nFile: %s\nSize: %s"
                 % (profile.get("name", ""), profile.get("author", ""),
                    file.get("name", ""), size))
-        if dialogs.confirm(self, "Install from GameBanana", text):
-            self.gb_service.proceed_download()
+        if dialogs.confirm(parent, "Install from GameBanana", text):
+            self.gb_service.proceed_download(pending)
         else:
-            self.gb_service.cancel_pending()
-            if self._gb_catalog_active:
-                self._finish_gb_catalog_install()
+            self.gb_service.cancel_pending(pending)
 
     def _on_gb_archive(self, payload):
         ctx = payload.get("context") or {}
@@ -6060,6 +6035,22 @@ class MainWindow(QMainWindow):
         }])
 
     def _on_gb_package_groups(self, payload, groups):
+        # downloads finish while earlier prompts or installs are still open;
+        # handle one archive at a time
+        if self._gb_prompting or (
+                self.view is not None
+                and (self.view._scanning
+                     or self.view.current_state == "working")):
+            QTimer.singleShot(
+                250, lambda: self._on_gb_package_groups(payload, groups))
+            return
+        self._gb_prompting = True
+        try:
+            self._resolve_gb_package_groups(payload, groups)
+        finally:
+            self._gb_prompting = False
+
+    def _resolve_gb_package_groups(self, payload, groups):
         context = payload.get("context") or {}
         update_mod_id = context.get("update_mod_id")
         wanted_id = str(context.get("gb_group_id") or "")
@@ -6072,8 +6063,6 @@ class MainWindow(QMainWindow):
                     "The update changed its content folders. Open the "
                     "GameBanana catalog and choose the replacement content "
                     "instead of updating this installation automatically.")
-                if self._gb_catalog_active:
-                    self._stop_gb_catalog_batch()
                 return
         elif update_mod_id and len(groups) > 1:
             dialogs.warn(
@@ -6094,8 +6083,6 @@ class MainWindow(QMainWindow):
             selected = dialog.selected_groups
             dialog.deleteLater()
             if not accepted:
-                if self._gb_catalog_active:
-                    self._stop_gb_catalog_batch()
                 return
         else:
             selected = list(groups)
@@ -6111,8 +6098,6 @@ class MainWindow(QMainWindow):
                         "This archive contains a Recomp Module, which cannot "
                         "be loaded by this setup. Switch to MHGU Recomp mode "
                         "before installing it?"):
-                    if self._gb_catalog_active:
-                        self._stop_gb_catalog_batch()
                     return
                 self._build_view("recomp")
                 self.view.save_config()
@@ -6124,12 +6109,8 @@ class MainWindow(QMainWindow):
 
     def _on_gb_package_error(self, message):
         dialogs.error(self, "GameBanana archive", message)
-        if self._gb_catalog_active:
-            self._stop_gb_catalog_batch()
 
     def _on_gb_failed(self, message):
-        if self._gb_catalog_active:
-            self._stop_gb_catalog_batch()
         dialogs.warn(self, "GameBanana", message)
 
     def _on_updater_statuses(self, payload):

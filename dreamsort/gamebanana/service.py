@@ -30,8 +30,6 @@ class GameBananaService(QObject):
         # queued hop back to the gui thread; a lambda would run on the worker's
         self._download_cancelled.connect(self._on_download_cancelled)
         self._pending = None
-        self._pending_context = None
-        self._pending_file_id = None
         self._active_threads = []
         self._queue = []
         self._next_id = 1
@@ -44,15 +42,18 @@ class GameBananaService(QObject):
         if not parsed:
             self.failed.emit("That does not look like a GameBanana link.")
             return
-        self._pending_context = context
-        self._pending_file_id = parsed.get("file_id")
+        file_id = parsed.get("file_id")
         if not parsed.get("mod_id"):
             # bare download link, the cdn name is all we get
-            run_in_thread(self, self._probe_file, parsed["file_id"],
-                          on_done=self._on_file_probe, on_error=self._on_error)
+            run_in_thread(self, self._probe_file, file_id,
+                          on_done=lambda file: self._on_file_probe(
+                              file, context),
+                          on_error=self._on_error)
             return
         run_in_thread(self, self._fetch_profile, parsed["mod_id"],
-                      on_done=self._on_profile, on_error=self._on_error)
+                      on_done=lambda profile: self._on_profile(
+                          profile, file_id, context),
+                      on_error=self._on_error)
 
     def _fetch_profile(self, mod_id):
         return self.client.fetch_profile(mod_id)
@@ -60,7 +61,7 @@ class GameBananaService(QObject):
     def _probe_file(self, file_id):
         return self.client.probe_file(file_id)
 
-    def _on_file_probe(self, file):
+    def _on_file_probe(self, file, context=None):
         # no page to check, so no section or game gate applies
         profile = {
             "mod_id": "",
@@ -71,48 +72,40 @@ class GameBananaService(QObject):
             "page_url": "",
             "files": [file],
         }
-        pending = {"profile": profile, "file": file,
-                   "context": self._pending_context}
-        self._pending_context = None
-        self._pending_file_id = None
-        self._start_download(pending)
+        self._start_download({"profile": profile, "file": file,
+                              "context": context})
 
-    def _on_profile(self, profile):
+    def _on_profile(self, profile, file_id=None, context=None):
         reason = check_profile(profile)
         if reason:
-            self._pending_context = None
-            self._pending_file_id = None
             self.failed.emit(reason)
             return
         file = pick_installable_file(
             profile, None,
-            want_id=self._pending_file_id
-            or (self._pending_context or {}).get("want_file_id"))
+            want_id=file_id or (context or {}).get("want_file_id"))
         if not file:
-            self._pending_context = None
-            self._pending_file_id = None
             self.failed.emit("No installable file found on that page.")
             return
-        self._pending_file_id = None
-        pending = {"profile": profile, "file": file,
-                   "context": self._pending_context}
-        self._pending_context = None
-        context = pending.get("context") or {}
-        if context.get("auto_confirm"):
+        pending = {"profile": profile, "file": file, "context": context}
+        if (context or {}).get("auto_confirm"):
             self._start_download(pending)
         else:
             self._pending = pending
-            self.profile_ready.emit({"profile": profile, "file": file})
+            self.profile_ready.emit(
+                {"profile": profile, "file": file, "pending": pending})
 
-    def proceed_download(self):
-        pending = self._pending
+    def proceed_download(self, pending=None):
+        # several confirmations can be open at once, so callers pass theirs
+        pending = pending or self._pending
         if not pending:
             return
-        self._pending = None
+        if pending is self._pending:
+            self._pending = None
         self._start_download(pending)
 
-    def cancel_pending(self):
-        self._pending = None
+    def cancel_pending(self, pending=None):
+        if pending is None or pending is self._pending:
+            self._pending = None
 
     # download queue
 
@@ -122,7 +115,24 @@ class GameBananaService(QObject):
 
     def active_count(self):
         return sum(1 for entry in self._queue
-                   if entry["status"] in ("queued", "downloading", "fetching"))
+                   if entry["status"] in ("waiting", "queued", "downloading",
+                                          "fetching"))
+
+    def waiting_count(self):
+        return sum(1 for entry in self._queue if entry["status"] == "waiting")
+
+    def has_active_file(self, file_id):
+        return any(str(entry["file"].get("id")) == str(file_id)
+                   and entry["status"] in ("waiting", "queued", "downloading")
+                   for entry in self._queue)
+
+    def start_waiting(self):
+        # entries added with context {"hold": True} sit here until released
+        for entry in self._queue:
+            if entry["status"] == "waiting":
+                entry["status"] = "queued"
+        self.queue_changed.emit()
+        self._pump()
 
     def install_archive(self, url, name, size=0, context=None, record=None,
                         profile=None):
@@ -143,6 +153,7 @@ class GameBananaService(QObject):
 
     def _start_download(self, pending):
         context = pending.pop("context", None)
+        hold = bool((context or {}).get("hold"))
         profile, file = pending["profile"], pending["file"]
         record = pending.get("record")
         if not file.get("url"):
@@ -157,7 +168,7 @@ class GameBananaService(QObject):
             "id": self._next_id,
             "label": profile.get("name") or safe_name,
             "filename": file.get("name") or safe_name,
-            "status": "queued",
+            "status": "waiting" if hold else "queued",
             "received": 0,
             "total": int(file.get("size") or 0),
             "text": "",
@@ -299,7 +310,7 @@ class GameBananaService(QObject):
         worker = entry.get("worker")
         if worker is not None and hasattr(worker, "cancel"):
             worker.cancel()
-        if entry["status"] in ("queued", "downloading"):
+        if entry["status"] in ("waiting", "queued", "downloading"):
             entry["status"] = "canceled"
         if self._active_entry is entry:
             self._active_entry = None
@@ -314,7 +325,8 @@ class GameBananaService(QObject):
 
     def clear_finished(self):
         self._queue = [item for item in self._queue
-                        if item["status"] in ("queued", "downloading")]
+                        if item["status"] in ("waiting", "queued",
+                                              "downloading")]
         self.queue_changed.emit()
 
     # update checks live in gamebanana.updater

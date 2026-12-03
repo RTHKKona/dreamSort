@@ -106,6 +106,8 @@ class _GalleryThumbnail(QLabel):
 
 
 class GameBananaCatalogDialog(QDialog):
+    add_requested = Signal(str, list)  # mod id, file ids
+
     def __init__(self, parent, client):
         super().__init__(parent)
         self.client = client
@@ -114,9 +116,7 @@ class GameBananaCatalogDialog(QDialog):
         self._selected_mod_id = ""
         self._search_generation = 0
         self._gallery_images = {}
-        self.selected_file_ids = []
-        self.selected_downloads = []
-        self._queue = []
+        self._queued_count = 0
         self.setWindowTitle("Download from GameBanana")
         self.setModal(True)
         self.resize(1120, 720)
@@ -214,9 +214,9 @@ class GameBananaCatalogDialog(QDialog):
         self.queue_btn.setEnabled(False)
         self.queue_btn.clicked.connect(self._add_to_queue)
         buttons.addWidget(self.queue_btn)
-        self.download_btn = QPushButton("Download selected files", self)
+        self.download_btn = QPushButton("Start download queue", self)
         self.download_btn.setEnabled(False)
-        self.download_btn.clicked.connect(self._accept_selection)
+        self.download_btn.clicked.connect(self.accept)
         buttons.addWidget(self.download_btn)
         close = QPushButton("Close", self)
         close.clicked.connect(self.reject)
@@ -339,60 +339,31 @@ class GameBananaCatalogDialog(QDialog):
         self.status.setText("")
         self._update_download_state()
 
-    def _checked_files(self):
+    def _checked_file_ids(self):
         if self._profile is None:
             return []
-        mod_id = self._selected_mod_id
-        name = self._profile.get("name") or mod_id
-        return [(mod_id, self.files.item(i).data(Qt.UserRole), name)
+        return [self.files.item(i).data(Qt.UserRole)
                 for i in range(self.files.count())
                 if self.files.item(i).checkState() == Qt.Checked]
 
     def _update_download_state(self, *_args):
-        has_checked = bool(self._checked_files())
-        self.queue_btn.setEnabled(has_checked)
-        self.download_btn.setEnabled(has_checked or bool(self._queue))
-        count = len(self._queue)
-        self.queue_label.setText(
-            "Queue: %d file%s" % (count, "" if count == 1 else "s")
-            if count else "")
-        self.queue_label.setToolTip("\n".join(
-            "%s (file %s)" % (name, file_id)
-            for _mod, file_id, name in self._queue))
+        self.queue_btn.setEnabled(bool(self._checked_file_ids()))
+        self.download_btn.setEnabled(self._queued_count > 0)
 
-    def _add_to_queue(self):
-        queued = {(mod_id, file_id) for mod_id, file_id, _name in self._queue}
-        added = 0
-        for entry in self._checked_files():
-            if entry[:2] not in queued:
-                self._queue.append(entry)
-                queued.add(entry[:2])
-                added += 1
-        for index in range(self.files.count()):
-            self.files.item(index).setCheckState(Qt.Unchecked)
-        self.status.setText(
-            "%d file(s) added to the queue." % added if added
-            else "Those files are already in the queue.")
+    def set_queued_count(self, count):
+        # files waiting in the app's downloads queue, fed by the main window
+        self._queued_count = count
+        self.queue_label.setText(
+            "Waiting in downloads queue: %d" % count if count else "")
         self._update_download_state()
 
-    def _accept_selection(self):
-        # the queue plus whatever is still checked on the current mod
-        downloads = list(self._queue)
-        queued = {(mod_id, file_id) for mod_id, file_id, _name in downloads}
-        for entry in self._checked_files():
-            if entry[:2] not in queued:
-                downloads.append(entry)
-        if not downloads:
+    def _add_to_queue(self):
+        file_ids = self._checked_file_ids()
+        if not file_ids:
             return
-        self.selected_downloads = [
-            (mod_id, file_id) for mod_id, file_id, _name in downloads]
-        self.selected_file_ids = [file_id for _mod, file_id in
-                                  self.selected_downloads]
-        self.accept()
-
-    @property
-    def selected_mod_id(self):
-        return self._selected_mod_id
+        for index in range(self.files.count()):
+            self.files.item(index).setCheckState(Qt.Unchecked)
+        self.add_requested.emit(self._selected_mod_id, file_ids)
 
     def _show_error(self, message):
         self.search_btn.setEnabled(True)
