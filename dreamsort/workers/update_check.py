@@ -25,7 +25,7 @@ class UpdateCheckWorker(Worker):
     def cancel(self):
         self._cancel.set()
 
-    def run(self):
+    def work(self):
         pages = {}
         stopped = ""
         ids = self.mod_ids[:self.budget]

@@ -99,7 +99,7 @@ class InstallWorker(Worker):
         return commit_mod(source, commit["target_dir"], dest_name,
                           record=commit.get("record"))
 
-    def run(self):
+    def work(self):
         try:
             done = []
             errors = []

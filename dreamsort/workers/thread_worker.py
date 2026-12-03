@@ -38,12 +38,46 @@ class Worker(QObject):
 
     @Slot()
     def run(self):
+        # subclasses override work(); overriding this slot runs on the gui thread
+        self.work()
+
+    def work(self):
         try:
             result = self._fn(*self._args, **self._kwargs)
         except Exception as exc:
             self.fail(exc)
             return
         self.finished.emit(result)
+
+
+class _CallbackBridge(QObject):
+    def __init__(self, parent, on_done, on_error, on_progress,
+                 on_error_info):
+        super().__init__(parent)
+        self._on_done = on_done
+        self._on_error = on_error
+        self._on_progress = on_progress
+        self._on_error_info = on_error_info
+
+    @Slot(object)
+    def done(self, value):
+        if self._on_done:
+            self._on_done(value)
+
+    @Slot(str)
+    def error(self, message):
+        if self._on_error:
+            self._on_error(message)
+
+    @Slot(object)
+    def progress(self, value):
+        if self._on_progress:
+            self._on_progress(value)
+
+    @Slot(object)
+    def error_info(self, value):
+        if self._on_error_info:
+            self._on_error_info(value)
 
 
 def _track(parent, thread, worker):
@@ -73,14 +107,17 @@ def _wire(parent, thread, worker, on_done, on_error, on_progress,
     cancelled = getattr(worker, "cancelled", None)
     if cancelled is not None:
         cancelled.connect(thread.quit)
-    if on_done:
-        worker.finished.connect(on_done)
-    if on_error:
-        worker.error.connect(on_error)
-    if on_error_info:
-        worker.error_info.connect(on_error_info)
-    if on_progress:
-        worker.progress.connect(on_progress)
+    callbacks = (on_done, on_error, on_progress, on_error_info)
+    bridge = None
+    if any(callbacks):
+        bridge = _CallbackBridge(parent if parent is not None else thread,
+                                 *callbacks)
+        thread._callback_bridge = bridge
+        worker.finished.connect(bridge.done)
+        worker.error.connect(bridge.error)
+        worker.error_info.connect(bridge.error_info)
+        worker.progress.connect(bridge.progress)
+        thread.finished.connect(bridge.deleteLater)
     thread.finished.connect(worker.deleteLater)
     thread.finished.connect(thread.deleteLater)
     _track(parent, thread, worker)

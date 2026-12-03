@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import os
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 
 LOG_FILE_NAME = "dreamsort.log"
@@ -173,3 +175,39 @@ def _qt_level(mode):
         3: logging.CRITICAL,
         4: logging.INFO,
     }.get(value, logging.INFO)
+
+
+FREEZE_SECONDS = 5
+_watchdog = {"file": None, "timer": None, "beat": None}
+
+
+def _heartbeat():
+    now = time.monotonic()
+    previous = _watchdog["beat"]
+    _watchdog["beat"] = now
+    if previous is not None and now - previous > FREEZE_SECONDS:
+        warning("GUI thread was blocked for %.1f s (stacks above)",
+                now - previous)
+    # repeat keeps dumping while the stall lasts: a moving frame means slow,
+    # the same frame every time means hung
+    faulthandler.dump_traceback_later(
+        FREEZE_SECONDS, repeat=True, file=_watchdog["file"], exit=False)
+
+
+def start_freeze_watchdog(parent=None):
+    # a stalled gui thread leaves no exception, so dump every thread's stack
+    # into the log when the heartbeat stops; call once the event loop runs
+    path = _state["path"]
+    if not path or _watchdog["timer"] is not None:
+        return
+    from PySide6.QtCore import QTimer
+    try:
+        _watchdog["file"] = open(path, "a", encoding="utf-8")
+    except OSError:
+        return
+    timer = QTimer(parent)
+    timer.setInterval(1000)
+    timer.timeout.connect(_heartbeat)
+    timer.start()
+    _watchdog["timer"] = timer
+    _heartbeat()

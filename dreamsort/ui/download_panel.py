@@ -35,6 +35,7 @@ class DownloadQueuePanel(QWidget):
     def __init__(self, service, parent=None):
         super().__init__(parent)
         self.service = service
+        self._rows = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -61,15 +62,30 @@ class DownloadQueuePanel(QWidget):
         self.refresh()
 
     def refresh(self):
-        self.list.clear()
-        for entry in self.service.entries():
-            self._add_row(entry)
+        entries = self.service.entries()
+        entry_ids = {entry["id"] for entry in entries}
+        for entry_id in set(self._rows) - entry_ids:
+            item, _widgets = self._rows.pop(entry_id)
+            row_widget = self.list.itemWidget(item)
+            self.list.removeItemWidget(item)
+            row = self.list.row(item)
+            if row >= 0:
+                self.list.takeItem(row)
+            if row_widget is not None:
+                row_widget.deleteLater()
+        for entry in entries:
+            row = self._rows.get(entry["id"])
+            if row is None:
+                row = self._add_row(entry)
+                self._rows[entry["id"]] = row
+            self._update_row(entry, row[1])
         active = self.service.active_count()
         suffix = " (%d active)" % active if active else ""
         self.title.setText("DOWNLOADS%s" % suffix)
 
     def _add_row(self, entry):
-        item = QListWidgetItem(self.list)
+        item = QListWidgetItem()
+        item.setData(Qt.UserRole, entry["id"])
         row = QWidget(self.list)
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(6, 3, 6, 3)
@@ -96,16 +112,31 @@ class DownloadQueuePanel(QWidget):
         item.setSizeHint(row.sizeHint())
         self.list.addItem(item)
         self.list.setItemWidget(item, row)
+        return item, (name, status, bar, size)
+
+    @staticmethod
+    def _update_row(entry, widgets):
+        name, status, bar, size = widgets
+        name.setText(entry.get("label", ""))
+        status.setText(STATE_TEXT.get(entry["status"], entry["status"]))
+        total = entry.get("total") or 0
+        received = entry.get("received") or 0
+        if entry["status"] == "downloading" and not total:
+            bar.setRange(0, 0)
+        else:
+            bar.setRange(0, 100)
+            bar.setValue(int(received / total * 100) if total else 0)
+        size.setText(_format_size(received))
 
     def _menu(self, pos):
         item = self.list.itemAt(pos)
         if item is None:
             return
-        entries = self.service.entries()
-        row = self.list.row(item)
-        if row < 0 or row >= len(entries):
+        entry_id = item.data(Qt.UserRole)
+        entry = next((entry for entry in self.service.entries()
+                      if entry["id"] == entry_id), None)
+        if entry is None:
             return
-        entry = entries[row]
         menu = QMenu(self)
         if entry["status"] in ("queued", "downloading"):
             menu.addAction("Cancel",
