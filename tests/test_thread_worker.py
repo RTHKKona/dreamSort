@@ -1,7 +1,8 @@
 import threading
+import time
 import unittest
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Qt, QTimer
 
 from dreamsort.workers.thread_worker import run_in_thread
 
@@ -57,13 +58,15 @@ class WorkerOwnershipTests(unittest.TestCase):
     def test_worker_returns_to_gui_thread_before_deletion(self):
         app = QCoreApplication.instance() or QCoreApplication([])
         parent = QObject()
-        loop = QEventLoop()
         owners = []
 
-        thread, worker = run_in_thread(parent, lambda: 1)
+        thread, worker = run_in_thread(parent, time.sleep, 0.2)
+        # direct connection: runs in the worker thread, before deleteLater
         thread.finished.connect(
-            lambda: (owners.append(worker.thread()), loop.quit()))
-        QTimer.singleShot(5000, loop.quit)
-        loop.exec()
+            lambda: owners.append(worker.thread()), Qt.DirectConnection)
+        deadline = time.monotonic() + 5
+        while not owners and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
 
         self.assertEqual(owners, [app.thread()])
