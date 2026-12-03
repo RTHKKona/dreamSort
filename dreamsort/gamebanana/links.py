@@ -29,6 +29,16 @@ def write_record(mod_dir, record):
     atomic_write_json(record_path(mod_dir), record)
 
 
+def gamebanana_records(folders):
+    # folder id -> install directory, including non-primary Recomp rows
+    records = {}
+    for folder_id, path in folders.items():
+        record = read_record(path) if path else None
+        if record and record.get("gb_mod_id"):
+            records[folder_id] = record
+    return records
+
+
 def build_record(mod_id, file_id, filename, md5, file_date, version,
                  known_ids=None):
     # what gets remembered for later update checks

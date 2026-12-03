@@ -37,10 +37,11 @@ SKIP_TOP = {"__macosx", ".ds_store", "thumbs.db"}
 ARCHIVE_EXTS = {".zip", ".7z", ".rar"}
 
 
-def _blocked(ext, allow_scripts):
+def _blocked(ext, allow_scripts, allow_module=False):
     # scripts only go through once the risk prompt was accepted
     return ext in EXECUTABLE_EXTS and not (
-        allow_scripts and ext in SCRIPT_EXTS)
+        (allow_scripts and ext in SCRIPT_EXTS)
+        or (allow_module and ext in {".dll", ".so"}))
 
 
 if _SevenZipCallback is not None:
@@ -125,7 +126,8 @@ def _is_symlink_attr(external_attr):
     return mode == 0o120000
 
 
-def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False):
+def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False,
+                             allow_module=False):
     # walk what came out and check it again
     total = 0
     count = 0
@@ -153,7 +155,7 @@ def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False):
             if total > MAX_TOTAL_BYTES:
                 raise ArchiveSafetyError("Archive unpacks to too much data.")
             ext = os.path.splitext(name)[1].lower()
-            if _blocked(ext, allow_scripts):
+            if _blocked(ext, allow_scripts, allow_module):
                 offenders.append(name)
     if offenders:
         raise ArchiveSafetyError(
@@ -164,16 +166,35 @@ def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False):
         raise ArchiveSafetyError("Archive unpacks far beyond its packed size.")
 
 
-def _extract_zip(path, dest_dir, allow_scripts=False, progress=None):
+def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
+                 member_prefix=None, member_paths=None, allow_module=False):
     try:
         archive = zipfile.ZipFile(path, "r")
     except (zipfile.BadZipFile, OSError):
         raise ArchiveSafetyError("Could not read the ZIP archive.")
     with archive:
         entries = [info for info in archive.infolist() if not info.is_dir()]
+        allowed = set(member_paths or ())
         # screen the manifest before writing anything
         if len(entries) > MAX_ENTRIES:
             raise ArchiveSafetyError("Archive contains too many files.")
+        if member_paths is not None:
+            selected = [info for info in entries if info.filename in allowed]
+            prefix = member_prefix.rstrip("/") + "/" if member_prefix else ""
+        elif member_prefix:
+            prefix = member_prefix.rstrip("/") + "/"
+            selected = [
+                info for info in entries
+                if (info.filename.lower() in ("manifest.json", "manifest.txt")
+                    or info.filename.startswith(prefix))
+            ]
+        else:
+            prefix = ""
+            selected = entries
+        if not selected:
+            raise ArchiveSafetyError(
+                "No archive entries matched the selected content.")
+        selected_names = {info.filename for info in selected}
         declared = 0
         for info in entries:
             if info.flag_bits & 0x1:
@@ -181,15 +202,19 @@ def _extract_zip(path, dest_dir, allow_scripts=False, progress=None):
             if _is_symlink_attr(info.external_attr):
                 raise ArchiveSafetyError("Archive contains a link entry.")
             ext = os.path.splitext(info.filename)[1].lower()
-            if _blocked(ext, allow_scripts):
+            if (info.filename in selected_names
+                    and _blocked(ext, allow_scripts, allow_module)):
                 raise ArchiveSafetyError(
                     "Archive contains an executable: %s" % info.filename)
             declared += info.file_size
             if declared > MAX_TOTAL_BYTES:
                 raise ArchiveSafetyError("Archive unpacks to too much data.")
-        total = len(entries)
-        for index, info in enumerate(entries, 1):
-            target = _safe_join(dest_dir, info.filename)
+        total = len(selected)
+        for index, info in enumerate(selected, 1):
+            member_name = info.filename
+            if prefix and member_name.startswith(prefix):
+                member_name = member_name[len(prefix):]
+            target = _safe_join(dest_dir, member_name)
             os.makedirs(os.path.dirname(target), exist_ok=True)
             try:
                 with archive.open(info) as source, open(target, "wb") as out:
@@ -268,7 +293,8 @@ def _extract_rar(path, dest_dir, progress=None):
         progress(1, 1)
 
 
-def safe_extract(path, dest_dir, allow_scripts=False, progress=None):
+def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
+                 member_prefix=None, member_paths=None, allow_module=False):
     # unpack into dest_dir with the safety checks on
     kind = archive_kind(path)
     os.makedirs(dest_dir, exist_ok=True)
@@ -277,11 +303,12 @@ def safe_extract(path, dest_dir, allow_scripts=False, progress=None):
     except OSError:
         packed = 0
     if kind == "zip":
-        _extract_zip(path, dest_dir, allow_scripts, progress)
+        _extract_zip(path, dest_dir, allow_scripts, progress, member_prefix,
+                     member_paths, allow_module)
     elif kind == "7z":
         _extract_7z(path, dest_dir, allow_scripts, progress)
     elif kind == "rar":
         _extract_rar(path, dest_dir, progress)
     else:
         raise ArchiveSafetyError("Unsupported archive type: %s" % path)
-    _validate_extracted_tree(dest_dir, packed, allow_scripts)
+    _validate_extracted_tree(dest_dir, packed, allow_scripts, allow_module)

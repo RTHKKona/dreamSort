@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
@@ -45,6 +46,13 @@ def ask_text(parent, title, label, default=""):
 
 def pick_directory(parent, title, start=""):
     return QFileDialog.getExistingDirectory(parent, title, start)
+
+
+def executable_filter():
+    # linux binaries have no extension, so the glob alone would hide them
+    if sys.platform.startswith("linux"):
+        return "Executables (*.exe *.AppImage *.appimage *.sh);;All files (*)"
+    return "Executables (*.exe *.app);;All files (*)"
 
 
 def pick_open_files(parent, title, filetypes):

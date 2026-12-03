@@ -234,3 +234,14 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/python,linux,windows,visualstudiocode
+
+# heartbeat file used by the freeze watchdog
+*.log.beat
+
+# files the app writes while running (settings, caches, downloads, logs)
+/config.json
+/config.json.bak
+/update_cache/
+/downloads/
+*.log
+*.log.beat

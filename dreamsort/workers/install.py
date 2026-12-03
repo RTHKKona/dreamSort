@@ -4,7 +4,7 @@ import os
 import shutil
 import time
 
-from ..gamebanana.policy import manifest_at_root
+from ..gamebanana.policy import manifest_at_root, write_generated_manifest
 from ..helpers.archive import safe_extract
 from ..helpers.layout import classify_layout, find_mod_root, sanitize_name
 from ..install.commit import commit_mod
@@ -72,7 +72,10 @@ class InstallWorker(Worker):
 
         if kind in ("zip", "7z", "rar"):
             safe_extract(src, dest, allow_scripts=bool(job.get("allow_scripts")),
-                         progress=report)
+                         progress=report,
+                         member_prefix=job.get("member_prefix"),
+                         member_paths=job.get("member_paths"),
+                         allow_module=bool(job.get("allow_module")))
         elif kind == "copy_tree":
             self._copy_tree(src, dest, report)
         elif kind == "copy_file":
@@ -86,20 +89,46 @@ class InstallWorker(Worker):
         commit = job.get("commit")
         if not commit:
             return None
+        install_kind = commit.get("install_kind", "mod")
         layout = find_mod_root(job["dest"])
-        source = layout["source"]
+        source = job["dest"] if install_kind == "module" else layout["source"]
+        if (install_kind != "module"
+                and job.get("generate_manifest")
+                and not manifest_at_root(source)):
+            metadata = commit.get("manifest_metadata") or {}
+            write_generated_manifest(source, metadata)
         if job.get("require_manifest") and not manifest_at_root(source):
             raise ValueError(
                 "no manifest.json or manifest.txt at the mod root; "
                 "GameBanana installs need one")
-        dest_name = (commit.get("display_name") or layout["name"]
-                     or commit.get("dest_name"))
+        if install_kind == "module":
+            module_name = commit.get("module_name") or commit.get("dest_name")
+            if (not module_name or module_name.startswith(".")
+                    or not all(character.isascii()
+                               and (character.isalnum()
+                                    or character in "-_.")
+                               for character in module_name)
+                    or sanitize_name(module_name) != module_name):
+                raise ValueError(
+                    "the Recomp Module name must use only letters, digits, "
+                    "hyphens, underscores or periods.")
+            if not any(os.path.isfile(os.path.join(
+                    source, module_name + extension))
+                    for extension in (".dll", ".so")):
+                raise ValueError(
+                    "the Recomp Module archive must contain "
+                    "%s.dll or %s.so at its root"
+                    % (module_name, module_name))
+        dest_name = (
+            commit.get("module_name") if install_kind == "module" else
+            commit.get("display_name") or layout["name"]
+            or commit.get("dest_name"))
         dest_name = sanitize_name(dest_name)
         job["layout_kind"] = classify_layout(source)
         return commit_mod(source, commit["target_dir"], dest_name,
                           record=commit.get("record"))
 
-    def run(self):
+    def work(self):
         try:
             done = []
             errors = []

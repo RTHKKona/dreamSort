@@ -1,11 +1,11 @@
 # what we accept off gamebanana
 
+import json
 import os
 import re
 
 from ..helpers.archive import rar_backend
 
-ALLOWED_SECTIONS = {"plugins", "recompplugins", "music"}
 RECOMP_ONLY_SECTIONS = {"recompplugins"}
 MODULE_SECTIONS = {"recompmodule"}
 MHGU_GAME_ID = "17088"
@@ -53,20 +53,13 @@ def check_game(profile):
         game.get("name") or "another game")
 
 
-def check_section(profile):
+def check_section(profile, mode=None):
     names = _section_names(profile)
-    if not names:
-        return None
     if any(_norm(name) in MODULE_SECTIONS for name in names):
-        # a module is native code in the port's own process, not a mod
-        return ("Recomp-Module pages are engine modules: a .dll in "
-                "engine_modules/<name>/, not a mod. dreamSort does not install "
-                "or update those; copy the folder into the port's "
-                "engine_modules/ and add its name to enabled.txt yourself.")
-    if any(_norm(name) in ALLOWED_SECTIONS for name in names):
-        return None
-    return ("Only Plugins, Recomp-Plugins and Music are supported; "
-            "that mod is in '%s'." % names[0])
+        if mode not in (None, "recomp"):
+            return ("Recomp Modules can only be installed in MHGU Recomp mode. "
+                    "Switch to Recomp before downloading this module.")
+    return None
 
 
 def check_files(profile):
@@ -91,16 +84,81 @@ def manifest_at_root(folder):
     return bool(names & MANIFEST_NAMES)
 
 
+def write_generated_manifest(folder, metadata):
+    if manifest_at_root(folder):
+        return False
+    path = os.path.join(folder, "manifest.json")
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            json.dump(metadata, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+    except FileExistsError:
+        if manifest_at_root(folder):
+            return False
+        raise
+    except OSError as exc:
+        raise OSError("Could not generate manifest.json: %s" % exc) from exc
+    return True
+
+
+def generated_manifest_metadata(profile, group, file_id=""):
+    profile = profile or {}
+    group_id = str(group.get("id") or "")
+    mod_id = str(profile.get("mod_id") or "")
+    identity = mod_id if mod_id.isdigit() else str(
+        profile.get("name") or "mod")
+    identity = re.sub(r"[^a-z0-9._-]+", "-", identity.lower()).strip("-._")
+    if not identity:
+        identity = re.sub(r"[^a-z0-9._-]+", "-", str(file_id).lower())
+        identity = identity.strip("-._") or "download"
+    suffix = ""
+    if group_id and group_id != "__root__":
+        suffix = "-" + re.sub(
+            r"[^a-z0-9._-]+", "-", group_id.lower()).strip("-._")
+    name = str(profile.get("name") or group.get("name")
+               or "GameBanana Mod")
+    group_name = str(group.get("name") or "")
+    if group_name and group_name != "Mod principal":
+        name = "%s - %s" % (name, group_name)
+    authors = profile.get("author")
+    if isinstance(authors, str):
+        authors = [authors] if authors.strip() else []
+    elif not isinstance(authors, list):
+        authors = []
+    metadata = {
+        "manifest_version": 1,
+        "id": "gamebanana/mod-%s%s" % (identity, suffix),
+        "name": name,
+        "authors": [str(author).strip() for author in authors
+                    if str(author).strip()],
+        "page_url": str(profile.get("page_url") or ""),
+    }
+    version = str(profile.get("version") or "").strip()
+    if version:
+        metadata["version"] = version
+    description = str(profile.get("description") or "").strip()
+    if description:
+        metadata["description"] = description
+    return metadata
+
+
 def mode_for_profile(profile):
-    # a section only one loader reads, so install can pick the right one
+    # these sections only MHGU Recomp can load
     names = _section_names(profile or {})
-    if any(_norm(name) in RECOMP_ONLY_SECTIONS for name in names):
+    if any(_norm(name) in RECOMP_ONLY_SECTIONS | MODULE_SECTIONS
+           for name in names):
         return "recomp"
     return None
 
 
-def check_profile(profile):
+def is_recomp_module(profile):
+    return any(_norm(name) in MODULE_SECTIONS
+               for name in _section_names(profile or {}))
+
+
+def check_profile(profile, mode=None):
     # first reason that blocks, None when the page passes
     if not isinstance(profile, dict):
         return "GameBanana did not return a usable page."
-    return check_game(profile) or check_section(profile) or check_files(profile)
+    return (check_game(profile) or check_section(profile, mode)
+            or check_files(profile))
