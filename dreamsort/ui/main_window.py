@@ -4820,7 +4820,7 @@ class DreamSortView(QWidget):
             exe = self._guess_eden_exe()
         if not exe:
             exe = dialogs.pick_open_file(self, "Select Eden executable",
-                                         "*.exe *.app")
+                                         dialogs.executable_filter())
             if not exe:
                 return
         if exe != self.eden_exe_path:
@@ -4857,7 +4857,8 @@ class DreamSortView(QWidget):
             start_dir = self.recomp.root_path or (
                 self._get_current_path() if self._get_current_path() else "")
             exe = dialogs.pick_open_file(
-                self, "Select MHGU Recomp executable", "*.exe *.app")
+                self, "Select MHGU Recomp executable",
+                dialogs.executable_filter())
             if not exe:
                 return
             if not os.path.isabs(exe):
@@ -4936,7 +4937,7 @@ class DreamSortView(QWidget):
         need_game = not game or not os.path.exists(game)
         if need_exe:
             exe = dialogs.pick_open_file(self, "Select Ryujinx executable",
-                                         "*.exe *.app")
+                                         dialogs.executable_filter())
             if not exe:
                 return
             self.ryujinx_exe_path = exe
