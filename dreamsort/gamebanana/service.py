@@ -22,10 +22,13 @@ class GameBananaService(QObject):
     failed = Signal(str)
     progress = Signal(object)
     queue_changed = Signal()
+    _download_cancelled = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.client = GameBananaClient()
+        # queued hop back to the gui thread; a lambda would run on the worker's
+        self._download_cancelled.connect(self._on_download_cancelled)
         self._pending = None
         self._pending_context = None
         self._pending_file_id = None
@@ -198,7 +201,7 @@ class GameBananaService(QObject):
                    on_error=self._on_download_error,
                    on_progress=self._on_download_progress)
         worker.cancelled.connect(
-            lambda _id=entry_id: self._on_download_cancelled(_id))
+            lambda _id=entry_id: self._download_cancelled.emit(_id))
         self.queue_changed.emit()
 
     def _on_download_cancelled(self, entry_id):
