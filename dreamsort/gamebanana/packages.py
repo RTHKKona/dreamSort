@@ -229,6 +229,9 @@ def inspect_package_groups(path, profile=None):
                     optional_roots.add((group["install_kind"], sibling))
 
     for kind, prefix in sorted(optional_roots):
+        if (kind, tuple(prefix.split("/"))) in groups:
+            # a real group already owns this folder, its manifest is not extra
+            continue
         member_paths = [
             name for name in unclassified
             if name.replace("\\", "/").startswith(prefix.rstrip("/") + "/")

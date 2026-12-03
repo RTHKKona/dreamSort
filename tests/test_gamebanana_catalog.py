@@ -273,6 +273,27 @@ class GameBananaCatalogTests(unittest.TestCase):
             groups = inspect_package_groups(archive_path)
             self.assertTrue(groups[0]["has_manifest"])
 
+    def test_sibling_mod_folders_keep_their_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive_path = os.path.join(temporary, "package.zip")
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("Extra/notes.txt", "n")
+                archive.writestr("A/manifest.json", "{}")
+                archive.writestr("A/romfs/a.bin", "a")
+                archive.writestr("B/manifest.json", "{}")
+                archive.writestr("B/romfs/b.bin", "b")
+
+            groups = {group["member_prefix"]: group
+                      for group in inspect_package_groups(archive_path)}
+            self.assertEqual(
+                set(groups["A"]["member_paths"]),
+                {"A/manifest.json", "A/romfs/a.bin"})
+            self.assertEqual(
+                set(groups["B"]["member_paths"]),
+                {"B/manifest.json", "B/romfs/b.bin"})
+            self.assertTrue(groups["A"]["default_enabled"])
+            self.assertFalse(groups["Extra"]["default_enabled"])
+
     def test_generated_manifest_writes_metadata_without_overwriting(self):
         with tempfile.TemporaryDirectory() as temporary:
             metadata = {
