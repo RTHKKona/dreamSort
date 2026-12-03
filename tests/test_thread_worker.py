@@ -51,3 +51,19 @@ class SubclassedWorkerThreadTests(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertNotEqual(seen[0], threading.get_ident())
         self.assertTrue(thread.wait(1000))
+
+
+class WorkerOwnershipTests(unittest.TestCase):
+    def test_worker_returns_to_gui_thread_before_deletion(self):
+        app = QCoreApplication.instance() or QCoreApplication([])
+        parent = QObject()
+        loop = QEventLoop()
+        owners = []
+
+        thread, worker = run_in_thread(parent, lambda: 1)
+        thread.finished.connect(
+            lambda: (owners.append(worker.thread()), loop.quit()))
+        QTimer.singleShot(5000, loop.quit)
+        loop.exec()
+
+        self.assertEqual(owners, [app.thread()])

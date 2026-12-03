@@ -2,7 +2,7 @@
 
 import traceback
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot
 
 from .. import app_logging
 from ..errors import DreamSortError, ErrorCode, capture
@@ -39,7 +39,19 @@ class Worker(QObject):
     @Slot()
     def run(self):
         # subclasses override work(); overriding this slot runs on the gui thread
-        self.work()
+        try:
+            self.work()
+        finally:
+            self._return_to_gui_thread()
+
+    def _return_to_gui_thread(self):
+        # deleteLater would otherwise destroy this wrapper on the worker
+        # thread: ~QObject holds Qt's signal mutex while PySide waits for the
+        # GIL, and the GUI thread holds the GIL while waiting for that mutex
+        app = QCoreApplication.instance()
+        if (app is not None and self.thread() is QThread.currentThread()
+                and QThread.currentThread() is not app.thread()):
+            self.moveToThread(app.thread())
 
     def work(self):
         try:
