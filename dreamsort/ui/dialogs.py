@@ -496,6 +496,8 @@ class UpdatesDialog(QDialog):
         if updates or choices:
             head = ("%d update%s available, %d to choose from."
                     % (updates, "" if updates == 1 else "s", choices))
+        elif any(row.get("status") == "unknown" for row in self._rows):
+            head = "Some linked mods could not be checked."
         elif linked:
             head = "Nothing to update: %d linked mod%s checked." % (
                 linked, "" if linked == 1 else "s")
@@ -511,14 +513,18 @@ class UpdatesDialog(QDialog):
         status = item.get("status") or ""
         file = item.get("file") or {}
         options = item.get("options") or []
+        redownload = status == "unknown" and bool(options)
+        if redownload and len(options) == 1:
+            file, options = options[0], []
         actionable = bool(options) or (
-            status in ("update_available", "installed_gone")
+            status in ("update_available", "installed_gone", "unknown")
             and bool(file.get("id")))
         return {"source": "gamebanana", "folder_id": item.get("folder_id"),
                 "status": status, "name": item.get("name") or
                 item.get("folder_id") or "", "detail": _gb_detail(item),
                 "file_id": "" if options else str(file.get("id") or ""),
-                "options": options, "actionable": actionable}
+                "options": options, "actionable": actionable,
+                "redownload": redownload}
 
     @staticmethod
     def _gh_row(item):
@@ -543,8 +549,9 @@ class UpdatesDialog(QDialog):
     def _on_selection(self):
         row = self._selected() or {}
         self.update_btn.setEnabled(bool(row.get("actionable")))
-        self.update_btn.setText("Choose file\u2026" if row.get("options")
-                                else "Update")
+        self.update_btn.setText(
+            "Choose file\u2026" if row.get("options") else
+            "Redownload\u2026" if row.get("redownload") else "Update")
         self.ignore_btn.setEnabled(
             row.get("source") == "gamebanana"
             and row.get("status") == "update_available"
@@ -558,6 +565,12 @@ class UpdatesDialog(QDialog):
     def _on_update_clicked(self):
         row = self._selected()
         if not row or not row.get("actionable"):
+            return
+        if row.get("redownload") and not confirm(
+                self, "Redownload mod",
+                "The installed and GameBanana versions cannot be compared. "
+                "Redownload and replace this mod anyway? If GameBanana "
+                "provides a version, it will be recorded after installation."):
             return
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
@@ -605,8 +618,11 @@ def _gb_detail(item):
     if status == "installed_gone":
         return "the installed file is gone; newest is %s" % (
             file.get("name") or "?")
-    if status == "unknown" and item.get("knowledge") == "failed":
-        return "last check failed"
+    if status == "unknown":
+        if item.get("knowledge") == "failed":
+            return "last check failed"
+        return ("cannot compare versions; redownload available"
+                if item.get("options") else "cannot compare versions")
     if status == "up_to_date":
         return "up to date"
     return "not linked"
@@ -1022,4 +1038,3 @@ class RecompLogDialog(QDialog):
     @classmethod
     def show_report(cls, parent, report):
         cls(report, parent).exec()
-

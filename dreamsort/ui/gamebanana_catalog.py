@@ -566,9 +566,10 @@ class GameBananaCatalogDialog(QDialog):
 
 
 class GameBananaPackageDialog(QDialog):
-    def __init__(self, profile, groups, parent=None):
+    def __init__(self, profile, groups, parent=None, single_selection=False):
         super().__init__(parent)
         self.groups = groups
+        self.single_selection = single_selection
         self.selected_groups = []
         self.generate_manifest = True
         self.setWindowTitle("Select GameBanana content")
@@ -577,7 +578,9 @@ class GameBananaPackageDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Choose the content folders to install from %s:"
+            ("Choose one content folder to replace the installed mod from %s:"
+             if single_selection else
+             "Choose the content folders to install from %s:")
             % (profile.get("name") or "this mod"), self))
         self.group_list = QListWidget(self)
         self.group_checks = []
@@ -663,7 +666,9 @@ class GameBananaPackageDialog(QDialog):
                 and group.get("install_kind") != "module"
                 and not group.get("has_manifest", False))
             self.selected_groups.append(group)
-        if self.selected_groups:
+        if self.single_selection and len(self.selected_groups) > 1:
+            self.status.setText("Select exactly one content folder.")
+        elif self.selected_groups:
             self.accept()
         else:
             self.status.setText("Select at least one content folder.")

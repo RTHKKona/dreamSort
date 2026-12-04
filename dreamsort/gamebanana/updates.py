@@ -1,7 +1,9 @@
 # update comparison
 
 import os
+import re
 
+from ..rules.versions import compare_versions, parse_version
 from .policy import archive_usable
 
 # statuses a page can give for one installed record
@@ -82,6 +84,37 @@ def _known_ids(record):
     return {_norm(value) for value in raw if _norm(value)}
 
 
+def _manifest_version(value):
+    text = str(value or "").strip()
+    if not re.fullmatch(r"[vV]?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?"
+                        r"(?:\+[0-9A-Za-z.-]+)?", text):
+        return None
+    return parse_version(text)
+
+
+def _evaluate_manifest(record, page, usable):
+    downloadable = [file for file in usable
+                    if str(file.get("id") or "").isdigit()]
+    installed = _manifest_version(record.get("gb_manifest_version"))
+    if installed is None:
+        return UNKNOWN, None, _newest_first(downloadable)
+    candidates = []
+    unknown = False
+    for file in usable:
+        version = _manifest_version(file.get("version") or page.get("version"))
+        if version is None:
+            unknown = True
+        elif compare_versions(version, installed) > 0:
+            candidates.append(file)
+    if unknown:
+        return UNKNOWN, None, _newest_first(downloadable)
+    if len(candidates) > 1:
+        return CHOICE, None, _newest_first(candidates)
+    if candidates:
+        return UPDATE, candidates[0], []
+    return CURRENT, None, []
+
+
 def evaluate(record, page):
     # status, the file that would replace the installed one, other options
     if not record:
@@ -89,6 +122,9 @@ def evaluate(record, page):
     usable = current_files(page)
     if not usable:
         return UNKNOWN, None, []
+
+    if "gb_manifest_version" in record:
+        return _evaluate_manifest(record, page, usable)
 
     installed = _as_id(record.get("gb_file_id"))
     ids = {_norm(file.get("id")) for file in usable}

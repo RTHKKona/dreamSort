@@ -119,14 +119,19 @@ class InstallWorker(Worker):
                     "the Recomp Module archive must contain "
                     "%s.dll or %s.so at its root"
                     % (module_name, module_name))
-        dest_name = (
-            commit.get("module_name") if install_kind == "module" else
-            commit.get("display_name") or layout["name"]
-            or commit.get("dest_name"))
-        dest_name = sanitize_name(dest_name)
+        replace_existing = bool(commit.get("replace_existing"))
+        if replace_existing:
+            dest_name = commit["dest_name"]
+        else:
+            dest_name = (
+                commit.get("module_name") if install_kind == "module" else
+                commit.get("display_name") or layout["name"]
+                or commit.get("dest_name"))
+            dest_name = sanitize_name(dest_name)
         job["layout_kind"] = classify_layout(source)
         return commit_mod(source, commit["target_dir"], dest_name,
-                          record=commit.get("record"))
+                          record=commit.get("record"),
+                          preserve_name=replace_existing)
 
     def work(self):
         try:
