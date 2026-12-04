@@ -11,6 +11,7 @@ import urllib.request
 from PySide6.QtCore import Signal
 
 from ..errors import ErrorCode
+from ..network import https_context
 from .thread_worker import Worker
 
 CHUNK = 64 * 1024
@@ -64,7 +65,8 @@ class DownloadWorker(Worker):
 
     def _fetch_once(self, headers):
         request = urllib.request.Request(self.job["url"], headers=headers)
-        return urllib.request.urlopen(request, timeout=self.job.get("timeout", 30))
+        return urllib.request.urlopen(request, timeout=self.job.get("timeout", 30),
+                                      context=https_context())
 
     def _emit_progress(self, received, total, *, force=False):
         now = time.monotonic()

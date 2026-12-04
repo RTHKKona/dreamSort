@@ -166,6 +166,10 @@ pyinstaller --onefile --windowed --noconfirm --icon="icon.ico" --add-data="icon.
 
 This will create a standalone executable in the dist folder of your project directory.
 
+Frozen builds include certifi's CA certificates alongside the system trust store.
+If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, the explicit OpenSSL configuration
+is used without adding certifi's certificates.
+
 For Windows Python Pyinstaller compilation
 
 ```powershell
