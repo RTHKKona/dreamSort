@@ -64,9 +64,17 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          # libqxcb.so links every one of these xcb libraries, and
+          # --no-install-recommends skips most of them; name them explicitly or
+          # Qt dies with the misleading "xcb-cursor0 is needed" hint
           sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libglib2.0-0 \
-            libfontconfig1 libxcb-cursor0 xvfb
+            libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 \
+            libfreetype6 libx11-xcb1 libsm6 libice6 \
+            libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 xvfb
 
       - name: Install dependencies
         run: |
@@ -184,13 +192,37 @@ jobs:
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
         run: |
+          set -ux
+          # the plugin lives inside the onefile bundle, so a missing system
+          # library only surfaces as Qt's generic "could not load xcb"; load the
+          # libraries it dlopens by hand so the real error gets printed
+          python - <<'PY'
+          import ctypes
+          for name in ("libxcb-cursor.so.0", "libxcb-icccm.so.4", "libxcb-image.so.0",
+                       "libxcb-keysyms.so.1", "libxcb-render-util.so.0",
+                       "libxkbcommon-x11.so.0", "libxcb-xkb.so.1"):
+              try:
+                  ctypes.CDLL(name)
+              except OSError as exc:
+                  print("preflight: %s -> %s" % (name, exc))
+          PY
           xvfb-run -a ./dist/dreamSort > /tmp/dreamsort.log 2>&1 &
           pid=$!
           sleep 12
           if kill -0 $pid 2>/dev/null; then
             echo "stayed alive after launch"
           else
+            echo "--- app output ---"
             cat /tmp/dreamsort.log
+            echo "--- plugin load detail ---"
+            QT_DEBUG_PLUGINS=1 xvfb-run -a ./dist/dreamSort \
+              > /tmp/dreamsort-debug.log 2>&1 || true
+            cat /tmp/dreamsort-debug.log
+            echo "--- system libraries ---"
+            ldconfig -p | grep -E "xcb-cursor|xcb-icccm|xkbcommon" || true
+            echo "--- bundled libraries ---"
+            python -m PyInstaller.utils.cliutils.archive_viewer -l dist/dreamSort \
+              | grep -E "xcb-cursor|xcb-icccm" || true
             exit 1
           fi
           # xdg handler for the drmsrt scheme
