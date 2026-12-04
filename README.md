@@ -109,12 +109,15 @@ The UI uses Qt through the PySide6 wheels, so everything comes from pip.
 
 #### Step 1: System Packages (Linux only)
 
-Qt needs a few shared libraries that minimal Linux images leave out. Without libEGL the frozen binary aborts at startup.
+Qt needs a few shared libraries that minimal Linux images leave out. The xcb platform plugin links the whole xcb utility set, so install it before building — otherwise PyInstaller bundles a plugin that cannot start.
 
 ##### For Ubuntu/Debian
 
 ```bash
-apt-get install libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libglib2.0-0 libfontconfig1 libxcb-cursor0
+apt-get install libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0 \
+  libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+  libxcb-render-util0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
+  libxcb-xinerama0 libxcb-xkb1
 ```
 
 ##### For Fedora
