@@ -1,6 +1,7 @@
 # Builds the PySide6 release of dreamSort on Windows, Linux and macOS (arm64 + Intel).
 # Push / pull request: build, smoke-test and upload artifacts.
-# Tag v*: builds are attached to a GitHub Release.
+# Push to main: the same four files are published as a build release, v<version>-build.<run>.
+# Tag v*: builds are attached to that tag's release.
 name: Build
 on:
   push:
@@ -297,10 +298,14 @@ jobs:
   release:
     name: Attach builds to the release
     needs: build
+    # a green main build becomes a build release; the Release workflow's own bump
+    # commit is skipped because its version tag is published right after
     if: |
       success() && (
         startsWith(github.ref, 'refs/tags/') ||
-        (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        (github.event_name == 'workflow_dispatch' && inputs.tag != '') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && !startsWith(github.event.head_commit.message, 'Release v'))
       )
     runs-on: ubuntu-latest
     permissions:
@@ -318,13 +323,33 @@ jobs:
         shell: bash
         run: |
           tag=""
+          name=""
+          prerelease="false"
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) tag="${{ inputs.tag }}" ;;
+            push)
+              if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+                version=$(python -c 'from dreamsort.constants import VERSION; print(VERSION.lstrip("vV"))')
+                # one build release per run, so a re-run updates instead of adding one
+                tag="v$version-build.$GITHUB_RUN_NUMBER"
+                name="dreamSort $version build $GITHUB_RUN_NUMBER"
+                prerelease="true"
+              fi
+              ;;
           esac
-          if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then tag="$GITHUB_REF_NAME"; fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          # a version tag titles its own release; build releases are named above
+          if [ -z "$name" ] && [ -n "$tag" ]; then name="dreamSort ${tag#v}"; fi
+          {
+            echo "RELEASE_TAG=$tag"
+            echo "RELEASE_NAME=$name"
+            echo "RELEASE_PRERELEASE=$prerelease"
+          } >> "$GITHUB_ENV"
 
       - name: Validate tag matches source version (release-job side check)
+        if: env.RELEASE_PRERELEASE != 'true'
         shell: bash
         run: |
           python - <<'PY'
@@ -346,6 +371,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
+          # build releases stay out of the "Latest" slot; a version tag owns that
+          prerelease: ${{ env.RELEASE_PRERELEASE }}
+          # only used when the tag does not exist yet: pin it to the built commit
+          target_commitish: ${{ github.sha }}
           files: release/*
           fail_on_unmatched_files: true
           generate_release_notes: true
