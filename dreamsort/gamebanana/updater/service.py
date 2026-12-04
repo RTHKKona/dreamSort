@@ -73,7 +73,14 @@ class Updater(QObject):
         data = load(mode, root)
         self._pages, self._checked_at = data["pages"], data["checked_at"]
         plan = self._publish(self._records)
-        due = [str(only)] if only else plan["due"]
+        if only:
+            due = [str(only)]
+        elif force:
+            due = sorted({str(record["gb_mod_id"])
+                          for record in self._records.values()
+                          if record and record.get("gb_mod_id")})
+        else:
+            due = plan["due"]
         if not due:
             return False
         if not force:

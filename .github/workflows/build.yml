@@ -159,6 +159,13 @@ jobs:
             --add-data "icon.ico:." --add-data "icon.png:." \
             dreamSort.py
 
+      - name: Verify frozen TLS certificates
+        shell: bash
+        run: |
+          pyinstaller --onefile --noconfirm --clean --paths . \
+            --name frozen-tls-check tests/frozen_tls_check.py
+          ./dist/frozen-tls-check
+
       - name: Sign (macOS, ad-hoc)
         if: runner.os == 'macOS'
         continue-on-error: true

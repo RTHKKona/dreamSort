@@ -80,11 +80,13 @@ class GameBananaService(QObject):
         if reason:
             self.failed.emit(reason)
             return
-        file = pick_installable_file(
-            profile, None,
-            want_id=file_id or (context or {}).get("want_file_id"))
+        want_id = file_id or (context or {}).get("want_file_id")
+        file = pick_installable_file(profile, None, want_id=want_id)
         if not file:
             self.failed.emit("No installable file found on that page.")
+            return
+        if want_id and str(file.get("id")) != str(want_id):
+            self.failed.emit("The selected GameBanana file is no longer available.")
             return
         pending = {"profile": profile, "file": file, "context": context}
         if (context or {}).get("auto_confirm"):
@@ -262,7 +264,8 @@ class GameBananaService(QObject):
         record = job.get("record") or build_record(
             profile.get("mod_id"), file.get("id"), file.get("name"),
             file.get("md5", ""), file.get("date", ""),
-            profile.get("version", ""), known_ids_for(profile))
+            file.get("version") or profile.get("version", ""),
+            known_ids_for(profile))
         if entry is not None:
             entry["status"] = "ready"
             entry["dest"] = payload["dest"]

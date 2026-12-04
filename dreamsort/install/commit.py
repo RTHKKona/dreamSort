@@ -39,13 +39,20 @@ def write_sidecar(mod_dir, record):
     atomic_write_json(os.path.join(mod_dir, SIDECAR_NAME), record)
 
 
-def commit_mod(source, target_dir, dest_name, record=None):
+def commit_mod(source, target_dir, dest_name, record=None, preserve_name=False):
     # swap the old mod out only after the new one is staged
     if not os.path.isdir(source):
         raise FileNotFoundError("Staged mod folder not found: %s" % source)
-    dest_name = sanitize_name(dest_name)
+    if preserve_name:
+        if (not dest_name or dest_name in (".", "..")
+                or os.path.basename(dest_name) != dest_name):
+            raise ValueError("Invalid existing mod folder name")
+    else:
+        dest_name = sanitize_name(dest_name)
     os.makedirs(target_dir, exist_ok=True)
     destination = os.path.join(target_dir, dest_name)
+    if preserve_name and not os.path.isdir(destination):
+        raise FileNotFoundError("The mod folder to update was not found.")
     backup = destination + BACKUP_SUFFIX
 
     had_backup = os.path.exists(backup)

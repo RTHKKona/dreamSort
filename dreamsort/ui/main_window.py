@@ -28,7 +28,7 @@ from ..analyzers import EdenAnalyzer, RecompAnalyzer, RyujinxAnalyzer
 from ..constants import Colors, VERSION
 from ..gamebanana.client import GameBananaClient
 from ..gamebanana.links import (
-    build_record, gamebanana_records, read_record, write_record,
+    build_record, gamebanana_records, read_record, update_record, write_record,
 )
 from ..gamebanana import profiles as gb_profiles
 from ..gamebanana.packages import inspect_package_groups
@@ -3628,6 +3628,8 @@ class DreamSortView(QWidget):
         record = gb_meta.get("record")
         profile = gb_meta.get("profile") or {}
         update_dir = gb_meta.get("update_dir")
+        if update_dir and not os.path.isdir(update_dir):
+            raise FileNotFoundError("The mod folder to update was not found.")
         # gamebanana archives have to carry a manifest, a github release
         # is whatever the author attached
         require_manifest = bool(record and record.get("gb_mod_id"))
@@ -3759,12 +3761,15 @@ class DreamSortView(QWidget):
                         "module_name": module_name,
                         "manifest_metadata": (
                             generated_manifest_metadata(
-                                profile, group,
+                                {**profile, "version": (
+                                    (gb_meta.get("file") or {}).get("version")
+                                    or profile.get("version", ""))}, group,
                                 (gb_meta.get("file") or {}).get("id"))
                             if group.get("generate_manifest")
                             and install_kind != "module" else None),
                         "record": group_record,
                         "display_name": "" if update_dir else commit_name,
+                        "replace_existing": bool(update_dir),
                     },
                 })
 
@@ -3855,7 +3860,7 @@ class DreamSortView(QWidget):
                     else self._mod_folder(module_id))
         if not path or not os.path.isdir(path):
             return None
-        return read_record(path)
+        return update_record(path)
 
     def _open_gb_page(self, mod_id):
         record = self._mod_record(mod_id)
@@ -6006,6 +6011,11 @@ class MainWindow(QMainWindow):
                     if (self.view.mode == "recomp"
                         and update_id in self.view.recomp.modules)
                     else self.view._mod_folder(update_id))
+            if (payload.get("update_dir") and payload.get("record")
+                    and not payload["record"].get("github")):
+                old_record = read_record(payload["update_dir"]) or {}
+                if old_record.get("github"):
+                    payload["record"]["github"] = old_record["github"]
         if (self.view is not None
                 and (self.view._scanning
                      or self.view.current_state == "working")):
@@ -6069,13 +6079,6 @@ class MainWindow(QMainWindow):
                     "GameBanana catalog and choose the replacement content "
                     "instead of updating this installation automatically.")
                 return
-        elif update_mod_id and len(groups) > 1:
-            dialogs.warn(
-                self, "Update",
-                "This linked installation has no saved content-folder "
-                "selection. Reinstall it from the GameBanana catalog before "
-                "using the updater.")
-            return
         elif (len(groups) > 1
               or any(group.get("install_kind") == "unknown"
                      for group in groups)
@@ -6083,7 +6086,8 @@ class MainWindow(QMainWindow):
                      and not group.get("has_manifest", False)
                      for group in groups)):
             dialog = GameBananaPackageDialog(
-                payload.get("profile") or {}, groups, self)
+                payload.get("profile") or {}, groups, self,
+                single_selection=bool(update_mod_id))
             accepted = dialog.exec() == QDialog.Accepted
             selected = dialog.selected_groups
             dialog.deleteLater()

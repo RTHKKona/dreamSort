@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 from .urls import page_url
+from ..network import https_context
 
 API_BASE = "https://gamebanana.com/apiv11/Mod/%s/ProfilePage"
 SEARCH_BASE = "https://gamebanana.com/apiv11/Mod/Index"
@@ -167,7 +168,9 @@ class GameBananaClient:
                 "User-Agent": USER_AGENT,
                 "Accept": "image/*",
             })
-        opener = urllib.request.build_opener(_ImageRedirectHandler())
+        opener = urllib.request.build_opener(
+            _ImageRedirectHandler(),
+            urllib.request.HTTPSHandler(context=https_context()))
         try:
             with opener.open(request, timeout=self.timeout) as response:
                 _validate_image_url(response.geturl())
@@ -229,7 +232,8 @@ class GameBananaClient:
                         "Accept": "application/json",
                     })
                 with urllib.request.urlopen(
-                        request, timeout=self.timeout) as resp:
+                        request, timeout=self.timeout,
+                        context=https_context()) as resp:
                     body = resp.read().decode("utf-8", errors="replace")
                     status = getattr(resp, "status", 200)
                     headers = dict(resp.headers)
@@ -267,7 +271,9 @@ class GameBananaClient:
         request = urllib.request.Request(
             url, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(
+                    request, timeout=self.timeout,
+                    context=https_context()) as resp:
                 final = resp.geturl()
         except (urllib.error.URLError, urllib.error.HTTPError,
                 TimeoutError, OSError) as exc:

@@ -6,6 +6,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ..network import https_context
+
 API = "https://api.github.com/repos/%s/%s/releases"
 USER_AGENT = "dreamSort/7.2 (mod manager)"
 TIMEOUT = 15
@@ -60,7 +62,9 @@ class GitHubClient:
     def _get(self, url):
         request = urllib.request.Request(url, headers=self._headers())
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(
+                    request, timeout=self.timeout,
+                    context=https_context()) as resp:
                 body = resp.read().decode("utf-8", errors="replace")
                 return json.loads(body), dict(resp.headers)
         except urllib.error.HTTPError as exc:

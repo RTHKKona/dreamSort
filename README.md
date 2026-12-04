@@ -52,6 +52,7 @@ Key Features:
   * dreamSort can launch Eden: it reuses a saved `eden.exe` path, otherwise looks for one a few folders above the mods path (portable layouts), and only asks you to pick the exe when neither turns one up.
 * App warnings if Ryujinx is running before you press apply.
 * Link installed mods to their GameBanana page from the right-click menu, check for updates, or paste a GameBanana link in File → Install from GameBanana link to download and install it. The **Updates** button lists every linked mod with both sources' verdicts (new file, new release tag, up to date, check failed) and an **Update** button that installs the file or release it names, so nothing has to be hunted for in a context menu. A page that offers several files asks once which one to install, and the file ids seen at install are kept in `.dreamsort.json` (`gb_known_file_ids`) so a later upload is told apart from the siblings that were already there.
+* Manually installed mods can also be checked without a `.dreamsort.json` when their manifest contains a GameBanana mod page in `gamebananalink`. The installed `version` is compared with the GameBanana file version, or the page version when the file has none. When either version is missing or cannot be compared, the update status is unknown and **Redownload** offers to replace the mod after confirmation. The downloaded file ID and any version supplied by GameBanana are recorded for later checks; if GameBanana supplies no version, no version number is invented.
 * **Download from GameBanana** opens an in-app MHGU catalog with search results, mod details and selectable archive files from the current GameBanana version. ZIPs with multiple content folders offer a selection step; optional folders start unchecked, and each installed folder keeps its GameBanana mod/file and selected-folder IDs in `.dreamsort.json`. Selected files are downloaded in sequence and use dreamSort's existing install checks and rollback flow. The **Check Updates** window's **Check now** and **Update** actions check linked installations and download an offered update without losing that link.
 * GameBanana installs accept mods from any category, while still checking for Monster Hunter Generations Ultimate and installable archives. When a selected GameBanana mod has no root manifest, the content dialog offers to generate `manifest.json` from the GameBanana name, author, version and page URL; existing manifests are never replaced. A `.rar` is read only when 7-Zip or unrar is on PATH. Recomp Module ZIPs are identified from their archive layout and installed under `engine_modules/<name>/<name>.dll` (or `.so`), and the installer does not enable them; users must explicitly add them through the Recomp module controls. Unknown ZIP contents require an explicit Mod/Recomp Module choice, and module installation switches to MHGU Recomp mode when needed. The 1-click form `drmsrt:https://gamebanana.com/mmdl/<file>,Mod,<mod id>` works, and a file id in the link pins that exact file instead of the newest one.
 * Launch the game from dreamSort directly: Ryujinx with your game file, the Recomp executable, or Eden.
@@ -165,6 +166,10 @@ pyinstaller --onefile --windowed --noconfirm --icon="icon.ico" --add-data="icon.
 ```
 
 This will create a standalone executable in the dist folder of your project directory.
+
+Frozen builds include certifi's CA certificates alongside the system trust store.
+If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, the explicit OpenSSL configuration
+is used without adding certifi's certificates.
 
 For Windows Python Pyinstaller compilation
 
