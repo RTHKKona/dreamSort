@@ -1,6 +1,7 @@
 # Builds the PySide6 release of dreamSort on Windows, Linux and macOS (arm64 + Intel).
 # Push / pull request: build, smoke-test and upload artifacts.
 # Tag v*: builds are attached to a GitHub Release.
+# Manual runs can build a selected branch without attaching release assets.
 name: Build
 on:
   push:
