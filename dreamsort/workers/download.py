@@ -11,11 +11,13 @@ import urllib.request
 from PySide6.QtCore import Signal
 
 from ..errors import ErrorCode
+from ..network import https_context
 from .thread_worker import Worker
 
 CHUNK = 64 * 1024
 MAX_ATTEMPTS = 3
 ROUNDS = 2
+PROGRESS_INTERVAL = 0.1
 
 
 class DownloadWorker(Worker):
@@ -27,6 +29,7 @@ class DownloadWorker(Worker):
         super().__init__(lambda: None)
         self.job = job
         self._cancel = False
+        self._last_progress_at = None
 
     def cancel(self):
         self._cancel = True
@@ -62,9 +65,23 @@ class DownloadWorker(Worker):
 
     def _fetch_once(self, headers):
         request = urllib.request.Request(self.job["url"], headers=headers)
-        return urllib.request.urlopen(request, timeout=self.job.get("timeout", 30))
+        return urllib.request.urlopen(request, timeout=self.job.get("timeout", 30),
+                                      context=https_context())
 
-    def run(self):
+    def _emit_progress(self, received, total, *, force=False):
+        now = time.monotonic()
+        if (not force and self._last_progress_at is not None
+                and now - self._last_progress_at < PROGRESS_INTERVAL):
+            return
+        self._last_progress_at = now
+        self.progress.emit({
+            "received": received,
+            "total": total,
+            "text": self.job.get("label", "Downloading"),
+            "entry_id": self.job.get("entry_id"),
+        })
+
+    def work(self):
         dest = self.job["dest"]
         url = self.job["url"]
         expected_md5 = (self.job.get("expected_md5") or "").lower()
@@ -138,12 +155,7 @@ class DownloadWorker(Worker):
                                 break
                             out.write(chunk)
                             received += len(chunk)
-                            self.progress.emit({
-                                "received": received,
-                                "total": total,
-                                "text": self.job.get("label", "Downloading"),
-                                "entry_id": self.job.get("entry_id"),
-                            })
+                            self._emit_progress(received, total)
                 except (OSError, http.client.HTTPException):
                     # a dropped connection otherwise looks like a clean eof
                     incomplete = True
@@ -163,6 +175,7 @@ class DownloadWorker(Worker):
             actual = _hash_file(partial).hexdigest()
             if actual.lower() != expected_md5:
                 return "bad", "Downloaded file failed the checksum."
+        self._emit_progress(received, total, force=True)
         return "ok", ""
 
 

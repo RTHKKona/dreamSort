@@ -1,6 +1,7 @@
-# Builds the PySide6 release of dreamSort on Windows, Linux and macOS (arm64 + Intel).
+# Builds the PySide6 release of dreamSort on Windows, Linux and macOS (Intel).
 # Push / pull request: build, smoke-test and upload artifacts.
-# Tag v*: builds are attached to a GitHub Release.
+# Push to main: the same three files are published as a release, v<version>-build.<run>.
+# Tag v*: builds are attached to that tag's release.
 # Manual runs can build a selected branch without attaching release assets.
 name: Build
 on:
@@ -41,9 +42,6 @@ jobs:
             suffix: linux-x64
             # ubuntu-22.04 (older glibc) so the binary runs on more distros
             os: ubuntu-22.04
-          - name: dreamsort-macos-arm64
-            suffix: macos-arm64
-            os: macos-15
           - name: dreamsort-macos-x64
             suffix: macos-x64
             os: macos-15-intel
@@ -65,9 +63,17 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          # libqxcb.so links every one of these xcb libraries, and
+          # --no-install-recommends skips most of them; name them explicitly or
+          # Qt dies with the misleading "xcb-cursor0 is needed" hint
           sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libglib2.0-0 \
-            libfontconfig1 libxcb-cursor0 xvfb
+            libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 \
+            libfreetype6 libx11-xcb1 libsm6 libice6 \
+            libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 xvfb
 
       - name: Install dependencies
         run: |
@@ -160,6 +166,13 @@ jobs:
             --add-data "icon.ico:." --add-data "icon.png:." \
             dreamSort.py
 
+      - name: Verify frozen TLS certificates
+        shell: bash
+        run: |
+          pyinstaller --onefile --noconfirm --clean --paths . \
+            --name frozen-tls-check tests/frozen_tls_check.py
+          ./dist/frozen-tls-check
+
       - name: Sign (macOS, ad-hoc)
         if: runner.os == 'macOS'
         continue-on-error: true
@@ -185,13 +198,37 @@ jobs:
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
         run: |
+          set -ux
+          # the plugin lives inside the onefile bundle, so a missing system
+          # library only surfaces as Qt's generic "could not load xcb"; load the
+          # libraries it dlopens by hand so the real error gets printed
+          python - <<'PY'
+          import ctypes
+          for name in ("libxcb-cursor.so.0", "libxcb-icccm.so.4", "libxcb-image.so.0",
+                       "libxcb-keysyms.so.1", "libxcb-render-util.so.0",
+                       "libxkbcommon-x11.so.0", "libxcb-xkb.so.1"):
+              try:
+                  ctypes.CDLL(name)
+              except OSError as exc:
+                  print("preflight: %s -> %s" % (name, exc))
+          PY
           xvfb-run -a ./dist/dreamSort > /tmp/dreamsort.log 2>&1 &
           pid=$!
           sleep 12
           if kill -0 $pid 2>/dev/null; then
             echo "stayed alive after launch"
           else
+            echo "--- app output ---"
             cat /tmp/dreamsort.log
+            echo "--- plugin load detail ---"
+            QT_DEBUG_PLUGINS=1 xvfb-run -a ./dist/dreamSort \
+              > /tmp/dreamsort-debug.log 2>&1 || true
+            cat /tmp/dreamsort-debug.log
+            echo "--- system libraries ---"
+            ldconfig -p | grep -E "xcb-cursor|xcb-icccm|xkbcommon" || true
+            echo "--- bundled libraries ---"
+            python -m PyInstaller.utils.cliutils.archive_viewer -l dist/dreamSort \
+              | grep -E "xcb-cursor|xcb-icccm" || true
             exit 1
           fi
           # xdg handler for the drmsrt scheme
@@ -259,10 +296,14 @@ jobs:
   release:
     name: Attach builds to the release
     needs: build
+    # a green main build becomes a release; the Release workflow's own bump
+    # commit is skipped because its version tag is published right after
     if: |
       success() && (
         startsWith(github.ref, 'refs/tags/') ||
-        (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        (github.event_name == 'workflow_dispatch' && inputs.tag != '') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && !startsWith(github.event.head_commit.message, 'Release v'))
       )
     runs-on: ubuntu-latest
     permissions:
@@ -279,14 +320,32 @@ jobs:
       - name: Resolve release tag
         shell: bash
         run: |
+          version=$(python -c 'from dreamsort.constants import VERSION; print(VERSION.lstrip("vV"))')
           tag=""
+          validate="true"
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) tag="${{ inputs.tag }}" ;;
+            push)
+              if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+                # one release per run, so a re-run updates instead of adding one
+                tag="v$version-build.$GITHUB_RUN_NUMBER"
+                # the run number is not part of VERSION, so there is nothing to check
+                validate="false"
+              fi
+              ;;
           esac
-          if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then tag="$GITHUB_REF_NAME"; fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          {
+            echo "RELEASE_TAG=$tag"
+            # the title is the version for every release, build runs included
+            echo "RELEASE_NAME=v$version"
+            echo "RELEASE_VALIDATE=$validate"
+          } >> "$GITHUB_ENV"
 
       - name: Validate tag matches source version (release-job side check)
+        if: env.RELEASE_VALIDATE == 'true'
         shell: bash
         run: |
           python - <<'PY'
@@ -308,6 +367,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
+          # only used when the tag does not exist yet: pin it to the built commit
+          target_commitish: ${{ github.sha }}
           files: release/*
           fail_on_unmatched_files: true
           generate_release_notes: true

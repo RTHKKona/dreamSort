@@ -1,7 +1,9 @@
 # update comparison
 
 import os
+import re
 
+from ..rules.versions import compare_versions, parse_version
 from .policy import archive_usable
 
 # statuses a page can give for one installed record
@@ -23,11 +25,34 @@ def _file_id(file):
         return 0
 
 
-def _usable_files(page):
-    # files we could actually open once downloaded
+def current_files(page):
+    # files from the current GameBanana release that we can install
     files = page.get("files") if isinstance(page, dict) else None
-    return [file for file in (files or [])
-            if archive_usable(file.get("name"))]
+    usable = [file for file in (files or [])
+              if archive_usable(file.get("name"))]
+    if len(usable) < 2:
+        return usable
+
+    def key(file):
+        try:
+            file_id = int(file.get("id") or 0)
+        except (TypeError, ValueError):
+            file_id = 0
+        try:
+            date = int(file.get("date") or 0)
+        except (TypeError, ValueError):
+            date = 0
+        return date, file_id
+
+    newest = max(usable, key=key)
+    newest_version = _norm(newest.get("version"))
+    if newest_version:
+        current = [file for file in usable
+                   if _norm(file.get("version")) == newest_version]
+    else:
+        newest_date = key(newest)[0]
+        current = [file for file in usable if key(file)[0] == newest_date]
+    return _newest_first(current)
 
 
 def _newest_first(files):
@@ -59,13 +84,47 @@ def _known_ids(record):
     return {_norm(value) for value in raw if _norm(value)}
 
 
+def _manifest_version(value):
+    text = str(value or "").strip()
+    if not re.fullmatch(r"[vV]?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?"
+                        r"(?:\+[0-9A-Za-z.-]+)?", text):
+        return None
+    return parse_version(text)
+
+
+def _evaluate_manifest(record, page, usable):
+    downloadable = [file for file in usable
+                    if str(file.get("id") or "").isdigit()]
+    installed = _manifest_version(record.get("gb_manifest_version"))
+    if installed is None:
+        return UNKNOWN, None, _newest_first(downloadable)
+    candidates = []
+    unknown = False
+    for file in usable:
+        version = _manifest_version(file.get("version") or page.get("version"))
+        if version is None:
+            unknown = True
+        elif compare_versions(version, installed) > 0:
+            candidates.append(file)
+    if unknown:
+        return UNKNOWN, None, _newest_first(downloadable)
+    if len(candidates) > 1:
+        return CHOICE, None, _newest_first(candidates)
+    if candidates:
+        return UPDATE, candidates[0], []
+    return CURRENT, None, []
+
+
 def evaluate(record, page):
     # status, the file that would replace the installed one, other options
     if not record:
         return UNLINKED, None, []
-    usable = _usable_files(page)
+    usable = current_files(page)
     if not usable:
         return UNKNOWN, None, []
+
+    if "gb_manifest_version" in record:
+        return _evaluate_manifest(record, page, usable)
 
     installed = _as_id(record.get("gb_file_id"))
     ids = {_norm(file.get("id")) for file in usable}
@@ -107,14 +166,14 @@ def evaluate(record, page):
 
 def known_ids_for(page, record=None):
     # ids visible now, so a later check can tell new from old
-    ids = {_norm(file.get("id")) for file in _usable_files(page)}
+    ids = {_norm(file.get("id")) for file in current_files(page)}
     ids |= _known_ids(record or {})
     return sorted(ids, key=_as_id)
 
 
 def pick_installable_file(page, record, want_id=None):
     # newest usable file, pinned to the one already installed when possible
-    files = _usable_files(page)
+    files = current_files(page)
     if not files:
         return None
     files = _newest_first(files)

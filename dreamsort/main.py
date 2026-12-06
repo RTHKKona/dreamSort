@@ -3,6 +3,7 @@
 import sys
 import traceback
 
+from PySide6.QtCore import QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
@@ -67,6 +68,8 @@ def main(argv=None):
         if url:
             window.enqueue_protocol_url(url)
         window.show()
+        if app_logging.is_enabled():
+            QTimer.singleShot(0, lambda: app_logging.start_freeze_watchdog(app))
     except Exception as exc:
         # last resort: keep the traceback in the log and show the clean line
         err = capture(exc)

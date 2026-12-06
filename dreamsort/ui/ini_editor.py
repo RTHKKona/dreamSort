@@ -77,7 +77,7 @@ def plugin_ini_names(folder, plugin_filename):
         names = sorted(name for name in os.listdir(folder)
                        if name.lower().endswith(".ini"))
     except OSError:
-        return []
+        return [], []
     matched = [name for name in names if name.lower().startswith(stem)]
     return matched, names
 
