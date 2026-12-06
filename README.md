@@ -29,7 +29,7 @@ python dreamSort.py
 
 Key Features:
 
-* GameBanana catalog with thumbnails, a screenshot gallery and full-size images; HTML descriptions render with scripts and remote resources stripped.
+* GameBanana catalog with category filtering, newest sorting, pages, file sizes and clickable mod links. Sensitive images are obscured by default and can be revealed with the toggle. HTML descriptions render with scripts and remote resources stripped.
 * Dark Qt (PySide6) UI that paints on first show and stays smooth on large mod folders.
 * Drag-drop folders and 7z/zip/rar. Conflicts resolve by load order, committed by a backup swap that rolls back on failure; leftover staging is swept next scan.
 * Every install is screened for `.bat`/`.cmd`/`.ps1` first, the warning names what it found, and nothing unpacks until you tick the box. Executables are refused except a Recomp module's `.dll`/`.so`.

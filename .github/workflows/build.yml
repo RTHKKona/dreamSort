@@ -2,7 +2,6 @@
 # Push / pull request: build, smoke-test and upload artifacts.
 # Push to main: the same three files are published as a release, v<version>-build.<run>.
 # Tag v*: builds are attached to that tag's release.
-# Manual runs can build a selected branch without attaching release assets.
 name: Build
 on:
   push:

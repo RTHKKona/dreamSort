@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -76,7 +77,7 @@ class GameBananaCatalogUiTests(unittest.TestCase):
         self.assertEqual(
             [dialog.results.horizontalHeaderItem(column).text()
              for column in range(dialog.results.columnCount())],
-            ["Preview", "Mod", "ID", "Updated"])
+            ["Preview", "Mod", "File size", "Updated"])
         self.assertTrue(all(
             header.sectionResizeMode(column)
             == QHeaderView.ResizeMode.Interactive
@@ -126,6 +127,79 @@ class GameBananaCatalogUiTests(unittest.TestCase):
         self.assertNotIn("unsafe()", rendered)
         self.assertNotIn("example.com", dialog.description.toHtml())
         self.assertIn("table", dialog.description.toHtml().lower())
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_categories_newest_and_pagination(self, _thread):
+        dialog = GameBananaCatalogDialog(None, MagicMock())
+        items = [{"mod_id": str(i), "name": "Mod %d" % i,
+                  "category": "Skins" if i % 2 else "Audio",
+                  "created_at": i, "modified_at": i}
+                 for i in range(1, 46)]
+        dialog._show_results(items)
+        self.assertEqual(dialog.results.rowCount(), 20)
+        self.assertEqual(dialog.page_label.text(), "Page 1 of 3")
+        dialog.next_btn.click()
+        self.assertEqual(dialog.page_label.text(), "Page 2 of 3")
+        dialog.category.setCurrentText("Skins")
+        dialog.sort.setCurrentText("Newest")
+        self.assertEqual(dialog.page_label.text(), "Page 1 of 2")
+        self.assertEqual(dialog.results.item(0, 1).text(), "Mod 45")
+        dialog.next_btn.click()
+        self.assertEqual(dialog.results.rowCount(), 3)
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.QDesktopServices.openUrl")
+    def test_clicking_name_opens_canonical_mod_page(self, open_url):
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog.results.setRowCount(1)
+        title = QTableWidgetItem("Mod")
+        title.setData(Qt.UserRole, "123")
+        dialog.results.setItem(0, 1, title)
+        dialog._open_mod_link(0, 1)
+        self.assertEqual(open_url.call_args.args[0].toString(),
+                         "https://gamebanana.com/mods/123")
+        dialog.close()
+
+    def test_sizes_and_sensitive_gallery_are_obscured_by_default(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog._selected_mod_id = "123"
+        dialog._restricted = True
+        dialog.results.setRowCount(1)
+        title = QTableWidgetItem("Mod")
+        title.setData(Qt.UserRole, "123")
+        dialog.results.setItem(0, 1, title)
+        dialog.results.setItem(0, 2, QTableWidgetItem("Loading…"))
+        dialog._show_sizes([("123", 2048, "")], dialog._search_generation)
+        self.assertEqual(dialog.results.item(0, 2).text(), "2.0 KB")
+        self.assertTrue(dialog.blur_nsfw.isChecked())
+        with patch.object(dialog, "_blur_pixmap", wraps=dialog._blur_pixmap) as blur:
+            dialog._show_gallery({"images": {"image-0": self._png_bytes()},
+                                  "errors": []}, "123")
+            blur.assert_called_once()
+        dialog._show_full_image("image-0", "123")
+        self.assertIn("Disable", dialog.status.text())
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_blur_toggle_refreshes_sensitive_previews(self, _thread):
+        dialog = GameBananaCatalogDialog(None, MagicMock())
+        dialog._show_results([{"mod_id": "123", "name": "Mod",
+                               "restricted": True}])
+        image = QImage.fromData(self._png_bytes())
+        with patch.object(dialog, "_blur_pixmap", wraps=dialog._blur_pixmap) as blur:
+            dialog._show_search_images(
+                {"images": {"123": image}, "errors": []},
+                dialog._search_generation)
+            self.assertEqual(blur.call_count, 1)
+            old_generation = dialog._search_generation
+            dialog.blur_nsfw.setChecked(False)
+            dialog._show_search_images(
+                {"images": {"123": image}, "errors": []}, old_generation)
+            dialog._show_search_images(
+                {"images": {"123": image}, "errors": []},
+                dialog._search_generation)
+            self.assertEqual(blur.call_count, 1)
         dialog.close()
 
 

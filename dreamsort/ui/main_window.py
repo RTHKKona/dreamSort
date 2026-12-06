@@ -593,7 +593,7 @@ class DreamSortView(QWidget):
         self.action_row = actions
 
         self.import_mods_btn = QPushButton("Import Mods", bar)
-        set_icon(self.import_mods_btn, "download")
+        set_icon(self.import_mods_btn, "folder")
         self.import_mods_btn.setToolTip(
             "Install mods from files, folders or archives")
         self.import_mods_btn.clicked.connect(self.import_mods_popup)

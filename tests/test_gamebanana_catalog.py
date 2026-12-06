@@ -102,6 +102,30 @@ class GameBananaCatalogTests(unittest.TestCase):
             with self.assertRaises(GBError):
                 client.search_mods("mod")
 
+    def test_search_reads_all_pages_and_preserves_catalog_metadata(self):
+        responses = [
+            {"_aRecords": [
+                {"_idRow": 1, "_sName": "First", "_tsDateAdded": 10,
+                 "_tsDateModified": 12, "_sInitialVisibility": "warn",
+                 "_aRootCategory": {"_sName": "Skins"}},
+                {"_idRow": 2, "_sName": "Second",
+                 "_sInitialVisibility": "show"}],
+             "_aMetadata": {"_nPerpage": 2}},
+            {"_aRecords": [
+                {"_idRow": 3, "_sName": "Third"}],
+             "_aMetadata": {"_nPerpage": 2}},
+        ]
+        client = GameBananaClient()
+        with patch.object(client, "_request_json",
+                          side_effect=[(response, {}) for response in responses]):
+            items = client.search_mods()
+        self.assertEqual([item["mod_id"] for item in items], ["1", "2", "3"])
+        self.assertEqual(items[0]["category"], "Skins")
+        self.assertEqual(items[0]["created_at"], 10)
+        self.assertEqual(items[0]["modified_at"], 12)
+        self.assertEqual([item["restricted"] for item in items],
+                         [True, False, True])
+
     def test_search_uses_gamebanana_thumbnail_image(self):
         response = {
             "_aRecords": [

@@ -23,7 +23,6 @@ ALLOWED_IMAGE_TYPES = {
 }
 MHGU_GAME_ID = "17088"
 SEARCH_PAGE_SIZE = 50
-SEARCH_MAX_PAGES = 10
 USER_AGENT = "dreamSort/7.2 (mod manager; https://gamebanana.com/tools/20124)"
 JITTER = (0.8, 1.5)
 
@@ -88,14 +87,12 @@ class GameBananaClient:
     def fetch_profile(self, mod_id):
         return self.fetch_profile_meta(mod_id)[0]
 
-    def search_mods(self, query="", limit=30):
+    def search_mods(self, query="", limit=None):
         query = str(query or "").strip().casefold()
-        limit = max(1, min(int(limit), 100))
-        page_count = SEARCH_MAX_PAGES if query else 1
         matches = []
         seen = set()
-
-        for page in range(1, page_count + 1):
+        page = 1
+        while True:
             params = urllib.parse.urlencode({
                 "_aFilters[Generic_Game]": MHGU_GAME_ID,
                 "_nPage": page,
@@ -129,13 +126,16 @@ class GameBananaClient:
                     "name": name,
                     "updated_at": _format_timestamp(
                         record.get("_tsDateModified")),
+                    "created_at": _timestamp(record.get("_tsDateAdded")),
+                    "modified_at": _timestamp(record.get("_tsDateModified")),
+                    "category": _name_of(record.get("_aRootCategory")),
+                    "restricted": record.get("_sInitialVisibility") != "show",
                     "page_url": _text(record.get("_sProfileUrl"))
                                 or page_url(mod_id),
                     "preview_image_url": preview,
                 })
-                if len(matches) >= limit:
+                if limit is not None and len(matches) >= limit:
                     return matches
-
             metadata = data.get("_aMetadata") or {}
             try:
                 page_size = int(metadata.get("_nPerpage") or SEARCH_PAGE_SIZE)
@@ -143,6 +143,7 @@ class GameBananaClient:
                 page_size = SEARCH_PAGE_SIZE
             if not records or len(records) < page_size:
                 break
+            page += 1
         return matches
 
     def fetch_profile_meta(self, mod_id, force=False):
@@ -338,6 +339,7 @@ class GameBananaClient:
             },
             "category": _name_of(raw.get("_aCategory")),
             "super_category": _name_of(raw.get("_aSuperCategory")),
+            "restricted": raw.get("_sInitialVisibility") != "show",
             "description": _text(raw.get("_sDescription")),
             "text": _text(raw.get("_sText")),
             "preview_image_url": preview,
@@ -392,6 +394,13 @@ def _validate_image_url(url):
     if not trusted:
         raise GBError("GameBanana provided an untrusted image URL.",
                       retryable=False)
+
+
+def _timestamp(value):
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _format_timestamp(value):
