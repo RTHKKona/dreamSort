@@ -1,21 +1,28 @@
-# Bumps VERSION in dreamsort/constants.py, commits and tags the release.
-# The tag push triggers Build, which builds every platform and publishes
-# the GitHub Release with the matching artifacts.
+# Bumps VERSION in dreamsort/constants.py, commits and tags the release, then
+# starts Build, which builds every platform and publishes the GitHub Release
+# with the matching artifacts. Pushes to main do this automatically (see
+# build.yml); use this workflow to release on demand, or to pin a version.
 name: Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "Exact version to release (e.g. 7.4.0). Blank = bump"
+        required: false
+        type: string
       bump:
-        description: "Version increment"
+        description: "Version increment when no version is given"
         type: choice
         default: patch
         options:
           - patch   # 0.0.1
           - minor   # 0.1.0
           - major   # 1.0.0
+          - none    # keep the current number
 
 permissions:
   contents: write
+  actions: write
 
 env:
   PYTHON_VERSION: "3.12"
@@ -39,43 +46,39 @@ jobs:
       - name: Bump version
         id: bump
         shell: bash
+        env:
+          PIN: ${{ inputs.version }}
+          KIND: ${{ inputs.bump }}
         run: |
-          python - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          path = Path("dreamsort/constants.py")
-          text = path.read_text(encoding="utf-8")
-          match = re.search(r'^VERSION = "v?(\d+)\.(\d+)\.(\d+)"', text, re.M)
-          if not match:
-              raise SystemExit("VERSION not found in dreamsort/constants.py")
-          major, minor, patch = (int(part) for part in match.groups())
-          kind = "${{ inputs.bump }}"
-          if kind == "major":
-              major += 1
-              minor = 0
-              patch = 0
-          elif kind == "minor":
-              minor += 1
-              patch = 0
-          else:
-              patch += 1
-          new_version = "v%d.%d.%d" % (major, minor, patch)
-          path.write_text(
-              text[:match.start()] + 'VERSION = "%s"' % new_version
-              + text[match.end():], encoding="utf-8")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write("version=%s\n" % new_version)
-          print("bumped to", new_version)
-          PY
+          args=(--bump "${KIND:-patch}")
+          if [ -n "$PIN" ]; then args=(--version "$PIN"); fi
+          python scripts/bump_version.py "${args[@]}"
 
       - name: Commit and tag
+        shell: bash
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dreamsort/constants.py
-          git commit -m "Release ${{ steps.bump.outputs.version }}"
-          git tag "${{ steps.bump.outputs.version }}"
-          git push origin HEAD
-          git push origin "${{ steps.bump.outputs.version }}"
+          if git diff --cached --quiet; then
+            echo "version unchanged ($VERSION)"
+          else
+            git commit -m "Release $VERSION"
+            git push origin HEAD
+          fi
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "tag $VERSION already exists" >&2
+            exit 1
+          fi
+          git tag "$VERSION"
+          git push origin "$VERSION"
+
+      # a tag pushed with GITHUB_TOKEN starts no workflow, so ask Build directly
+      - name: Start the build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: gh workflow run build.yml --ref "$VERSION" -f tag="$VERSION"

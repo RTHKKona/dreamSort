@@ -1,6 +1,9 @@
 # Builds the PySide6 release of dreamSort on Windows, Linux and macOS (Intel).
 # Push / pull request: build, smoke-test and upload artifacts.
-# Push to main: the same three files are published as a release, v<version>-build.<run>.
+# Push to main: VERSION is bumped by one patch step (0.0.1) before the build, so
+# the artifact, the tag and the release all carry the new number.
+# "[version: X.Y.Z]" in the commit message pins the number instead, and
+# "[skip version]" skips both the bump and the release.
 # Tag v*: builds are attached to that tag's release.
 name: Build
 on:
@@ -19,17 +22,96 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}-${{ github.event_name }}
-  # never cancel a tag build or a manual tag-attach run: a cancelled run leaves the release with no files
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !(github.event_name == 'workflow_dispatch' && inputs.tag != '') }}
+  # only throw away pull request runs: main pushes now commit a version bump,
+  # and a cancelled run would leave a tag behind with no release attached
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: "3.12"
 
 jobs:
+  # main only: advance VERSION (patch = 0.0.1) and tag it before anything is
+  # built, otherwise the artifact would still report the previous number
+  version:
+    name: Bump version
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && github.event.head_commit.author.username != 'github-actions[bot]'
+      && !contains(github.event.head_commit.message, '[skip version]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+      bumped: ${{ steps.tag.outputs.bumped }}
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # a push that landed while this run was queued may already have bumped
+      - name: Catch up with main
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+
+      - name: Bump version
+        id: bump
+        shell: bash
+        env:
+          PIN: ${{ inputs.version }}
+          KIND: ${{ inputs.bump }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          pin="$PIN"
+          # "[version: 7.4.0]" in the commit message pins the number instead
+          if [ -z "$pin" ]; then
+            pin=$(grep -oiE '\[version[: =]*v?[0-9]+\.[0-9]+\.[0-9]+\]' <<<"$HEAD_MSG" | head -1 | tr -dc '0-9.' || true)
+          fi
+          args=(--bump "${KIND:-patch}")
+          if [ -n "$pin" ]; then args=(--version "$pin"); fi
+          python scripts/bump_version.py "${args[@]}"
+
+      - name: Commit and tag
+        id: tag
+        shell: bash
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dreamsort/constants.py
+          if git diff --cached --quiet; then
+            echo "version unchanged ($VERSION)"
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "Version $VERSION"
+          git push origin HEAD
+          if ! git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            git tag "$VERSION"
+            git push origin "$VERSION"
+          fi
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
+    needs: version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # a skipped bump is fine, a failed one is not
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +129,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # build the bump commit, not the push that triggered it
+          ref: ${{ needs.version.outputs.sha || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -294,15 +379,14 @@ jobs:
 
   release:
     name: Attach builds to the release
-    needs: build
-    # a green main build becomes a release; the Release workflow's own bump
-    # commit is skipped because its version tag is published right after
+    needs: [version, build]
+    # a green main build becomes a release under the tag the bump just made;
+    # "[skip version]" pushes stay artifact-only
     if: |
-      success() && (
+      !cancelled() && !failure() && (
         startsWith(github.ref, 'refs/tags/') ||
         (github.event_name == 'workflow_dispatch' && inputs.tag != '') ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main'
-          && !startsWith(github.event.head_commit.message, 'Release v'))
+        needs.version.outputs.bumped == 'true'
       )
     runs-on: ubuntu-latest
     permissions:
@@ -310,6 +394,8 @@ jobs:
     steps:
       - name: Checkout (to read version for tag-validation)
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha || github.sha }}
 
       - name: Set Python for version check
         uses: actions/setup-python@v5
@@ -321,15 +407,12 @@ jobs:
         run: |
           version=$(python -c 'from dreamsort.constants import VERSION; print(VERSION.lstrip("vV"))')
           tag=""
-          validate="true"
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) tag="${{ inputs.tag }}" ;;
             push)
+              # the version job already tagged this build, v<version>
               if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-                # one release per run, so a re-run updates instead of adding one
-                tag="v$version-build.$GITHUB_RUN_NUMBER"
-                # the run number is not part of VERSION, so there is nothing to check
-                validate="false"
+                tag="v$version"
               fi
               ;;
           esac
@@ -340,11 +423,10 @@ jobs:
             echo "RELEASE_TAG=$tag"
             # the title is the version for every release, build runs included
             echo "RELEASE_NAME=v$version"
-            echo "RELEASE_VALIDATE=$validate"
           } >> "$GITHUB_ENV"
 
       - name: Validate tag matches source version (release-job side check)
-        if: env.RELEASE_VALIDATE == 'true'
+        if: env.RELEASE_TAG != ''
         shell: bash
         run: |
           python - <<'PY'
@@ -368,7 +450,7 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_NAME }}
           # only used when the tag does not exist yet: pin it to the built commit
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.version.outputs.sha || github.sha }}
           files: release/*
           fail_on_unmatched_files: true
           generate_release_notes: true
