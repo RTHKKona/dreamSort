@@ -1,6 +1,7 @@
 # install worker
 
 import os
+import filecmp
 import shutil
 import time
 
@@ -66,11 +67,30 @@ class InstallWorker(Worker):
 
     def _run_job(self, job, report):
         kind = job["kind"]
-        src = job["src"]
+        src = job.get("src") if kind == "combined" else job["src"]
         dest = job["dest"]
         os.makedirs(dest, exist_ok=True)
 
-        if kind in ("zip", "7z", "rar"):
+        if kind == "combined":
+            for component in job["components"]:
+                self._run_job(component, report)
+                source = (component["dest"] if component.get("allow_module")
+                          else find_mod_root(component["dest"])["source"])
+                for root, dirs, files in os.walk(source):
+                    relative = os.path.relpath(root, source)
+                    target = dest if relative == "." else os.path.join(dest, relative)
+                    os.makedirs(target, exist_ok=True)
+                    for name in files:
+                        src_file = os.path.join(root, name)
+                        dest_file = os.path.join(target, name)
+                        if os.path.exists(dest_file):
+                            if not filecmp.cmp(src_file, dest_file, shallow=False):
+                                raise ValueError(
+                                    "Selected archives contain conflicting files: %s"
+                                    % os.path.relpath(dest_file, dest))
+                        else:
+                            shutil.copy2(src_file, dest_file)
+        elif kind in ("zip", "7z", "rar"):
             safe_extract(src, dest, allow_scripts=bool(job.get("allow_scripts")),
                          progress=report,
                          member_prefix=job.get("member_prefix"),

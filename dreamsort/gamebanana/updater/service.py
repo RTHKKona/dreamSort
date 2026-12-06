@@ -48,6 +48,10 @@ class Updater(QObject):
         self.prefs["on_launch"] = bool(on)
         self._save()
 
+    def set_always_replace(self, on):
+        self.prefs["always_replace"] = bool(on)
+        self._save()
+
     def _save(self):
         if self._save_prefs is not None:
             self._save_prefs()

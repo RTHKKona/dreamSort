@@ -1,13 +1,14 @@
 # app-scoped gb glue
 
 import os
+import tempfile
 
 from PySide6.QtCore import QObject, Signal
 
 from ..gamebanana.client import GameBananaClient
 from ..gamebanana.links import build_record
 from ..gamebanana.policy import check_profile
-from ..gamebanana.updates import known_ids_for, pick_installable_file
+from ..gamebanana.updates import current_files, known_ids_for, pick_installable_file
 from ..gamebanana.urls import parse_link
 from ..helpers.layout import sanitize_name
 from ..storage import config_path
@@ -34,6 +35,8 @@ class GameBananaService(QObject):
         self._queue = []
         self._next_id = 1
         self._active_entry = None
+        self._batches = {}
+        self._next_batch_id = 1
 
     # urls and profile fetch
 
@@ -81,6 +84,20 @@ class GameBananaService(QObject):
             self.failed.emit(reason)
             return
         want_id = file_id or (context or {}).get("want_file_id")
+        want_ids = (context or {}).get("want_file_ids") or []
+        if want_ids:
+            offered = {str(item.get("id")): item
+                       for item in current_files(profile)}
+            if any(str(value) not in offered for value in want_ids):
+                self.failed.emit("A selected GameBanana file is no longer available.")
+                return
+            files = [offered[str(value)] for value in want_ids]
+            pending = {"profile": profile, "file": files[0], "files": files,
+                       "context": context}
+            self._pending = pending
+            self.profile_ready.emit(
+                {"profile": profile, "file": files[0], "pending": pending})
+            return
         file = pick_installable_file(profile, None, want_id=want_id)
         if not file:
             self.failed.emit("No installable file found on that page.")
@@ -89,6 +106,10 @@ class GameBananaService(QObject):
             self.failed.emit("The selected GameBanana file is no longer available.")
             return
         pending = {"profile": profile, "file": file, "context": context}
+        if (context or {}).get("update_mod_id") and not want_id:
+            files = current_files(profile)
+            if len(files) > 1:
+                pending["options"] = files
         if (context or {}).get("auto_confirm"):
             self._start_download(pending)
         else:
@@ -103,7 +124,30 @@ class GameBananaService(QObject):
             return
         if pending is self._pending:
             self._pending = None
-        self._start_download(pending)
+        files = pending.get("files") or [pending["file"]]
+        if any(not file.get("url") for file in files):
+            self.failed.emit("A selected file has no direct download link.")
+            return
+        if len(files) == 1:
+            pending["file"] = files[0]
+            self._start_download(pending)
+            return
+        batch_id = self._next_batch_id
+        self._next_batch_id += 1
+        downloads = os.path.join(os.path.dirname(config_path()), "downloads")
+        try:
+            os.makedirs(downloads, exist_ok=True)
+            directory = tempfile.mkdtemp(prefix="update-", dir=downloads)
+            self._batches[batch_id] = {"expected": len(files), "payloads": []}
+            for index, file in enumerate(files):
+                context = dict(pending.get("context") or {})
+                context.update(batch_id=batch_id,
+                               batch_dir=os.path.join(directory, str(index)))
+                self._start_download({"profile": pending["profile"], "file": file,
+                                      "context": context})
+        except OSError as exc:
+            self._fail_batch({"context": {"batch_id": batch_id}})
+            self.failed.emit("Could not prepare update downloads: %s" % exc)
 
     def cancel_pending(self, pending=None):
         if pending is None or pending is self._pending:
@@ -162,7 +206,17 @@ class GameBananaService(QObject):
             self.failed.emit("That file has no direct download link.")
             return
         dest_dir = os.path.join(os.path.dirname(config_path()), "downloads")
-        os.makedirs(dest_dir, exist_ok=True)
+        if (context or {}).get("batch_dir"):
+            dest_dir = context["batch_dir"]
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            if ((context or {}).get("update_mod_id")
+                    and not (context or {}).get("batch_dir")):
+                dest_dir = tempfile.mkdtemp(prefix="update-", dir=dest_dir)
+        except OSError as exc:
+            self._fail_batch({"context": context})
+            self.failed.emit("Could not prepare download: %s" % exc)
+            return
         safe_name = sanitize_name(file["name"] or ("file-%s" % file["id"]),
                                   fallback="file-%s" % file["id"])
         dest = os.path.join(dest_dir, safe_name)
@@ -222,6 +276,7 @@ class GameBananaService(QObject):
         if entry is not None:
             entry["worker"] = None
             entry["status"] = "canceled"
+            self._fail_batch(entry)
         if self._active_entry is entry:
             self._active_entry = None
         self.queue_changed.emit()
@@ -270,14 +325,28 @@ class GameBananaService(QObject):
             entry["status"] = "ready"
             entry["dest"] = payload["dest"]
             entry["record"] = record
-        self.archive_ready.emit({
+        ready = {
             "archive": payload["dest"],
             "profile": profile,
             "file": file,
             "record": record,
             "context": job.get("context"),
             "entry_id": job.get("entry_id"),
-        })
+        }
+        batch_id = (job.get("context") or {}).get("batch_id")
+        batch = self._batches.get(batch_id)
+        if batch is not None:
+            batch["payloads"].append(ready)
+            if len(batch["payloads"]) == batch["expected"]:
+                payloads = batch["payloads"]
+                self._batches.pop(batch_id)
+                ready = dict(payloads[0])
+                ready["batch_payloads"] = payloads
+                ready["record"]["gb_file_ids"] = [
+                    str(item["file"].get("id") or "") for item in payloads]
+                self.archive_ready.emit(ready)
+        elif not batch_id:
+            self.archive_ready.emit(ready)
         self.queue_changed.emit()
         self._pump()
 
@@ -295,6 +364,7 @@ class GameBananaService(QObject):
             if not canceled:
                 entry["status"] = "error"
                 entry["error"] = str(message)
+            self._fail_batch(entry)
         if self._active_entry is entry:
             self._active_entry = None
         if not canceled:
@@ -306,6 +376,16 @@ class GameBananaService(QObject):
         return next((item for item in self._queue if item["id"] == entry_id),
                     None)
 
+    def _fail_batch(self, entry):
+        batch_id = (entry.get("context") or {}).get("batch_id")
+        if batch_id not in self._batches:
+            return
+        self._batches.pop(batch_id)
+        for item in self._queue:
+            if ((item.get("context") or {}).get("batch_id") == batch_id
+                    and item["status"] in ("queued", "waiting", "ready")):
+                item["status"] = "canceled"
+
     def cancel_download(self, entry_id):
         entry = self._entry_by_id(entry_id)
         if entry is None:
@@ -315,9 +395,11 @@ class GameBananaService(QObject):
             worker.cancel()
         if entry["status"] in ("waiting", "queued", "downloading"):
             entry["status"] = "canceled"
+            self._fail_batch(entry)
         if self._active_entry is entry:
-            self._active_entry = None
-            self._pump()
+            if worker is None:
+                self._active_entry = None
+                self._pump()
         self.queue_changed.emit()
 
     def remove_download(self, entry_id):
