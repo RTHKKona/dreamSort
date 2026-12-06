@@ -5922,6 +5922,7 @@ class MainWindow(QMainWindow):
         dialog.add_requested.connect(self._queue_gb_catalog_files)
         self.gb_service.queue_changed.connect(sync_waiting)
         sync_waiting()
+        dialog.search()
         accepted = dialog.exec() == QDialog.Accepted
         self.gb_service.queue_changed.disconnect(sync_waiting)
         self._gb_catalog_dialog = None

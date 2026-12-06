@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from html import escape
 from html.parser import HTMLParser
 
@@ -12,10 +12,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..gamebanana.client import GBError, MAX_PREVIEW_IMAGE_BYTES
+from ..gamebanana.client import GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES
 from ..gamebanana.policy import check_profile
 from ..gamebanana.updates import current_files
-from ..workers import run_in_thread
+from ..workers import run_in_thread, run_worker
+from ..workers.thread_worker import Worker
 
 PREVIEW_SIZE = QSize(104, 60)
 PREVIEW_ROW_MARGIN = 6
@@ -97,6 +98,32 @@ def _safe_html(markup):
     return parser.result()
 
 
+class _ImageWorker(Worker):
+    def __init__(self, client, keys):
+        super().__init__(None)
+        self.client = client
+        self.keys = keys
+
+    def work(self):
+        def download(key):
+            url, limit = key
+            try:
+                data = self.client.fetch_image(url, max_bytes=limit)
+                GameBananaCatalogDialog._image_from_bytes(data, PREVIEW_SIZE)
+                return key, data, ""
+            except (GBError, ValueError) as exc:
+                return key, None, str(exc)
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(download, key) for key in self.keys]
+                for future in as_completed(futures):
+                    self.progress.emit(future.result())
+        except Exception as exc:
+            self.fail(exc)
+            return
+        self.finished.emit(None)
+
+
 class _GalleryThumbnail(QLabel):
     clicked = Signal()
 
@@ -117,6 +144,12 @@ class GameBananaCatalogDialog(QDialog):
         self._selected_mod_id = ""
         self._search_generation = 0
         self._gallery_images = {}
+        self._gallery_urls = {}
+        self._preview_urls = {}
+        self._image_cache = {}
+        self._image_pending = set()
+        self._size_cache = {}
+        self._all_categories = set()
         self._items = []
         self._filtered_items = []
         self._page = 0
@@ -142,12 +175,15 @@ class GameBananaCatalogDialog(QDialog):
         layout.addLayout(search_row)
 
         filters = QHBoxLayout()
+        filters.addWidget(QLabel("Category:", self))
         self.category = QComboBox(self)
         self.category.addItem("All categories")
         self.category.currentIndexChanged.connect(self._apply_filters)
         filters.addWidget(self.category)
+        filters.addWidget(QLabel("Order by:", self))
         self.sort = QComboBox(self)
-        self.sort.addItems(["Recently updated", "Newest"])
+        self.sort.addItems(["Recently updated", "Newest", "A–Z", "Z–A",
+                            "File size"])
         self.sort.currentIndexChanged.connect(self._apply_filters)
         filters.addWidget(self.sort)
         self.blur_nsfw = QCheckBox("Blur sensitive images", self)
@@ -178,18 +214,19 @@ class GameBananaCatalogDialog(QDialog):
                 column, QHeaderView.ResizeMode.Interactive)
             self.results.setColumnWidth(column, width)
         self.results.itemSelectionChanged.connect(self._selection_changed)
-        self.results.cellClicked.connect(self._open_mod_link)
         split.addWidget(self.results)
 
         details = QWidget(split)
         detail_layout = QVBoxLayout(details)
         detail_layout.setContentsMargins(10, 4, 2, 4)
-        self.title = QLabel("Select a mod to view its details.", details)
+        self.title = _GalleryThumbnail("Select a mod to view its details.", details)
+        self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
         font = self.title.font()
         font.setBold(True)
         font.setPointSize(font.pointSize() + 1)
         self.title.setFont(font)
+        self.title.clicked.connect(self._open_mod_link)
         detail_layout.addWidget(self.title)
         self.gallery = QWidget(details)
         self.gallery_layout = QHBoxLayout(self.gallery)
@@ -262,7 +299,6 @@ class GameBananaCatalogDialog(QDialog):
     def search(self):
         if not self.search_btn.isEnabled():
             return
-        query = self.search_edit.text().strip()
         self._search_generation += 1
         self.search_btn.setEnabled(False)
         self.category.setEnabled(False)
@@ -277,7 +313,8 @@ class GameBananaCatalogDialog(QDialog):
         self.files.clear()
         self._update_download_state()
         self._clear_gallery("Select a mod to view its images.")
-        run_in_thread(self, self.client.search_mods, query,
+        self._gallery_urls = {}
+        run_in_thread(self, self.client.search_mods, "",
                       on_done=self._show_results,
                       on_error=self._show_error)
 
@@ -287,28 +324,60 @@ class GameBananaCatalogDialog(QDialog):
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
         self._items = items
+        self._all_categories.update(item.get("category") for item in items
+                                    if item.get("category"))
+        selected_category = self.category.currentText()
         self.category.blockSignals(True)
         self.category.clear()
         self.category.addItem("All categories")
-        self.category.addItems(sorted({item.get("category") for item in items
-                                       if item.get("category")}, key=str.casefold))
+        self.category.addItems(sorted(self._all_categories, key=str.casefold))
+        self.category.setCurrentText(selected_category)
         self.category.blockSignals(False)
         self._apply_filters()
 
     def _apply_filters(self, *_args):
         category = self.category.currentText()
+        query = self.search_edit.text().strip().casefold()
         self._filtered_items = [item for item in self._items
-                                if category == "All categories"
-                                or item.get("category") == category]
+                                if (category == "All categories"
+                                    or item.get("category") == category)
+                                and (not query or query in item.get(
+                                    "searchable", item.get("name", "")).casefold())]
         if self.sort.currentText() == "Newest":
             self._filtered_items.sort(
                 key=lambda item: item.get("created_at") or 0,
+                reverse=True)
+        elif self.sort.currentText() in ("A–Z", "Z–A"):
+            self._filtered_items.sort(
+                key=lambda item: item.get("name", "").casefold(),
+                reverse=self.sort.currentText() == "Z–A")
+        elif self.sort.currentText() == "File size":
+            missing = [str(item["mod_id"]) for item in self._filtered_items
+                       if str(item["mod_id"]) not in self._size_cache]
+            if missing:
+                self.search_btn.setEnabled(False)
+                self.category.setEnabled(False)
+                self.sort.setEnabled(False)
+                self.status.setText("Loading file sizes for sorting…")
+                run_in_thread(self, self._load_sizes, missing,
+                              on_done=self._finish_size_sort,
+                              on_error=self._show_error)
+                return
+            self._filtered_items.sort(
+                key=lambda item: self._size_cache[str(item["mod_id"])][0],
                 reverse=True)
         else:
             self._filtered_items.sort(
                 key=lambda item: item.get("modified_at") or 0, reverse=True)
         self._page = 0
         self._render_page()
+
+    def _finish_size_sort(self, sizes):
+        self._show_sizes(sizes, self._search_generation)
+        self.search_btn.setEnabled(True)
+        self.category.setEnabled(True)
+        self.sort.setEnabled(True)
+        self._apply_filters()
 
     def _change_page(self, delta):
         self._page += delta
@@ -330,11 +399,17 @@ class GameBananaCatalogDialog(QDialog):
         self.files.clear()
         self._update_download_state()
         self._clear_gallery("Select a mod to view its images.")
+        self._gallery_urls = {}
         self.title.setText("Select a mod to view its details.")
+        font = self.title.font()
+        font.setUnderline(False)
+        self.title.setFont(font)
+        self.title.unsetCursor()
+        self.title.setToolTip("")
         self.description.clear()
         self.results.setSortingEnabled(False)
         self.results.setRowCount(len(items))
-        preview_urls = {}
+        self._preview_urls = {}
         for row, item in enumerate(items):
             mod_id = str(item.get("mod_id") or "")
             preview_url = str(item.get("preview_image_url") or "")
@@ -344,43 +419,41 @@ class GameBananaCatalogDialog(QDialog):
             self.results.setItem(row, 0, preview)
             title = QTableWidgetItem(item.get("name") or "")
             title.setData(Qt.UserRole, mod_id)
-            title.setForeground(Qt.blue)
-            title.setToolTip("Open on GameBanana")
             self.results.setItem(row, 1, title)
-            self.results.setItem(row, 2, QTableWidgetItem("Loading…"))
+            cached = self._size_cache.get(mod_id)
+            self.results.setItem(row, 2, QTableWidgetItem(
+                (self._format_size(cached[0]) or "Unknown")
+                if cached else "Loading…"))
+            if cached:
+                self.results.item(row, 2).setToolTip(
+                    cached[1] or "Total size of available current-version files")
             self.results.setItem(
                 row, 3, QTableWidgetItem(item.get("updated_at", "")))
             if mod_id and preview_url:
-                preview_urls[mod_id] = preview_url
+                self._preview_urls[mod_id] = preview_url
         self.results.resizeRowsToContents()
         for row in range(self.results.rowCount()):
             self.results.setRowHeight(
                 row, PREVIEW_SIZE.height() + PREVIEW_ROW_MARGIN)
         self.status.setText("%d result(s)." % count)
-        if items:
+        missing_sizes = [str(item["mod_id"]) for item in items
+                         if str(item["mod_id"]) not in self._size_cache]
+        if missing_sizes:
             run_in_thread(self, self._load_sizes,
-                          [str(item.get("mod_id")) for item in items],
+                          missing_sizes,
                           on_done=lambda result, request_generation=generation:
                           self._show_sizes(result, request_generation),
                           on_error=lambda message, request_generation=generation:
                           self._show_result_error(message, request_generation))
-        if preview_urls:
-            run_in_thread(
-                self, self._download_previews, preview_urls,
-                on_done=lambda result, request_generation=generation:
-                self._show_search_images(result, request_generation),
-                on_error=lambda message, request_generation=generation:
-                self._show_result_error(message, request_generation))
+        self._request_images(self._preview_urls.values(), MAX_PREVIEW_IMAGE_BYTES)
+        self._refresh_images()
         if items:
             self.results.selectRow(0)
 
-    def _open_mod_link(self, row, column):
-        if column != 1:
-            return
-        item = self.results.item(row, column)
-        if item and item.data(Qt.UserRole):
+    def _open_mod_link(self):
+        if self._profile and self._selected_mod_id.isdigit():
             QDesktopServices.openUrl(QUrl(
-                "https://gamebanana.com/mods/%s" % item.data(Qt.UserRole)))
+                "https://gamebanana.com/mods/%s" % self._selected_mod_id))
 
     def _load_sizes(self, mod_ids):
         def load(mod_id):
@@ -394,6 +467,8 @@ class GameBananaCatalogDialog(QDialog):
             return list(pool.map(load, mod_ids))
 
     def _show_sizes(self, sizes, generation):
+        for mod_id, size, error in sizes:
+            self._size_cache[mod_id] = (size, error)
         if generation != self._search_generation:
             return
         errors = 0
@@ -423,7 +498,13 @@ class GameBananaCatalogDialog(QDialog):
         self._profile = None
         self._update_download_state()
         self._clear_gallery("Loading images…")
+        self._gallery_urls = {}
         self.title.setText("Loading mod details…")
+        font = self.title.font()
+        font.setUnderline(False)
+        self.title.setFont(font)
+        self.title.unsetCursor()
+        self.title.setToolTip("")
         self.description.clear()
         run_in_thread(self, self.client.fetch_profile, self._selected_mod_id,
                       on_done=lambda profile, selected_id=self._selected_mod_id:
@@ -437,20 +518,21 @@ class GameBananaCatalogDialog(QDialog):
         self._profile = profile
         self._restricted = self._restricted or profile.get("restricted", True)
         self.title.setText(profile.get("name") or "Unknown mod")
+        font = self.title.font()
+        font.setUnderline(True)
+        self.title.setFont(font)
+        self.title.setCursor(Qt.PointingHandCursor)
+        self.title.setToolTip("Open on GameBanana")
         description_html = (
             profile.get("text") or profile.get("description") or
             "No description provided.")
         self.description.setHtml(_safe_html(description_html))
         image_urls = profile.get("screenshot_urls") or []
         if image_urls:
-            run_in_thread(
-                self, self._download_images,
-                {"image-%d" % index: url
-                 for index, url in enumerate(image_urls)},
-                on_done=lambda result, selected_id=selected_id:
-                self._show_gallery(result, selected_id),
-                on_error=lambda message, selected_id=selected_id:
-                self._show_gallery_error(message, selected_id))
+            self._gallery_urls = {"image-%d" % index: url
+                                  for index, url in enumerate(image_urls)}
+            self._request_images(image_urls, MAX_IMAGE_BYTES)
+            self._refresh_images()
         else:
             self._clear_gallery("No images available.")
         reason = check_profile(profile)
@@ -512,41 +594,28 @@ class GameBananaCatalogDialog(QDialog):
         if generation == self._search_generation:
             self.status.setText(str(message))
 
-    def _download_images(self, images):
-        def download(entry):
-            key, url = entry
-            try:
-                return key, self.client.fetch_image(url), ""
-            except GBError as exc:
-                return key, None, str(exc)
+    def _request_images(self, urls, limit):
+        keys = {(url, limit) for url in urls if url}
+        keys -= self._image_cache.keys()
+        keys -= self._image_pending
+        if not keys:
+            return
+        self._image_pending.update(keys)
+        worker = _ImageWorker(self.client, keys)
+        def failed(message):
+            self._image_pending.difference_update(keys)
+            self.status.setText(str(message))
+        run_worker(self, worker, on_progress=self._image_loaded,
+                   on_error=failed)
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            downloaded = list(pool.map(download, images.items()))
-        return {
-            "images": {key: data for key, data, error in downloaded if data},
-            "errors": [(key, error) for key, _data, error in downloaded
-                       if error],
-        }
-
-    def _download_previews(self, images):
-        def download(entry):
-            key, url = entry
-            try:
-                data = self.client.fetch_image(
-                    url, max_bytes=MAX_PREVIEW_IMAGE_BYTES)
-                image = self._image_from_bytes(data, PREVIEW_SIZE)
-                return key, image, ""
-            except (GBError, ValueError) as exc:
-                return key, None, str(exc)
-
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            downloaded = list(pool.map(download, images.items()))
-        return {
-            "images": {key: image for key, image, error in downloaded
-                       if image is not None},
-            "errors": [(key, error) for key, _image, error in downloaded
-                       if error],
-        }
+    def _image_loaded(self, result):
+        key, data, error = result
+        self._image_pending.discard(key)
+        self._image_cache[key] = (data, error)
+        self._refresh_images()
+        if error and (key[0] in self._preview_urls.values()
+                      or key[0] in self._gallery_urls.values()):
+            self.status.setText("An image could not be loaded: %s" % error)
 
     def _show_search_images(self, result, generation):
         if generation != self._search_generation:
@@ -657,7 +726,25 @@ class GameBananaCatalogDialog(QDialog):
         dialog.exec()
 
     def _refresh_images(self, *_args):
-        self._render_page()
+        previews = {}
+        for mod_id, url in self._preview_urls.items():
+            data, _error = self._image_cache.get(
+                (url, MAX_PREVIEW_IMAGE_BYTES), (None, ""))
+            if data:
+                previews[mod_id] = self._image_from_bytes(data, PREVIEW_SIZE)
+        self._show_search_images({"images": previews, "errors": []},
+                                 self._search_generation)
+        if self._gallery_urls:
+            images = {key: self._image_cache[(url, MAX_IMAGE_BYTES)][0]
+                      for key, url in self._gallery_urls.items()
+                      if (url, MAX_IMAGE_BYTES) in self._image_cache
+                      and self._image_cache[(url, MAX_IMAGE_BYTES)][0]}
+            if images:
+                self._show_gallery({"images": images, "errors": []},
+                                   self._selected_mod_id)
+            elif all((url, MAX_IMAGE_BYTES) in self._image_cache
+                     for url in self._gallery_urls.values()):
+                self._clear_gallery("Images could not be loaded.")
 
     @staticmethod
     def _blur_pixmap(pixmap):

@@ -124,6 +124,7 @@ class GameBananaClient:
                 matches.append({
                     "mod_id": mod_id,
                     "name": name,
+                    "searchable": searchable,
                     "updated_at": _format_timestamp(
                         record.get("_tsDateModified")),
                     "created_at": _timestamp(record.get("_tsDateAdded")),

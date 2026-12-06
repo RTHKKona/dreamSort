@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -152,11 +154,12 @@ class GameBananaCatalogUiTests(unittest.TestCase):
     @patch("dreamsort.ui.gamebanana_catalog.QDesktopServices.openUrl")
     def test_clicking_name_opens_canonical_mod_page(self, open_url):
         dialog = GameBananaCatalogDialog(None, object())
-        dialog.results.setRowCount(1)
-        title = QTableWidgetItem("Mod")
-        title.setData(Qt.UserRole, "123")
-        dialog.results.setItem(0, 1, title)
-        dialog._open_mod_link(0, 1)
+        dialog._selected_mod_id = "123"
+        dialog._show_profile({"name": "Mod", "files": [],
+                              "screenshot_urls": []}, "123")
+        self.assertTrue(dialog.title.font().bold())
+        self.assertTrue(dialog.title.font().underline())
+        dialog.title.clicked.emit()
         self.assertEqual(open_url.call_args.args[0].toString(),
                          "https://gamebanana.com/mods/123")
         dialog.close()
@@ -201,6 +204,122 @@ class GameBananaCatalogUiTests(unittest.TestCase):
                 dialog._search_generation)
             self.assertEqual(blur.call_count, 1)
         dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_search_categories_and_order_cover_all_results(self, _thread):
+        dialog = GameBananaCatalogDialog(None, MagicMock())
+        dialog._show_results([
+            {"mod_id": "1", "name": "Alpha", "searchable": "alpha texture",
+             "category": "Audio"},
+            {"mod_id": "2", "name": "Beta", "searchable": "beta",
+             "category": "Skins"},
+            {"mod_id": "3", "name": "Gamma", "searchable": "gamma",
+             "category": "Audio"},
+        ])
+        dialog.search_edit.setText("texture")
+        items = dialog._items
+        dialog.search()
+        _thread.call_args.kwargs["on_done"](items)
+        self.assertEqual(dialog.results.rowCount(), 1)
+        self.assertNotEqual(dialog.category.findText("Skins"), -1)
+        dialog.category.setCurrentText("Skins")
+        self.assertEqual(dialog.results.rowCount(), 0)
+        dialog.search_edit.clear()
+        dialog.category.setCurrentText("All categories")
+        dialog.sort.setCurrentText("A–Z")
+        self.assertEqual(dialog.results.item(0, 1).text(), "Alpha")
+        dialog.sort.setCurrentText("Z–A")
+        self.assertEqual(dialog.results.item(0, 1).text(), "Gamma")
+        dialog._size_cache.update({"1": (200, ""), "2": (3000, ""),
+                                   "3": (0, "missing")})
+        dialog.sort.setCurrentText("File size")
+        self.assertEqual([dialog.results.item(i, 1).text() for i in range(3)],
+                         ["Beta", "Alpha", "Gamma"])
+        self.assertEqual(dialog.results.item(2, 2).text(), "Unknown")
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_file_size_sort_loads_missing_sizes_before_sorting(self, thread):
+        dialog = GameBananaCatalogDialog(None, MagicMock())
+        dialog._show_results([
+            {"mod_id": "1", "name": "Small"},
+            {"mod_id": "2", "name": "Large"},
+        ])
+        dialog.sort.setCurrentText("File size")
+        args, kwargs = thread.call_args
+        self.assertEqual(args[2], ["1", "2"])
+        self.assertFalse(dialog.sort.isEnabled())
+        kwargs["on_done"]([("1", 1024, ""), ("2", 4096, "")])
+        self.assertTrue(dialog.sort.isEnabled())
+        self.assertEqual(dialog.results.item(0, 1).text(), "Large")
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_gallery_blur_toggle_uses_cached_image(self, _thread):
+        from dreamsort.gamebanana.client import MAX_IMAGE_BYTES
+        dialog = GameBananaCatalogDialog(None, MagicMock())
+        dialog._selected_mod_id = "123"
+        dialog._restricted = True
+        dialog._gallery_urls = {"image-0": "url"}
+        dialog._image_cache[("url", MAX_IMAGE_BYTES)] = (self._png_bytes(), "")
+        with patch.object(dialog, "_blur_pixmap", wraps=dialog._blur_pixmap) as blur:
+            dialog._refresh_images()
+            self.assertEqual(blur.call_count, 1)
+            dialog.blur_nsfw.setChecked(False)
+            self.assertEqual(blur.call_count, 1)
+            self.assertEqual(dialog._selected_mod_id, "123")
+            dialog.client.fetch_image.assert_not_called()
+        dialog.close()
+
+    @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
+    def test_image_loading_is_incremental_cached_and_toggle_keeps_selection(self, _thread):
+        from dreamsort.gamebanana.client import MAX_PREVIEW_IMAGE_BYTES
+        image = self._png_bytes()
+        release = threading.Event()
+        started = threading.Event()
+        client = MagicMock()
+        def fetch(url, max_bytes):
+            if url == "slow":
+                started.set()
+                release.wait(5)
+            return image
+        client.fetch_image.side_effect = fetch
+        dialog = GameBananaCatalogDialog(None, client)
+        try:
+            dialog._show_results([
+                {"mod_id": "1", "name": "First", "restricted": True,
+                 "preview_image_url": "fast"},
+                {"mod_id": "2", "name": "Second", "restricted": False,
+                 "preview_image_url": "slow"},
+            ])
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                self.app.processEvents()
+                if (started.is_set()
+                    and ("fast", MAX_PREVIEW_IMAGE_BYTES) in dialog._image_cache):
+                    break
+                time.sleep(0.01)
+            self.assertTrue(started.is_set())
+            self.assertFalse(dialog.results.item(0, 0).icon().isNull())
+            self.assertNotIn(("slow", MAX_PREVIEW_IMAGE_BYTES), dialog._image_cache)
+            before = client.fetch_image.call_count
+            selected = dialog._selected_mod_id
+            dialog.blur_nsfw.setChecked(False)
+            dialog.blur_nsfw.setChecked(True)
+            self.assertEqual(client.fetch_image.call_count, before)
+            self.assertEqual(dialog._selected_mod_id, selected)
+            self.assertEqual(dialog.page_label.text(), "Page 1 of 1")
+        finally:
+            release.set()
+            deadline = time.monotonic() + 6
+            while dialog._active_threads and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            count = client.fetch_image.call_count
+            dialog._render_page()
+            self.assertEqual(client.fetch_image.call_count, count)
+            dialog.close()
+        self.assertFalse(dialog._active_threads)
 
 
 if __name__ == "__main__":
