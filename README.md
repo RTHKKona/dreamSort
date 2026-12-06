@@ -43,6 +43,7 @@ Key Features:
 * Update checks show progress after a scan. The updates window offers per-mod actions and **Update all**, with file selection per mod. It excludes unknown versions and prefers GameBanana when both sources offer an update for the same mod. Replacement requires confirmation unless **Always replace old version** is enabled; content selection and rollback still apply. Conflicting files abort without replacing the installed mod.
 * Manually installed mods are checked too when their manifest carries a GameBanana page. An unknown version reads as unknown instead of an invented number.
 * **Download from GameBanana** searches all MHGU categories with per-file and per-folder selection, installs through the same checks and rollback, generates a manifest from the page when one is missing, and takes `drmsrt:` 1-click links. `.rar` needs 7-Zip or unrar.
+* The downloads drawer opens when a new download is queued; closing it keeps it closed until another download is added.
 * Cheats install from a checkbox into Ryujinx and Eden. Ryujinx state is per entry: one tick per `[Name]` block, written as `<build id>-<name> Cheat` in `enabled.txt`.
 * Recomp cheats are `.txt` packs in `<recomp folder>/cheats`, disabled by a `_` prefix. **Import Cheat** checks the headers before saving.
 * The game version is checked, because mods and cheats target MHGU `1.4.0` and a `1.0.0` install ignores both. **Help → Check MHGU Version** shows what was read and where from.

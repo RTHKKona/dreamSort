@@ -859,6 +859,7 @@ class DreamSortView(QWidget):
         layout = QVBoxLayout(frame)
         layout.setContentsMargins(4, 4, 4, 4)
         if service is not None:
+            self._known_download_ids = {entry["id"] for entry in service.entries()}
             self.download_panel = DownloadQueuePanel(service, frame)
             self.download_panel.open_folder_requested.connect(
                 self._open_downloads_folder)
@@ -880,8 +881,15 @@ class DreamSortView(QWidget):
         service = getattr(self.window(), "gb_service", None)
         if service is None:
             return
+        entries = service.entries()
+        entry_ids = {entry["id"] for entry in entries}
+        added = entry_ids - self._known_download_ids
+        self._known_download_ids = entry_ids
+        if added and self.download_strip.isHidden():
+            self.download_strip.show()
+            self._apply_download_strip_height()
         active = service.active_count()
-        ready = sum(1 for e in service.entries() if e["status"] == "ready")
+        ready = sum(1 for e in entries if e["status"] == "ready")
         if active:
             self.download_summary.setText("Downloads: %d active" % active)
         elif ready:
@@ -944,8 +952,6 @@ class DreamSortView(QWidget):
         self.updates_btn.setToolTip(
             "Check linked GameBanana and GitHub mods for updates")
         self.updates_btn.clicked.connect(self.show_updates)
-        layout.addWidget(self.updates_btn, 0)
-
         self.updates_progress_label = QLabel("Checking for updates", bar)
         self.updates_progress_label.hide()
         layout.addWidget(self.updates_progress_label, 0)
@@ -955,6 +961,7 @@ class DreamSortView(QWidget):
         self.updates_progress.setFixedWidth(80)
         self.updates_progress.hide()
         layout.addWidget(self.updates_progress, 0)
+        layout.addWidget(self.updates_btn, 0)
 
         self.downloads_btn = QPushButton("Downloads \u25be", bar)
         self.downloads_btn.setFixedWidth(110)
