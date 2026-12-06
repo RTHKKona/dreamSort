@@ -575,14 +575,14 @@ class UpdatesDialog(QDialog):
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
         if options:
-            labels = [_option_label(option) for option in options]
-            choice, accepted = QInputDialog.getItem(
-                self, "Pick a file",
-                "Which file should replace the installed one?",
-                labels, 0, False)
-            if not accepted or choice not in labels:
+            from .gamebanana_catalog import GameBananaFilesDialog
+            picker = GameBananaFilesDialog(options, self)
+            accepted = picker.exec() == QDialog.Accepted
+            selected = picker.selected_ids
+            picker.deleteLater()
+            if not accepted:
                 return
-            file_id = str(options[labels.index(choice)].get("id") or "")
+            file_id = selected[0] if len(selected) == 1 else selected
         self.request = (row["source"], row["folder_id"], file_id)
         self.accept()
 

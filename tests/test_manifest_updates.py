@@ -2,13 +2,14 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QProgressBar
 
 from dreamsort.gamebanana.links import gamebanana_records, update_record
 from dreamsort.gamebanana.service import GameBananaService
@@ -18,7 +19,7 @@ from dreamsort.gamebanana.updates import (
     CHOICE, CURRENT, UNKNOWN, UPDATE, evaluate,
 )
 from dreamsort.ui.dialogs import UpdatesDialog, _gb_detail
-from dreamsort.ui.gamebanana_catalog import GameBananaPackageDialog
+from dreamsort.ui.gamebanana_catalog import GameBananaPackageDialog, GameBananaFilesDialog
 from dreamsort.ui.main_window import DreamSortView, MainWindow
 from dreamsort.workers.install import InstallWorker
 
@@ -255,6 +256,280 @@ class ManifestUpdateTests(unittest.TestCase):
         self.assertEqual(dialog.result(), QDialog.Accepted)
         self.assertEqual(len(dialog.selected_groups), 1)
         dialog.close()
+
+    def test_removed_old_file_offers_all_current_files(self):
+        status, _, options = evaluate(
+            {"gb_file_id": "1"}, {"files": [
+                {"id": "10", "name": "renamed.zip", "version": "2"},
+                {"id": "11", "name": "extra.zip", "version": "2"},
+            ]})
+        self.assertEqual(status, CHOICE)
+        self.assertEqual({file["id"] for file in options}, {"10", "11"})
+
+    def test_unversioned_active_files_with_different_upload_times_are_offered(self):
+        status, _, options = evaluate(
+            {"gb_file_id": "1"}, {"files": [
+                {"id": "10", "name": "a.zip", "date": "100"},
+                {"id": "11", "name": "b.zip", "date": "110"},
+            ]})
+        self.assertEqual(status, CHOICE)
+        self.assertEqual({file["id"] for file in options}, {"10", "11"})
+
+    def test_file_picker_requires_selection_and_supports_multiple_files(self):
+        from PySide6.QtCore import Qt
+        dialog = GameBananaFilesDialog([{"id": "1", "name": "a.zip"},
+                                        {"id": "2", "name": "b.zip"}])
+        dialog._accept_selection()
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        for index in range(2):
+            dialog.files.item(index).setCheckState(Qt.Checked)
+        dialog._accept_selection()
+        self.assertEqual(dialog.selected_ids, ["1", "2"])
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        dialog.close()
+
+    def test_update_progress_tracks_both_sources(self):
+        view = SimpleNamespace(updates_btn=QPushButton(),
+                               updates_progress_label=QLabel(),
+                               updates_progress=QProgressBar())
+        gb = SimpleNamespace(busy=lambda: False)
+        gh = SimpleNamespace(busy=lambda: True)
+        window = SimpleNamespace(view=view, updater=gb, github=gh)
+        MainWindow._on_updater_busy(window, True)
+        self.assertFalse(view.updates_btn.isEnabled())
+        self.assertFalse(view.updates_progress.isHidden())
+        self.assertFalse(view.updates_progress_label.isHidden())
+        gh.busy = lambda: False
+        MainWindow._on_updater_busy(window, False)
+        self.assertTrue(view.updates_btn.isEnabled())
+        self.assertTrue(view.updates_progress.isHidden())
+
+    def test_missing_group_asks_user_for_replacement(self):
+        window = SimpleNamespace()
+        payload = {"context": {"update_mod_id": "mod", "gb_group_id": "mod:old"}}
+        groups = [{"id": "mod:new", "name": "New", "install_kind": "mod",
+                   "has_manifest": True}]
+        picker = Mock()
+        picker.exec.return_value = QDialog.Accepted
+        picker.selected_groups = groups
+        with patch("dreamsort.ui.main_window.dialogs.info") as info, \
+                patch("dreamsort.ui.main_window.GameBananaPackageDialog",
+                      return_value=picker):
+            self.assertEqual(MainWindow._choose_gb_groups(window, payload, groups),
+                             groups)
+        info.assert_called_once()
+
+    def test_canceling_replacement_never_starts_install(self):
+        group = {"id": "mod:new", "name": "New", "install_kind": "mod",
+                 "has_manifest": True}
+        view = SimpleNamespace(mode="eden", _install_downloaded=Mock())
+        window = SimpleNamespace(view=view, _choose_gb_groups=Mock(
+            return_value=[group]))
+        payload = {"context": {"update_mod_id": "mod"},
+                   "update_dir": str(self.folder), "archive": "x.zip"}
+        with patch("dreamsort.ui.main_window.dialogs.confirm",
+                   return_value=False):
+            MainWindow._resolve_gb_package_groups(window, payload, [group])
+        view._install_downloaded.assert_not_called()
+
+    def test_journal_write_failure_restores_old_mod(self):
+        from dreamsort.install.commit import commit_mod
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        staging = self.folder / "staging"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new")
+        with patch("dreamsort.install.commit._write_journal",
+                   side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                commit_mod(str(staging), str(self.folder), "mod",
+                           preserve_name=True)
+        self.assertEqual((existing / "old.txt").read_text(), "old")
+
+    def test_sidecar_failure_restores_old_mod(self):
+        from dreamsort.install.commit import commit_mod
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        staging = self.folder / "staging"
+        staging.mkdir()
+        (staging / "new.txt").write_text("new")
+        with patch("dreamsort.install.commit.write_sidecar",
+                   side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                commit_mod(str(staging), str(self.folder), "mod",
+                           record={"gb_mod_id": "123"}, preserve_name=True)
+        self.assertEqual((existing / "old.txt").read_text(), "old")
+
+    def test_combined_update_is_atomic_on_extract_error_or_conflict(self):
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        def component(name, content):
+            path = self.folder / (name + ".zip")
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("romfs/file.bin", content)
+            return {"kind": "zip", "src": str(path),
+                    "dest": str(self.folder / (name + "-stage"))}
+        first = component("one", "first")
+        second = component("two", "second")
+        job = {"kind": "combined", "components": [first, second],
+               "dest": str(self.folder / "combined"), "label": "mod",
+               "commit": {"target_dir": str(self.folder), "dest_name": "mod",
+                          "replace_existing": True}}
+        worker = InstallWorker([job])
+        results = []
+        worker.finished.connect(results.append)
+        worker.work()
+        self.assertTrue(results[0]["errors"])
+        self.assertEqual((existing / "old.txt").read_text(), "old")
+
+    def test_combined_update_installs_all_files_in_one_swap(self):
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        components = []
+        for name in ("one", "two"):
+            archive = self.folder / (name + ".zip")
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("romfs/%s.bin" % name, name)
+            components.append({"kind": "zip", "src": str(archive),
+                               "dest": str(self.folder / (name + "-stage"))})
+        job = {"kind": "combined", "components": components,
+               "dest": str(self.folder / "combined"), "label": "mod",
+               "commit": {"target_dir": str(self.folder), "dest_name": "mod",
+                          "replace_existing": True}}
+        worker = InstallWorker([job])
+        results = []
+        worker.finished.connect(results.append)
+        worker.work()
+        self.assertFalse(results[0]["errors"])
+        self.assertEqual((existing / "romfs/one.bin").read_text(), "one")
+        self.assertEqual((existing / "romfs/two.bin").read_text(), "two")
+        self.assertFalse((existing / "old.txt").exists())
+
+    def test_bad_second_archive_leaves_installed_mod_untouched(self):
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        archive = self.folder / "one.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("romfs/file.bin", "new")
+        broken = self.folder / "broken.zip"
+        broken.write_text("not a zip")
+        components = [
+            {"kind": "zip", "src": str(path),
+             "dest": str(self.folder / ("stage%d" % index))}
+            for index, path in enumerate((archive, broken))]
+        job = {"kind": "combined", "components": components,
+               "dest": str(self.folder / "combined"), "label": "mod",
+               "commit": {"target_dir": str(self.folder), "dest_name": "mod",
+                          "replace_existing": True}}
+        worker = InstallWorker([job])
+        results = []
+        worker.finished.connect(results.append)
+        worker.work()
+        self.assertTrue(results[0]["errors"])
+        self.assertEqual((existing / "old.txt").read_text(), "old")
+
+    def test_batch_download_waits_for_all_files_and_cancel_aborts(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        emitted = []
+        service.archive_ready.connect(emitted.append)
+        files = [{"id": "1", "name": "a.zip", "url": "https://example/a"},
+                 {"id": "2", "name": "b.zip", "url": "https://example/b"}]
+        profile = {"mod_id": "123", "name": "Mod", "files": files}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            service.proceed_download({"profile": profile, "file": files[0],
+                                      "files": files, "context": {
+                                          "update_mod_id": "mod"}})
+        entries = service.entries()
+        def finish(entry):
+            service._on_download_done({
+                "dest": entry["dest"], "job": {
+                    "profile": entry["profile"], "file": entry["file"],
+                    "context": entry["context"], "entry_id": entry["id"]}})
+        finish(entries[0])
+        self.assertEqual(emitted, [])
+        service.cancel_download(entries[1]["id"])
+        finish(entries[1])
+        self.assertEqual(emitted, [])
+        self.assertEqual(entries[0]["status"], "canceled")
+
+    def test_batch_download_emits_one_payload_after_every_file(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        emitted = []
+        service.archive_ready.connect(emitted.append)
+        files = [{"id": "1", "name": "a.zip", "url": "https://example/a"},
+                 {"id": "2", "name": "b.zip", "url": "https://example/b"}]
+        profile = {"mod_id": "123", "name": "Mod", "files": files}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            service.proceed_download({"profile": profile, "file": files[0],
+                                      "files": files, "context": {
+                                          "update_mod_id": "mod"}})
+        for entry in service.entries():
+            service._on_download_done({
+                "dest": entry["dest"], "job": {
+                    "profile": entry["profile"], "file": entry["file"],
+                    "context": entry["context"], "entry_id": entry["id"]}})
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(len(emitted[0]["batch_payloads"]), 2)
+        self.assertEqual(emitted[0]["record"]["gb_file_ids"], ["1", "2"])
+
+    def test_direct_update_with_multiple_files_requests_selection(self):
+        service = GameBananaService()
+        received = []
+        service.profile_ready.connect(received.append)
+        files = [{"id": "1", "name": "a.zip", "date": "10"},
+                 {"id": "2", "name": "b.zip", "date": "11"}]
+        service._on_profile({"files": files},
+                            context={"update_mod_id": "mod"})
+        self.assertEqual(
+            {item["id"] for item in received[0]["pending"]["options"]},
+            {"1", "2"})
+
+    def test_batch_install_jobs_commit_all_archives_together(self):
+        existing = self.folder / "mod"
+        existing.mkdir()
+        (existing / "old.txt").write_text("old")
+        paths = []
+        groups = []
+        for name in ("one", "two"):
+            archive = self.folder / (name + ".zip")
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("romfs/%s.bin" % name, name)
+                handle.writestr("manifest.json", "{}")
+            paths.append(str(archive))
+            groups.append({"id": "mod:__root__", "name": "Mod principal",
+                           "member_prefix": "", "install_kind": "mod",
+                           "has_manifest": True})
+        view = SimpleNamespace(
+            mode="eden", _install_staging=[], progress_header=Mock(),
+            progress_detail=Mock(), progress_bar=Mock(),
+            _on_install_finished=Mock(), _on_install_error=Mock(),
+            _on_install_progress=Mock())
+        context = {"items": paths, "target_dir": str(self.folder),
+                   "gb_meta": {"update_dir": str(existing),
+                               "record": {"gb_mod_id": "123"},
+                               "selected_groups": [groups[0]],
+                               "batch_groups": groups,
+                               "batch_payloads": [{"entry_id": 1},
+                                                  {"entry_id": 2}]}}
+        with patch("dreamsort.ui.main_window.run_worker") as run:
+            DreamSortView._build_install_jobs(view, context)
+        worker = run.call_args.args[1]
+        results = []
+        worker.finished.connect(results.append)
+        worker.work()
+        self.assertEqual(results[0]["errors"], [])
+        self.assertEqual((existing / "romfs/one.bin").read_text(), "one")
+        self.assertEqual((existing / "romfs/two.bin").read_text(), "two")
+        self.assertEqual(results[0]["done"][0]["entry_ids"], [1, 2])
 
     def test_existing_github_link_is_preserved_without_reverting_new_tag(self):
         (self.folder / ".dreamsort.json").write_text(json.dumps({

@@ -50,8 +50,8 @@ def current_files(page):
         current = [file for file in usable
                    if _norm(file.get("version")) == newest_version]
     else:
-        newest_date = key(newest)[0]
-        current = [file for file in usable if key(file)[0] == newest_date]
+        # Without versions, active files cannot be grouped by upload time.
+        current = [file for file in usable if not _norm(file.get("version"))]
     return _newest_first(current)
 
 
@@ -110,6 +110,8 @@ def _evaluate_manifest(record, page, usable):
         return UNKNOWN, None, _newest_first(downloadable)
     if len(candidates) > 1:
         return CHOICE, None, _newest_first(candidates)
+    if candidates and len(usable) > 1:
+        return CHOICE, None, _newest_first(downloadable)
     if candidates:
         return UPDATE, candidates[0], []
     return CURRENT, None, []
@@ -129,8 +131,9 @@ def evaluate(record, page):
     installed = _as_id(record.get("gb_file_id"))
     ids = {_norm(file.get("id")) for file in usable}
     if installed and _norm(installed) not in ids:
-        # what we installed is not offered any more: name the newest, never auto
-        return GONE, _newest_first(usable)[0], []
+        if len(usable) > 1:
+            return CHOICE, None, _newest_first(usable)
+        return GONE, usable[0], []
 
     known = _known_ids(record)
     if known:
@@ -152,6 +155,8 @@ def evaluate(record, page):
 
     if len(candidates) > 1:
         return CHOICE, None, _newest_first(candidates)
+    if len(candidates) == 1 and len(usable) > 1:
+        return CHOICE, None, _newest_first(usable)
     if len(candidates) == 1:
         return UPDATE, candidates[0], []
 
@@ -160,6 +165,8 @@ def evaluate(record, page):
         match = next((f for f in usable
                       if _norm(f.get("id")) == _norm(installed)), None)
         if match and _md5_changed(record.get("md5"), match.get("md5")):
+            if len(usable) > 1:
+                return CHOICE, None, _newest_first(usable)
             return UPDATE, match, []
     return CURRENT, None, []
 

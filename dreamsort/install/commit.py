@@ -67,9 +67,8 @@ def commit_mod(source, target_dir, dest_name, record=None, preserve_name=False):
         "backup": backup if had_backup else "",
         "source": source,
     }
-    _write_journal(target_dir, journal)
-
     try:
+        _write_journal(target_dir, journal)
         shutil.move(source, destination)
         if record:
             write_sidecar(destination, record)

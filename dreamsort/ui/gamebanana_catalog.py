@@ -922,3 +922,42 @@ class GameBananaPackageDialog(QDialog):
             self.accept()
         else:
             self.status.setText("Select at least one content folder.")
+
+
+class GameBananaFilesDialog(QDialog):
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Select update files")
+        self.resize(480, 300)
+        self.selected_ids = []
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "Select the files to combine into the replacement mod:", self))
+        self.files = QListWidget(self)
+        for file in files:
+            label = file.get("name") or "Unnamed file"
+            size = GameBananaCatalogDialog._format_size(file.get("size"))
+            if size:
+                label += "  ·  " + size
+            item = QListWidgetItem(label, self.files)
+            item.setData(Qt.UserRole, str(file.get("id") or ""))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+        layout.addWidget(self.files)
+        self.status = QLabel("", self)
+        layout.addWidget(self.status)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        buttons.accepted.connect(self._accept_selection)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _accept_selection(self):
+        self.selected_ids = [
+            self.files.item(index).data(Qt.UserRole)
+            for index in range(self.files.count())
+            if self.files.item(index).checkState() == Qt.Checked]
+        if not self.selected_ids:
+            self.status.setText("Select at least one file.")
+            return
+        self.accept()
