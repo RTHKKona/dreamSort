@@ -886,8 +886,7 @@ class DreamSortView(QWidget):
         added = entry_ids - self._known_download_ids
         self._known_download_ids = entry_ids
         if added and self.download_strip.isHidden():
-            self.download_strip.show()
-            self._apply_download_strip_height()
+            self._set_download_strip_open(True)
         active = service.active_count()
         ready = sum(1 for e in entries if e["status"] == "ready")
         if active:
@@ -898,11 +897,15 @@ class DreamSortView(QWidget):
             self.download_summary.setText("")
 
     def _toggle_download_strip(self):
-        strip = self.download_strip
-        if strip.isVisible():
-            strip.setVisible(False)
-        else:
-            strip.setVisible(True)
+        self._set_download_strip_open(self.download_strip.isHidden())
+
+    def _set_download_strip_open(self, opened):
+        self.download_strip.setVisible(opened)
+        self.downloads_btn.setText("Downloads \u25be" if opened
+                                   else "Downloads \u25b4")
+        self.downloads_btn.setAccessibleName(
+            "Close downloads" if opened else "Open downloads")
+        if opened:
             self._apply_download_strip_height()
 
     def _on_content_splitter_moved(self, _pos, _index):
@@ -963,8 +966,9 @@ class DreamSortView(QWidget):
         layout.addWidget(self.updates_progress, 0)
         layout.addWidget(self.updates_btn, 0)
 
-        self.downloads_btn = QPushButton("Downloads \u25be", bar)
+        self.downloads_btn = QPushButton("Downloads \u25b4", bar)
         self.downloads_btn.setFixedWidth(110)
+        self.downloads_btn.setAccessibleName("Open downloads")
         self.downloads_btn.clicked.connect(self._toggle_download_strip)
         layout.addWidget(self.downloads_btn, 0)
 

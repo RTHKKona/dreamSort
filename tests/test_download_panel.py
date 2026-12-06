@@ -70,11 +70,17 @@ class PanelTests(unittest.TestCase):
     def test_drawer_opens_only_for_new_queue_entries(self):
         view = self._build_view()
         self.assertTrue(view.download_strip.isHidden())
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25b4")
+        self.assertEqual(view.downloads_btn.accessibleName(), "Open downloads")
         self._enqueue("1")
         self.assertFalse(view.download_strip.isHidden())
-        view.download_strip.hide()
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25be")
+        self.assertEqual(view.downloads_btn.accessibleName(), "Close downloads")
+        view.downloads_btn.click()
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25b4")
         self.service.start_waiting()
         self.assertTrue(view.download_strip.isHidden())
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25b4")
         entry = self.service.entries()[0]
         entry["status"] = "ready"
         self.service.queue_changed.emit()
@@ -83,6 +89,16 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(view.download_strip.isHidden())
         self._enqueue("2")
         self.assertFalse(view.download_strip.isHidden())
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25be")
+
+    def test_drawer_button_arrow_tracks_manual_open_and_close(self):
+        view = self._build_view()
+        view.downloads_btn.click()
+        self.assertFalse(view.download_strip.isHidden())
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25be")
+        view.downloads_btn.click()
+        self.assertTrue(view.download_strip.isHidden())
+        self.assertEqual(view.downloads_btn.text(), "Downloads \u25b4")
 
     def test_existing_queue_does_not_open_drawer_on_view_creation(self):
         self._enqueue("1")
