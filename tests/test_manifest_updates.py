@@ -118,10 +118,13 @@ class ManifestUpdateTests(unittest.TestCase):
         self.write_manifest(gamebananalink="https://gamebanana.com/mods/123",
                             version="1.0")
         service = SimpleNamespace(install_from_url=Mock())
+        updater = SimpleNamespace(prefs={})
         view = SimpleNamespace(
             mode="eden", _mod_folder=lambda _id: str(self.folder),
+            _updates_root=lambda: str(self.folder.parent),
             _emulator_running=lambda: False, window=lambda: SimpleNamespace(
-                gb_service=service), _status=Mock(), check_updates=Mock(),
+                gb_service=service, updater=updater),
+            _status=Mock(), check_updates=Mock(),
         )
         view._mod_record = lambda mod_id: DreamSortView._mod_record(view, mod_id)
         DreamSortView._check_update(view, "manual")
@@ -130,7 +133,9 @@ class ManifestUpdateTests(unittest.TestCase):
         service.install_from_url.assert_called_once_with(
             "https://gamebanana.com/mods/123",
             context={"update_mod_id": "manual", "want_file_id": "42",
-                     "gb_group_id": ""})
+                     "gb_group_id": "", "update_dir": str(self.folder),
+                     "update_root": str(self.folder.parent), "update_mode": "eden",
+                     "queue_update": False, "always_replace": False})
 
     def test_update_replaces_exact_manual_folder_not_archive_folder(self):
         existing_name = "Manual  mod " + "x" * 70
@@ -194,17 +199,151 @@ class ManifestUpdateTests(unittest.TestCase):
         }}, {}, now=100)
         updater = SimpleNamespace(
             items=plan["items"], summary=plan["summary"], error="",
-            on_launch=lambda: True, statuses_ready=Mock())
+            on_launch=lambda: True, statuses_ready=Mock(), prefs={})
         dialog = UpdatesDialog(None, updater)
-        dialog.list.setCurrentRow(0)
-        self.assertTrue(dialog.update_btn.isEnabled())
-        self.assertEqual(dialog.update_btn.text(), "Redownload\u2026")
+        row = dialog._shown[0]
+        buttons = dialog.list.itemWidget(dialog.list.item(0)).findChildren(QPushButton)
+        self.assertEqual(buttons[0].text(), "Redownload\u2026")
         with patch("dreamsort.ui.dialogs.confirm", return_value=False):
-            dialog._on_update_clicked()
+            dialog._on_update_clicked(row)
         self.assertIsNone(dialog.request)
         with patch("dreamsort.ui.dialogs.confirm", return_value=True):
-            dialog._on_update_clicked()
+            dialog._on_update_clicked(row)
         self.assertEqual(dialog.request, ("gamebanana", "manual", "42"))
+        dialog.close()
+
+    def test_update_all_selects_each_mod_and_skips_duplicate_and_unknown(self):
+        options = [{"id": "10", "name": "a.zip"}, {"id": "11", "name": "b.zip"}]
+        updater = SimpleNamespace(
+            items={
+                "first": {"folder_id": "first", "name": "First",
+                          "status": CHOICE, "options": options},
+                "second": {"folder_id": "second", "name": "Second",
+                           "status": UPDATE, "file": {"id": "12"}},
+                "unknown": {"folder_id": "unknown", "status": UNKNOWN,
+                            "options": [{"id": "13"}]},
+            }, summary={}, error="", on_launch=lambda: True,
+            statuses_ready=Mock(), prefs={})
+        github = SimpleNamespace(
+            items={"second": {"folder_id": "second", "status": UPDATE,
+                              "asset": {"url": "https://example.com/a.zip"}}},
+            summary={}, error="", statuses_ready=Mock())
+        dialog = UpdatesDialog(None, updater, github=github)
+        picker = Mock()
+        picker.exec.return_value = QDialog.Accepted
+        picker.selected_ids = ["10", "11"]
+        with patch("dreamsort.ui.gamebanana_catalog.GameBananaFilesDialog",
+                   return_value=picker):
+            dialog._on_update_all()
+        self.assertEqual(dialog.requests, [
+            ("gamebanana", "second", "12"),
+            ("gamebanana", "first", ["10", "11"])])
+        picker.exec.assert_called_once()
+        dialog.close()
+
+    def test_canceling_update_all_file_picker_starts_nothing(self):
+        updater = SimpleNamespace(items={
+            "first": {"folder_id": "first", "status": CHOICE,
+                      "options": [{"id": "10"}, {"id": "11"}]},
+        }, summary={}, error="", on_launch=lambda: True,
+            statuses_ready=Mock(), prefs={})
+        dialog = UpdatesDialog(None, updater)
+        picker = Mock()
+        picker.exec.return_value = QDialog.Rejected
+        picker.selected_ids = []
+        with patch("dreamsort.ui.gamebanana_catalog.GameBananaFilesDialog",
+                   return_value=picker):
+            dialog._on_update_all()
+        self.assertEqual(dialog.requests, [])
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        dialog.close()
+
+    def test_update_downloads_with_same_filename_do_not_collide(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            for mod_id in ("first", "second"):
+                service.install_archive("https://example.com/mod.zip", "mod.zip",
+                                        context={"update_mod_id": mod_id})
+        self.assertNotEqual(service.entries()[0]["dest"],
+                            service.entries()[1]["dest"])
+
+    def test_row_buttons_act_on_their_own_mod(self):
+        updater = SimpleNamespace(items={
+            "first": {"folder_id": "first", "name": "First", "status": UPDATE,
+                      "file": {"id": "10", "name": "first.zip"}},
+            "second": {"folder_id": "second", "name": "Second", "status": UPDATE,
+                       "file": {"id": "11", "name": "second.zip"}},
+        }, summary={}, error="", on_launch=lambda: True, statuses_ready=Mock(),
+            prefs={}, ignore=Mock(return_value=False))
+        dialog = UpdatesDialog(None, updater)
+        widget = dialog.list.itemWidget(dialog.list.item(1))
+        buttons = widget.findChildren(QPushButton)
+        buttons[1].click()
+        updater.ignore.assert_called_once_with("second")
+        buttons[0].click()
+        self.assertEqual(dialog.requests, [("gamebanana", "second", "11")])
+        dialog.close()
+
+    def test_changed_folder_cancels_update_before_install(self):
+        group = {"id": "mod:new", "name": "New", "install_kind": "mod",
+                 "has_manifest": True}
+        view = SimpleNamespace(mode="eden", _updates_root=lambda: "/other",
+                               _install_downloaded=Mock())
+        window = SimpleNamespace(view=view, _choose_gb_groups=Mock(
+            return_value=[group]))
+        payload = {"context": {"update_mod_id": "mod", "always_replace": True,
+                               "update_dir": str(self.folder),
+                               "update_mode": "eden", "update_root": "/original"},
+                   "update_dir": str(self.folder), "archive": "x.zip"}
+        with patch("dreamsort.ui.main_window.dialogs.warn") as warn:
+            MainWindow._resolve_gb_package_groups(window, payload, [group])
+        warn.assert_called_once()
+        view._install_downloaded.assert_not_called()
+
+    def test_canceling_one_queued_update_keeps_other_updates(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            for mod_id in ("first", "second"):
+                service.install_archive("https://example.com/mod.zip", "mod.zip",
+                                        context={"update_mod_id": mod_id})
+        first, second = service.entries()
+        service.cancel_download(first["id"])
+        self.assertEqual(first["status"], "canceled")
+        self.assertEqual(second["status"], "queued")
+
+    def test_canceling_content_prompt_resumes_pending_archives(self):
+        view = SimpleNamespace(_scanning=False, current_state="idle")
+        window = SimpleNamespace(view=view, _gb_prompting=False,
+                                 _pending_archives=[{}],
+                                 _resolve_gb_package_groups=Mock(),
+                                 _flush_pending_archives=Mock())
+        with patch("dreamsort.ui.main_window.QTimer.singleShot") as schedule:
+            MainWindow._on_gb_package_groups(window, {}, [])
+        self.assertFalse(window._gb_prompting)
+        schedule.assert_called_once_with(250, window._flush_pending_archives)
+
+    def test_always_replace_persists_and_skips_only_replace_confirmation(self):
+        save = Mock()
+        updater = Updater(Mock(), {}, save)
+        dialog = UpdatesDialog(None, updater)
+        dialog.replace_box.setChecked(True)
+        self.assertTrue(updater.prefs["always_replace"])
+        save.assert_called_once()
+        group = {"id": "mod:new", "name": "New", "install_kind": "mod",
+                 "has_manifest": True}
+        view = SimpleNamespace(mode="eden", _install_downloaded=Mock())
+        window = SimpleNamespace(view=view, _choose_gb_groups=Mock(
+            return_value=[group]))
+        payload = {"context": {"update_mod_id": "mod", "always_replace": True},
+                   "update_dir": str(self.folder), "archive": "x.zip"}
+        with patch("dreamsort.ui.main_window.dialogs.confirm") as confirm:
+            MainWindow._resolve_gb_package_groups(window, payload, [group])
+        confirm.assert_not_called()
+        view._install_downloaded.assert_called_once()
         dialog.close()
 
     def test_unknown_version_multiple_files_asks_for_selection(self):

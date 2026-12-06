@@ -208,7 +208,15 @@ class GameBananaService(QObject):
         dest_dir = os.path.join(os.path.dirname(config_path()), "downloads")
         if (context or {}).get("batch_dir"):
             dest_dir = context["batch_dir"]
-        os.makedirs(dest_dir, exist_ok=True)
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            if ((context or {}).get("update_mod_id")
+                    and not (context or {}).get("batch_dir")):
+                dest_dir = tempfile.mkdtemp(prefix="update-", dir=dest_dir)
+        except OSError as exc:
+            self._fail_batch({"context": context})
+            self.failed.emit("Could not prepare download: %s" % exc)
+            return
         safe_name = sanitize_name(file["name"] or ("file-%s" % file["id"]),
                                   fallback="file-%s" % file["id"])
         dest = os.path.join(dest_dir, safe_name)

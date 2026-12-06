@@ -3953,7 +3953,7 @@ class DreamSortView(QWidget):
                 force=True,
                 only=("%s/%s" % (source["owner"], source["repo"])).lower())
 
-    def _update_mod(self, mod_id, file_id=None):
+    def _update_mod(self, mod_id, file_id=None, queue_update=False):
         record = self._mod_record(mod_id)
         if not record or not record.get("gb_mod_id"):
             dialogs.info(self, "GameBanana",
@@ -3981,6 +3981,12 @@ class DreamSortView(QWidget):
         service.install_from_url(
             record.get("page_url") or page_url(record["gb_mod_id"]),
             context={"update_mod_id": update_id,
+                     "update_dir": existing,
+                     "update_mode": self.mode,
+                     "update_root": self._updates_root(),
+                     "queue_update": queue_update,
+                     "always_replace": bool(
+                         self.window().updater.prefs.get("always_replace", False)),
                      "want_file_id": ("" if isinstance(file_id, list)
                                       else str(file_id or "")),
                      **({"want_file_ids": file_id}
@@ -4075,18 +4081,23 @@ class DreamSortView(QWidget):
             return
         plan["record"] = github_records.keep_gamebanana(existing,
                                                         plan["record"])
+        plan["context"].update(
+            update_dir=existing, update_mode=self.mode,
+            update_root=self._updates_root(),
+            always_replace=bool(
+                self.window().updater.prefs.get("always_replace", False)))
         service = getattr(self.window(), "gb_service", None)
         if service is None:
             return
         self._status("Updating '%s' from GitHub..." % mod_id)
         service.install_archive(**plan)
 
-    def _update_from_list(self, source, folder_id, file_id=""):
+    def _update_from_list(self, source, folder_id, file_id="", queue_update=False):
         # the updates dialog reports the row it acted on
         if source == "github":
             self._update_from_github(folder_id)
         else:
-            self._update_mod(folder_id, file_id)
+            self._update_mod(folder_id, file_id, queue_update)
 
     def check_updates(self, force=True, only=None):
         # refresh the badges, force ignores the 24h gate
@@ -4207,10 +4218,10 @@ class DreamSortView(QWidget):
                            self.check_github_updates(True)),
             github=github)
         dialog.exec()
-        request = dialog.request
+        requests = dialog.requests
         dialog.deleteLater()
-        if request:
-            self._update_from_list(*request)
+        for request in requests:
+            self._update_from_list(*request, queue_update=len(requests) > 1)
         self.refresh_update_badges()
 
     def _sweep_staging(self):
@@ -6053,7 +6064,9 @@ class MainWindow(QMainWindow):
                 % (profile.get("name", ""), profile.get("author", ""),
                    ", ".join(item.get("name", "") for item in files),
                    size if len(files) == 1 else "See selected files"))
-        if dialogs.confirm(parent, "Install from GameBanana", text):
+        context = (pending or {}).get("context") or {}
+        if context.get("queue_update") or dialogs.confirm(
+                parent, "Install from GameBanana", text):
             self.gb_service.proceed_download(pending)
         else:
             self.gb_service.cancel_pending(pending)
@@ -6072,6 +6085,13 @@ class MainWindow(QMainWindow):
                     if (self.view.mode == "recomp"
                         and update_id in self.view.recomp.modules)
                     else self.view._mod_folder(update_id))
+            if (ctx.get("update_dir") and (
+                    ctx["update_dir"] != payload.get("update_dir")
+                    or ctx.get("update_mode") != self.view.mode)):
+                dialogs.warn(self, "Update",
+                             "The selected mods folder or mode changed. "
+                             "This update was canceled.")
+                return
             if (payload.get("update_dir") and payload.get("record")
                     and not payload["record"].get("github")):
                 old_record = read_record(payload["update_dir"]) or {}
@@ -6147,6 +6167,8 @@ class MainWindow(QMainWindow):
             self._resolve_gb_package_groups(payload, groups)
         finally:
             self._gb_prompting = False
+            if self._pending_archives:
+                QTimer.singleShot(250, self._flush_pending_archives)
 
     def _resolve_gb_package_groups(self, payload, groups):
         context = payload.get("context") or {}
@@ -6166,7 +6188,15 @@ class MainWindow(QMainWindow):
             if not payload.get("update_dir") or not os.path.isdir(payload["update_dir"]):
                 dialogs.error(self, "Update", "Mod folder was not found.")
                 return
-            if not dialogs.confirm(
+            if (context.get("update_dir") and (
+                    self.view is None
+                    or self.view.mode != context.get("update_mode")
+                    or self.view._updates_root() != context["update_root"])):
+                dialogs.warn(self, "Update",
+                             "The selected mods folder or mode changed. "
+                             "This update was canceled.")
+                return
+            if not context.get("always_replace") and not dialogs.confirm(
                     self, "Replace mod content",
                     "Replace the installed mod content with the selected "
                     "downloaded content? The existing folder will be kept "
@@ -6255,6 +6285,8 @@ class MainWindow(QMainWindow):
 
     def _on_gb_package_error(self, message):
         dialogs.error(self, "GameBanana archive", message)
+        if self._pending_archives:
+            QTimer.singleShot(250, self._flush_pending_archives)
 
     def _on_gb_failed(self, message):
         dialogs.warn(self, "GameBanana", message)
@@ -6311,7 +6343,8 @@ class MainWindow(QMainWindow):
     def _flush_pending_archives(self):
         if self.view is None:
             return
-        if (self.view._scanning or self.view.current_state == "working"):
+        if (self._gb_prompting or self.view._scanning
+                or self.view.current_state == "working"):
             QTimer.singleShot(250, self._flush_pending_archives)
             return
         if self._pending_archives:

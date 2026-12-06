@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from ..constants import Colors, VERSION
 from ..helpers.files import open_in_file_explorer
 from ..redact import redact_path
+from . import icons
 
 
 # helpers
@@ -400,9 +401,6 @@ class CheatCodeDialog(QDialog):
 # updates
 ORDER = {"update_available": 0, "needs_choice": 1, "no_asset": 2,
          "installed_gone": 3, "unknown": 4, "up_to_date": 5, "unlinked": 6}
-SOURCE_LABELS = {"gamebanana": "GB", "github": "GH"}
-
-
 class UpdatesDialog(QDialog):
     # what both sources found, and the buttons that act on it
 
@@ -415,6 +413,7 @@ class UpdatesDialog(QDialog):
         self._shown = []
         self._closed = False
         self.request = None          # (source, folder_id, file_id)
+        self.requests = []
         self.setWindowTitle("Mod Updates")
         self.setModal(True)
         self.resize(680, 440)
@@ -428,10 +427,14 @@ class UpdatesDialog(QDialog):
         layout.addWidget(self.head)
 
         self.list = QListWidget(self)
-        self.list.itemSelectionChanged.connect(self._on_selection)
-        self.list.itemDoubleClicked.connect(
-            lambda _row: self._on_update_clicked())
         layout.addWidget(self.list, 1)
+
+        self.replace_box = QCheckBox("Always replace old version", self)
+        self.replace_box.setToolTip(
+            "Always replace old version with the new one when updating")
+        self.replace_box.setChecked(bool(updater.prefs.get("always_replace", False)))
+        self.replace_box.toggled.connect(self._on_replace_toggled)
+        layout.addWidget(self.replace_box)
 
         self.launch_box = QCheckBox("Check for updates 24h after the last check",
                                     self)
@@ -444,16 +447,11 @@ class UpdatesDialog(QDialog):
         self.check_btn.setFixedWidth(120)
         self.check_btn.clicked.connect(self._on_check)
         buttons.addWidget(self.check_btn)
-        self.update_btn = QPushButton("Update", self)
-        self.update_btn.setFixedWidth(140)
-        self.update_btn.setEnabled(False)
-        self.update_btn.clicked.connect(self._on_update_clicked)
-        buttons.addWidget(self.update_btn)
-        self.ignore_btn = QPushButton("Ignore this version", self)
-        self.ignore_btn.setFixedWidth(170)
-        self.ignore_btn.setEnabled(False)
-        self.ignore_btn.clicked.connect(self._on_ignore)
-        buttons.addWidget(self.ignore_btn)
+        self.update_all_btn = QPushButton("Update all", self)
+        self.update_all_btn.setToolTip(
+            "Update available versions. Mods with unknown versions are excluded.")
+        self.update_all_btn.clicked.connect(self._on_update_all)
+        buttons.addWidget(self.update_all_btn)
         buttons.addStretch(1)
         close_btn = QPushButton("Close", self)
         close_btn.setFixedWidth(100)
@@ -481,11 +479,61 @@ class UpdatesDialog(QDialog):
                                               (row["name"] or "").lower()))
         self.list.clear()
         for index, row in enumerate(self._shown):
-            entry = QListWidgetItem(_row_line(row), self.list)
+            entry = QListWidgetItem(self.list)
             entry.setData(Qt.UserRole, index)
+            widget = self._row_widget(row)
+            entry.setSizeHint(widget.sizeHint())
+            self.list.setItemWidget(entry, widget)
         self.head.setText(self._head_text())
         self.check_btn.setEnabled(bool(self._check))
-        self._on_selection()
+        self.update_all_btn.setEnabled(bool(self._update_all_rows()))
+
+    def _row_widget(self, row):
+        widget = QWidget(self.list)
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(8, 5, 8, 5)
+        status = row["status"]
+        icon_name, color = {
+            "up_to_date": ("check", Colors.RESOLVED_CONFLICT),
+            "update_available": ("download", Colors.NO_CONFLICT_FILL),
+            "installed_gone": ("download", Colors.NO_CONFLICT_FILL),
+            "needs_choice": ("find", Colors.DRAG_HIGHLIGHT),
+            "no_asset": ("ban", Colors.CONFLICT),
+            "unknown": ("scan", Colors.CHEAT_MOD),
+            "unlinked": ("ban", Colors.DISABLED),
+        }.get(status, ("scan", Colors.TEXT_MUTED))
+        mark = QLabel(widget)
+        mark.setPixmap(icons.pixmap(icon_name, color, widget.devicePixelRatioF()))
+        mark.setToolTip(row["detail"])
+        layout.addWidget(mark)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        name = QLabel(row["name"], widget)
+        name.setStyleSheet("font-weight: bold;")
+        detail = QLabel("%s  ·  %s" % (
+            row["detail"], "GameBanana" if row["source"] == "gamebanana"
+            else "GitHub"), widget)
+        detail.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
+        text.addWidget(name)
+        text.addWidget(detail)
+        layout.addLayout(text, 1)
+        if row["actionable"]:
+            label = ("Choose files…" if row["options"] else
+                     "Redownload…" if row.get("redownload") else "Update")
+            button = QPushButton(label, widget)
+            button.setAccessibleName("%s %s" % (label, row["name"]))
+            button.clicked.connect(lambda _checked=False, r=row:
+                                   self._on_update_clicked(r))
+            layout.addWidget(button)
+        if (row["source"] == "gamebanana"
+                and status == "update_available" and row["file_id"]):
+            button = QPushButton("Ignore", widget)
+            button.setAccessibleName("Ignore update for %s" % row["name"])
+            button.setToolTip("Ignore this version")
+            button.clicked.connect(lambda _checked=False, r=row:
+                                   self._on_ignore(r))
+            layout.addWidget(button)
+        return widget
 
     def _head_text(self):
         gb = (self.updater.summary if self.updater is not None else {}) or {}
@@ -537,59 +585,73 @@ class UpdatesDialog(QDialog):
                 "actionable": status == "update_available"
                               and bool(asset.get("url"))}
 
-    def _selected(self):
-        entry = self.list.currentItem()
-        if entry is None:
-            return None
-        index = entry.data(Qt.UserRole)
-        if not isinstance(index, int) or not 0 <= index < len(self._shown):
-            return None
-        return self._shown[index]
-
-    def _on_selection(self):
-        row = self._selected() or {}
-        self.update_btn.setEnabled(bool(row.get("actionable")))
-        self.update_btn.setText(
-            "Choose file\u2026" if row.get("options") else
-            "Redownload\u2026" if row.get("redownload") else "Update")
-        self.ignore_btn.setEnabled(
-            row.get("source") == "gamebanana"
-            and row.get("status") == "update_available"
-            and bool(row.get("file_id")))
-
     def _on_check(self):
         if self._check is not None:
             self._check()
             self.refresh()
 
-    def _on_update_clicked(self):
-        row = self._selected()
+    def _request_for_row(self, row):
         if not row or not row.get("actionable"):
-            return
+            return None
         if row.get("redownload") and not confirm(
                 self, "Redownload mod",
                 "The installed and GameBanana versions cannot be compared. "
                 "Redownload and replace this mod anyway? If GameBanana "
                 "provides a version, it will be recorded after installation."):
-            return
+            return None
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
         if options:
             from .gamebanana_catalog import GameBananaFilesDialog
             picker = GameBananaFilesDialog(options, self)
+            picker.setWindowTitle("Select files — %s" % row["name"])
             accepted = picker.exec() == QDialog.Accepted
             selected = picker.selected_ids
             picker.deleteLater()
             if not accepted:
-                return
+                return None
             file_id = selected[0] if len(selected) == 1 else selected
-        self.request = (row["source"], row["folder_id"], file_id)
+        return (row["source"], row["folder_id"], file_id)
+
+    def _on_update_clicked(self, row):
+        self.request = self._request_for_row(row)
+        if not self.request:
+            return
+        self.requests = [self.request]
         self.accept()
 
-    def _on_ignore(self):
-        row = self._selected()
+    def _update_all_rows(self):
+        rows = [row for row in self._shown if row["actionable"]
+                and row["status"] in
+                ("update_available", "installed_gone", "needs_choice")]
+        # A folder linked to both sources must only be replaced once.
+        rows.sort(key=lambda row: row["source"] != "gamebanana")
+        seen = set()
+        result = []
+        for row in rows:
+            folder_id = row["folder_id"]
+            if folder_id not in seen:
+                seen.add(folder_id)
+                result.append(row)
+        return result
+
+    def _on_update_all(self):
+        requests = []
+        for row in self._update_all_rows():
+            request = self._request_for_row(row)
+            if not request:
+                return
+            requests.append(request)
+        if requests:
+            self.requests = requests
+            self.accept()
+
+    def _on_ignore(self, row):
         if row and self.updater.ignore(row.get("folder_id")):
             self.refresh()
+
+    def _on_replace_toggled(self, on):
+        self.updater.set_always_replace(bool(on))
 
     def _on_launch_toggled(self, on):
         self.updater.set_on_launch(bool(on))
@@ -601,22 +663,15 @@ class UpdatesDialog(QDialog):
         super().done(result)
 
 
-def _row_line(row):
-    # one line per mod, source tagged
-    return "%s  \u00b7  [%s] %s" % (row.get("name") or "",
-                                   SOURCE_LABELS.get(row.get("source"), "?"),
-                                   row.get("detail") or "")
-
-
 def _gb_detail(item):
     status = item.get("status")
     file = item.get("file") or {}
     if status == "update_available":
         return "new file: %s" % (file.get("name") or "?")
     if status == "needs_choice":
-        return "pick one of %d files" % len(item.get("options") or [])
+        return "choose from %d files" % len(item.get("options") or [])
     if status == "installed_gone":
-        return "the installed file is gone; newest is %s" % (
+        return "new file: %s" % (
             file.get("name") or "?")
     if status == "unknown":
         if item.get("knowledge") == "failed":
