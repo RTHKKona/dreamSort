@@ -813,11 +813,11 @@ class TrimmedArcDialog(QDialog):
 
         body = QLabel(
             "A trimmed .arc holds only the files the mod changed and not the "
-            "rest of the original archive. As of 2026-11-19 only Morerokk's "
-            "Recomp can load those (partial arc loading); Ryujinx and Eden "
-            "replace the whole archive, so everything that was cut reads as "
-            "missing and the game usually breaks. Regrow the archives with "
-            "arcBarber first, or install this where the recomp runs it.",
+            "rest of the original archive. On CFW Switch, Ryujinx and Eden it "
+            "only loads when the Partial Arc Support Forge plugin is installed; "
+            "Morerokk's Recomp merges partial arcs itself and needs no plugin. "
+            "Install Partial Arc Support in this setup, regrow the archives "
+            "with arcBarber, or install this where the Recomp runs it.",
             self)
         body.setWordWrap(True)
         body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)

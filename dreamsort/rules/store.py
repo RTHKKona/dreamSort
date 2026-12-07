@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from .manifest import split_targets
 from .model import ModRules, clean_folder
 
 
@@ -15,27 +16,60 @@ def _groups_from_options(manifest):
     return tuple(tuple(members) for members in groups.values())
 
 
-# what each mode ships with, so mods that require it are not blocked
-BUILTIN_PROVIDES = {"recomp": ("forge",)}
+# what each content family ships with, so mods that require it are not blocked
+# CFW Switch and the emulators run the game's own trees, so they share "game"
+TARGETS = {"ryujinx": "game", "eden": "game", "recomp": "recomp"}
+PARTIAL_ARC_SUPPORT = "arcbarber/partial-arc-support"
+BUILTIN_PROVIDES = {"recomp": ("forge", "partial-arc-support")}
+
+
+def target_for_mode(mode):
+    return TARGETS.get(str(mode or "").strip().lower())
 
 
 def is_builtin(ref, mode):
     # "fexty12573/forge" and a bare "forge" both name the same thing
     tail = str(ref).strip().casefold().rsplit("/", 1)[-1]
-    return tail in BUILTIN_PROVIDES.get(mode, ())
+    return tail in BUILTIN_PROVIDES.get(target_for_mode(mode), ())
+
+
+def requirement(entry):
+    # (constraint, targets); empty targets means every content family
+    if isinstance(entry, dict):
+        constraint = str(entry.get("version")
+                         or entry.get("constraint") or "*").strip() or "*"
+        targets = entry.get("targets") or entry.get("platforms") or ()
+        if isinstance(targets, str):
+            targets = targets.split(",")
+        return constraint, tuple(str(t).strip().lower() for t in targets
+                                 if str(t).strip())
+    constraint, targets = split_targets(entry)
+    return constraint or "*", targets
+
+
+def applies(targets, mode):
+    # an unknown mode keeps the requirement: a visible warning beats hiding one
+    target = target_for_mode(mode)
+    return not targets or target is None or target in targets
+
+
+def _requirements(entries, mode):
+    out = {}
+    for ref, entry in (entries or {}).items():
+        constraint, targets = requirement(entry)
+        if applies(targets, mode) and not is_builtin(ref, mode):
+            out[ref] = constraint
+    return out
 
 
 def rules_from_manifest(manifest, mode=None):
     if not manifest or not manifest.get("id"):
         return None
-    requires = {ref: constraint
-                for ref, constraint in (manifest.get("requires") or {}).items()
-                if not is_builtin(ref, mode)}
     return ModRules(
         mod_id=manifest["id"],
         version=manifest.get("version"),
-        requires=requires,
-        conflicts=dict(manifest.get("conflicts") or {}),
+        requires=_requirements(manifest.get("requires"), mode),
+        conflicts=_requirements(manifest.get("conflicts"), mode),
         load_after=tuple(manifest.get("load_after") or ()),
         load_before=tuple(manifest.get("load_before") or ()),
         groups=_groups_from_options(manifest),
@@ -45,6 +79,13 @@ def rules_from_manifest(manifest, mode=None):
         page_url=manifest.get("page_url") or "",
         options=manifest.get("options") or {},
     )
+
+
+def with_partial_arc(rules):
+    # a trimmed mod needs the plugin wherever the game's own loader runs
+    requires = dict(rules.requires)
+    requires.setdefault(PARTIAL_ARC_SUPPORT, "*")
+    return replace(rules, requires=requires)
 
 
 # built-in library seed, replaces the old hardcoded list
@@ -63,11 +104,14 @@ def merge_overrides(rules, overrides):
         requires = dict(base.requires)
         extra = patch.get("requires")
         if isinstance(extra, dict):
-            requires.update(extra)
+            # local overrides are target-agnostic, so only the version survives
+            for ref, entry in extra.items():
+                requires[str(ref).strip()] = requirement(entry)[0]
         conflicts = dict(base.conflicts)
         extra = patch.get("conflicts")
         if isinstance(extra, dict):
-            conflicts.update(extra)
+            for ref, entry in extra.items():
+                conflicts[str(ref).strip()] = requirement(entry)[0]
         merged[str(mod_id)] = replace(base, requires=requires,
                                       conflicts=conflicts)
     return merged

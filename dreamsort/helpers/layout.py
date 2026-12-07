@@ -4,7 +4,8 @@ import os
 import re
 
 EMULATOR_MARKERS = {"romfs", "exefs"}
-RECOMP_MARKERS = {"nativnx", "arc", "scenes"}
+RECOMP_MARKERS = {"nativnx", "arc", "scenes", "engine_modules"}
+ENGINE_EXTS = (".dll", ".so")
 CHEAT_MARKERS = {"cheats"}
 
 SKIP_NAMES = {"__macosx", ".ds_store", "thumbs.db"}
@@ -38,11 +39,21 @@ def _has_marker(path, markers):
     return bool(top & markers)
 
 
+def _has_engine_module(path):
+    # a port module is a bare <name>.dll or <name>.so at its root
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return False
+    return any(name.lower().endswith(ENGINE_EXTS)
+               and os.path.isfile(os.path.join(path, name)) for name in names)
+
+
 def classify_layout(source_dir):
     # rough structure guess from the top level; Recomp also reads romfs/exefs
     if _has_marker(source_dir, EMULATOR_MARKERS):
         return "emulator"
-    if _has_marker(source_dir, RECOMP_MARKERS):
+    if _has_marker(source_dir, RECOMP_MARKERS) or _has_engine_module(source_dir):
         return "recomp"
     if _has_marker(source_dir, CHEAT_MARKERS):
         return "cheat"

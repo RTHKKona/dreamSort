@@ -5,6 +5,7 @@ import os
 import re
 
 from ..helpers.archive import rar_backend
+from ..rules.manifest import CURRENT_MANIFEST_VERSION
 
 RECOMP_ONLY_SECTIONS = {"recompplugins"}
 MODULE_SECTIONS = {"recompmodule"}
@@ -126,7 +127,7 @@ def generated_manifest_metadata(profile, group, file_id=""):
     elif not isinstance(authors, list):
         authors = []
     metadata = {
-        "manifest_version": 1,
+        "manifest_version": CURRENT_MANIFEST_VERSION,
         "id": "gamebanana/mod-%s%s" % (identity, suffix),
         "name": name,
         "authors": [str(author).strip() for author in authors

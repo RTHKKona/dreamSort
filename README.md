@@ -35,7 +35,7 @@ Key Features:
 * Every install is screened for `.bat`/`.cmd`/`.ps1` first, the warning names what it found, and nothing unpacks until you tick the box. Executables are refused except a Recomp module's `.dll`/`.so`.
 * Scans, installs and staging cleanup run on workers, so the window stays usable, and the progress bar counts archive entries and copied files instead of jumping to 100%.
 * **Refresh** drops the cached rules, manifests and folder sizes and re-reads the current mode from disk.
-* Trimmed mods are caught before they land: arcBarber's partial `.arc` files only work in the recomp, so incoming archives are compared against the copy in `data/romfs`.
+* Trimmed mods are caught before they land: arcBarber's partial `.arc` files need the Partial Arc Support Forge plugin on Switch and emulators, so the install is flagged and the mod keeps that requirement until the plugin is enabled. The Recomp merges partial arcs itself, so it never asks for the plugin.
 * Three modes — Ryujinx, Eden and morerokk's Recomp — each remembering its own mod folder.
 * Eden works installed or portable, parks disabled entries as folders, offers to switch `enable_cheats_by_default` back on, and can launch Eden.
 * Warns when Ryujinx is still running at Apply.
@@ -163,10 +163,10 @@ python -m dreamsort --register-protocol
 
 #### Adding Manifest Data
 
-A manifest sits at the romfs folder's depth (`/modName/manifest.txt` beside `/modName/romfs/...`). A plugin picks up the manifest at or above its `.nro`. See `manifest_template.txt` and `manifest_template.json`.
+A manifest sits at the romfs folder's depth (`/modName/manifest.txt` beside `/modName/romfs/...`). A plugin picks up the manifest at or above its `.nro`. Start from `manifest_blank.txt` or `manifest_blank.json` (every key present, nothing to comment out), or read the annotated `manifest_template.txt` / `manifest_template.json` for the target-scope examples.
 
 ```
-manifest_version=1
+manifest_version=3
 id=author/mod-name
 version=1.0.0
 name=My Mod
@@ -180,10 +180,23 @@ load_before=
 ```
 
 * `id` is the canonical lowercase `author/mod-name` and must not change between versions; capitals are lowercased on read.
+* JSON manifests may contain `//` and `/* */` comments; they are stripped before parsing, so `manifest_template.json` can be copied as-is.
 * `requires` / `conflicts` take an `id` plus a constraint (`>=`, `>`, `<=`, `<`, `==`, `!=`, `*`). A bare version is a floor; an unknown installed version only warns.
+* A requirement can be scoped to one content family. There are two: `game` covers CFW Switch, Ryujinx and Eden (they read the same trees), and `recomp` is Morerokk's port. JSON uses `{"version": ">=2.0", "targets": ["game"]}`; text manifests use `fexty12573/forge>=2.0@game` (separate several targets with `+`). An entry without `targets` applies everywhere.
+* Recomp provides Forge and partial-arc loading itself, so requirements on `fexty12573/forge` and `arcbarber/partial-arc-support` resolve as present there even in older manifests that list them unconditionally.
 * `load_after` / `load_before` only order two enabled mods; they are not requirements.
 
 Formats: `manifest.json`, `manifest.txt`, `mod.txt`, `info.txt`, `mod.json`, `info.json`, `plugin.json`.
+
+Manifest versions:
+
+| `manifest_version` | Meaning |
+| --- | --- |
+| 3 | Current. Adds per-requirement `targets` (`game` / `recomp`); new manifests should write this. |
+| 2 | Legacy flat layout; read unchanged. |
+| 1 | Original layout; read unchanged. |
+
+A missing number is read as version 1. Versions 1 and 2 keep working exactly as before; object-form requirements in a v1/v2 file are still parsed, with a warning that they are a v3 feature. A number above 3 warns but still parses every field it shares, so newer files do not disappear.
 
 The old three-key text manifest still works and only feeds the details panel:
 
@@ -204,6 +217,7 @@ Key spelling is forgiving (`mod_name`/`name`, `author(s)`/`authors`, `GameBanana
 * CI/CD - GitHub Actions
 * Hotel? Trivago
 * Ryze? qeqeq
+* Tung Tung Tung Sahur
 
 #### External Sources
 

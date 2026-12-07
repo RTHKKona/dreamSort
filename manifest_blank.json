@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "id": "",
+  "version": "",
+  "name": "",
+  "authors": [],
+  "description": "",
+  "gamebananalink": "",
+  "requires": {},
+  "conflicts": {},
+  "load": {
+    "after": [],
+    "before": []
+  },
+  "options": {}
+}

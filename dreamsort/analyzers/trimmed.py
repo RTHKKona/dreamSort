@@ -95,26 +95,27 @@ def _judge(version, count, names, reference_root, rel):
     return None, False
 
 
-def _add(hits, where, version, count, names, reference_root, rel):
+def _add(hits, where, version, count, names, reference_root, rel, item):
     if len(hits) >= MAX_HITS:
         return
     verdict, compared = _judge(version, count, names, reference_root, rel)
     if not verdict:
         return
     hits.append({"where": where, "entries": count, "kind": verdict,
-                 "compared": compared})
+                 "compared": compared, "item": item})
 
 
-def _scan_file(path, label, reference_root, hits):
+def _scan_file(path, label, reference_root, hits, item):
     rel = _romfs_rel(label)
     if rel is None or not str(label).lower().endswith(".arc"):
         return
     table = _table_from_path(path)
     if table:
-        _add(hits, label, table[0], table[1], table[2], reference_root, rel)
+        _add(hits, label, table[0], table[1], table[2], reference_root, rel,
+             item)
 
 
-def _scan_dir(path, reference_root, hits):
+def _scan_dir(path, reference_root, hits, item):
     for root, dirs, files in os.walk(path):
         dirs[:] = [d for d in dirs
                    if not d.startswith(".") and d.lower() not in SKIP_DIRS]
@@ -122,10 +123,11 @@ def _scan_dir(path, reference_root, hits):
             if not name.lower().endswith(".arc"):
                 continue
             full = os.path.join(root, name)
-            _scan_file(full, os.path.relpath(full, path), reference_root, hits)
+            _scan_file(full, os.path.relpath(full, path), reference_root, hits,
+                       item)
 
 
-def _scan_zip(path, reference_root, hits):
+def _scan_zip(path, reference_root, hits, item):
     try:
         archive = zipfile.ZipFile(path, "r")
     except (zipfile.BadZipFile, OSError):
@@ -144,10 +146,10 @@ def _scan_zip(path, reference_root, hits):
                 table = None
             if table:
                 _add(hits, info.filename, table[0], table[1], table[2],
-                     reference_root, rel)
+                     reference_root, rel, item)
 
 
-def _scan_7z(path, reference_root, hits):
+def _scan_7z(path, reference_root, hits, item):
     if py7zr is None:
         return
     try:
@@ -178,7 +180,7 @@ def _scan_7z(path, reference_root, hits):
                 table = _table_from_bytes(data)
                 if table:
                     _add(hits, name, table[0], table[1], table[2],
-                         reference_root, _romfs_rel(name))
+                         reference_root, _romfs_rel(name), item)
     except Exception:  # bad header, unsupported filter
         return
 
@@ -191,11 +193,11 @@ def scan_paths(items, reference_root=None):
         if not path or not os.path.exists(path):
             continue
         if os.path.isdir(path):
-            _scan_dir(path, reference_root, hits)
+            _scan_dir(path, reference_root, hits, path)
             continue
         ext = os.path.splitext(path)[1].lower()
         if ext == ".zip":
-            _scan_zip(path, reference_root, hits)
+            _scan_zip(path, reference_root, hits, path)
         elif ext == ".7z":
-            _scan_7z(path, reference_root, hits)
+            _scan_7z(path, reference_root, hits, path)
     return hits

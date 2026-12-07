@@ -11,6 +11,10 @@ MANIFEST_NAMES = ["manifest.json", "manifest.txt", "mod.txt", "info.txt",
 _GENERIC_JSON = {"mod.json", "info.json", "plugin.json"}
 MAX_BYTES = 64 * 1024
 
+# v1/v2 are the flat layouts; v3 adds per-requirement "targets"
+CURRENT_MANIFEST_VERSION = 3
+LEGACY_MANIFEST_VERSIONS = (1, 2)
+
 _KEY_ALIASES = {
     "manifestversion": "manifest_version",
     "id": "id",
@@ -64,6 +68,36 @@ def _strip_quotes(value):
     return text
 
 
+def _target_list(value):
+    # "game, recomp" or ["game"] -> ("game", "recomp")
+    if isinstance(value, str):
+        value = value.split(",")
+    return tuple(str(item).strip().lower() for item in (value or ())
+                 if str(item).strip())
+
+
+def split_targets(text):
+    # ">=1.0@game+recomp" -> (">=1.0", ("game", "recomp"))
+    raw = str(text or "").strip()
+    if "@" not in raw:
+        return raw, ()
+    constraint, _, targets = raw.rpartition("@")
+    return (constraint.strip(),
+            tuple(t.strip().lower() for t in targets.split("+") if t.strip()))
+
+
+def _req_entry(value):
+    # (constraint, targets) from a string or {"version", "targets"}
+    if isinstance(value, dict):
+        version = value.get("version", value.get("constraint", "*"))
+        constraint, extra = split_targets(version)
+        targets = (_target_list(value.get("targets")
+                                or value.get("platforms")) or extra)
+        return constraint or "*", targets
+    constraint, targets = split_targets(value)
+    return constraint or "*", targets
+
+
 def _req_token(token):
     token = token.strip()
     if not token:
@@ -71,20 +105,27 @@ def _req_token(token):
     for op in _OPS:
         if op in token:
             ref, _, constraint = token.partition(op)
-            return ref.strip(), op + (constraint.strip() or "*")
-    return token, "*"
+            constraint, targets = split_targets(constraint)
+            return ref.strip(), op + (constraint.strip() or "*"), targets
+    ref, targets = split_targets(token)
+    return ref, "*", targets
 
 
 def _req_map(value):
     out = {}
     if isinstance(value, dict):
-        for ref, constraint in value.items():
-            out[str(ref).strip()] = str(constraint or "*").strip() or "*"
+        for ref, entry in value.items():
+            constraint, targets = _req_entry(entry)
+            out[str(ref).strip()] = (
+                {"version": constraint, "targets": list(targets)}
+                if targets else constraint)
     elif isinstance(value, str):
         for token in value.split(","):
             parsed = _req_token(token)
             if parsed:
-                out[parsed[0]] = parsed[1]
+                ref, constraint, targets = parsed
+                out[ref] = ({"version": constraint, "targets": list(targets)}
+                            if targets else constraint)
     return out
 
 
@@ -107,6 +148,33 @@ def _parse_txt(text):
     return data
 
 
+def _version_number(value):
+    # (number, warning); a missing number means the original v1 layout
+    if value is None or value == "":
+        return 1, None
+    if isinstance(value, bool) or (isinstance(value, float)
+                                   and not value.is_integer()):
+        return None, "manifest_version must be a whole number"
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        try:
+            number = int(str(value).strip())
+        except ValueError:
+            return None, "manifest_version must be a whole number"
+    if number < 1:
+        return None, "manifest_version must be 1 or higher"
+    if number > CURRENT_MANIFEST_VERSION:
+        return number, ("manifest_version %d is newer than supported (%d)"
+                        % (number, CURRENT_MANIFEST_VERSION))
+    return number, None
+
+
+def _has_structured(entries):
+    # object-form requirements are a v3 feature, legacy files use strings
+    return any(isinstance(entry, dict) for entry in (entries or {}).values())
+
+
 def _normalize(data, filename):
     warnings = []
     if not isinstance(data, dict):
@@ -125,10 +193,20 @@ def _normalize(data, filename):
         mod_id = None
         warnings.append("invalid or missing manifest id")
 
-    manifest_version = mapped.get("manifest_version")
-    if isinstance(manifest_version, int) and manifest_version > 1:
-        warnings.append("manifest_version %d is newer than supported"
-                        % manifest_version)
+    manifest_version, version_warning = _version_number(
+        mapped.get("manifest_version"))
+    if version_warning:
+        warnings.append(version_warning)
+    if manifest_version is None:
+        manifest_version = 1
+
+    requires = _req_map(mapped.get("requires"))
+    conflicts = _req_map(mapped.get("conflicts"))
+    if (manifest_version in LEGACY_MANIFEST_VERSIONS
+            and (_has_structured(requires) or _has_structured(conflicts))):
+        warnings.append(
+            "object requirements need manifest_version %d; parsed anyway"
+            % CURRENT_MANIFEST_VERSION)
 
     load = mapped.get("load") if isinstance(mapped.get("load"), dict) else {}
     after = _str_list(load.get("after", mapped.get("load_after")))
@@ -139,19 +217,55 @@ def _normalize(data, filename):
         authors = _str_list(authors)
 
     return {
+        "manifest_version": manifest_version,
         "id": mod_id,
         "version": str(mapped.get("version") or "").strip() or None,
         "name": str(mapped.get("name") or "").strip(),
         "authors": tuple(authors or []),
         "description": str(mapped.get("description") or "").strip(),
         "page_url": str(mapped.get("page_url") or "").strip(),
-        "requires": _req_map(mapped.get("requires")),
-        "conflicts": _req_map(mapped.get("conflicts")),
+        "requires": requires,
+        "conflicts": conflicts,
         "load_after": tuple(after),
         "load_before": tuple(before),
         "options": mapped.get("options") if isinstance(mapped.get("options"),
                                                         dict) else {},
     }, warnings
+
+
+def _strip_json_comments(text):
+    # // and /* */ outside strings, so a commented template stays copyable
+    out = []
+    index, length = 0, len(text)
+    in_string = escaped = False
+    while index < length:
+        char = text[index]
+        if in_string:
+            out.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            index += 1
+            continue
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            index = length if end < 0 else end
+            continue
+        if text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            index = length if end < 0 else end + 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def _read_file(path):
@@ -167,7 +281,7 @@ def _read_file(path):
     filename = os.path.basename(path).lower()
     if filename.endswith(".json"):
         try:
-            data = json.loads(text)
+            data = json.loads(_strip_json_comments(text))
         except ValueError:
             return None, ["%s has invalid json" % filename]
         if filename in _GENERIC_JSON and not (

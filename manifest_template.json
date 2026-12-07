@@ -1,20 +1,59 @@
+// dreamSort mod manifest
+// Save this file as manifest.json in the mod's ROOT folder:
+//   - a romFS/exeFS mod: the folder that directly contains romfs/ or exefs/
+//   - a Forge plugin:    the folder that directly contains the .nro
+//   - an engine module:  the folder that directly contains the .dll/.so
+// It does not go above that folder, and it is not read from inside romfs/.
+//
+// Ids are lowercase author/mod-name with exactly one slash. Comments like
+// these are allowed by dreamSort; a stricter JSON tool may reject them.
 {
-  "manifest_version": 1,
-  "id": "author/mod-name",
+  // Always 3 for this format. dreamSort still reads 1 and 2, and warns only
+  // if the number is newer than it understands.
+  "manifest_version": 3,
+
+  // Required identity. Other mods use this exact string in requires/conflicts.
+  // Never change it between versions or links to this mod break.
+  "id": "your-name/your-mod",
+
+  // Required. Compared as a version: 1.0.0, 1.2, 2026.11.19.
   "version": "1.0.0",
 
-  "name": "My Mod",
-  "authors": ["Author"],
-  "description": "lorem ipsum",
-  "gamebananalink": "link.com",
+  // Shown in the mod list and the details panel.
+  "name": "Your Mod",
+  "authors": ["Your Name"],
+  "description": "What this mod changes, in one or two sentences.",
+  "gamebananalink": "https://gamebanana.com/mods/000000",
 
+  // Dependencies: another mod's id -> version constraint.
+  // Constraints: >=1.0  >1.0  <=1.0  <1.0  ==1.0  !=1.0  or  *
+  //
+  // "targets" is optional. Without it the entry applies on every target:
+  // CFW Switch, Ryujinx, Eden and Recomp. With it:
+  //   ["game"]   = CFW Switch + Ryujinx + Eden (they run the same game files)
+  //   ["recomp"] = Morerokk's Recomp only
   "requires": {
-    "author/library": ">=1.3"
+    // Replace with a real dependency, or delete this line.
+    "author/required-mod": ">=1.0",
+
+    // Forge is required on Switch and emulators. Recomp ships Forge itself,
+    // so this requirement is dropped there automatically.
+    "fexty12573/forge": { "version": ">=2.0.0", "targets": ["game"] }
+
+    // Recomp-only dependency example. Add a comma above and uncomment:
+    // "author/port-engine-lib": { "version": ">=1.0", "targets": ["recomp"] }
   },
+
+  // Mods that cannot be enabled at the same time. Same id + constraint +
+  // targets rules as requires. Uncomment and edit, or leave the block empty.
   "conflicts": {
-    "author/other-mod": "*"
+    // "author/incompatible-mod": "*"
   },
+
+  // Load order between two enabled mods. This is not a dependency and it
+  // never installs or enables anything.
   "load": {
+    // "after": ["author/load-me-first"],
     "after": [],
     "before": []
   }

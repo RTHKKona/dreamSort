@@ -3616,6 +3616,8 @@ class DreamSortView(QWidget):
             self._cancel_install(
                 "Install cancelled: the mod ships trimmed .arc files.")
             return
+        context["trimmed_items"] = {str(hit.get("item") or "")
+                                    for hit in result.get("trimmed") or ()}
         if result.get("packs") and not dialogs.PackWarningDialog.ask(
                 self, result["packs"]):
             # the 1337 line is shown in the status bar
@@ -3720,6 +3722,10 @@ class DreamSortView(QWidget):
                         "Recomp Modules can only be installed in MHGU Recomp "
                         "mode.")
                 group_record = dict(record) if record else None
+                if group_record is not None:
+                    # a fresh install re-decides this; only _on_install_finished
+                    # sets it back when the new files are trimmed
+                    group_record.pop("trimmed", None)
                 group_id = str(group.get("id") or "__root__")
                 group_name = str(group.get("name") or "Mod principal")
                 if group_record and group_record.get("gb_mod_id"):
@@ -3769,6 +3775,9 @@ class DreamSortView(QWidget):
                     "dest": staging,
                     "label": commit_name,
                     "entry_id": gb_meta.get("entry_id"),
+                    "trimmed": (install_kind != "module"
+                                and item in (context.get("trimmed_items")
+                                             or ())),
                     "require_manifest": (require_manifest
                                          and install_kind != "module"),
                     "allow_scripts": bool(context.get("allow_scripts")),
@@ -3810,6 +3819,7 @@ class DreamSortView(QWidget):
             combined["components"] = jobs
             combined["entry_ids"] = [
                 item.get("entry_id") for item in gb_meta["batch_payloads"]]
+            combined["trimmed"] = any(job.get("trimmed") for job in jobs)
             combined["generate_manifest"] = any(
                 job.get("generate_manifest") for job in jobs)
             jobs = [combined]
@@ -3858,6 +3868,15 @@ class DreamSortView(QWidget):
                 for entry_id in entry_ids:
                     if entry_id is not None:
                         service.mark_installed(entry_id)
+        # remember trimmed arcs so emulator rules keep asking for the plugin
+        for job in payload.get("done", []):
+            dest = job.get("final_dest") or ""
+            if not job.get("trimmed") or not dest or not os.path.isdir(dest):
+                continue
+            record = read_record(dest) or {}
+            if not record.get("trimmed"):
+                record["trimmed"] = True
+                write_record(dest, record)
         if errors:
             dialogs.error(self, "Install Failed", "\n\n".join(errors))
             self.run_scan()
@@ -5385,6 +5404,12 @@ class DreamSortView(QWidget):
         raw = self._load_manifest_raw(mod_id)
         rules = (rules_store.rules_from_manifest(raw, self.mode)
                  if raw else None)
+        folder = self._mod_folder(mod_id)
+        record = read_record(folder) if folder else None
+        if (self.mode != "recomp" and record and record.get("trimmed")):
+            # trimmed arcs only load through the plugin on Switch and emulators
+            rules = rules_store.with_partial_arc(
+                rules or rules_store.ModRules(mod_id=mod_id))
         self._rules_cache[mod_id] = rules
         return rules
 
