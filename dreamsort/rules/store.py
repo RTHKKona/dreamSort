@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from .manifest import split_targets
 from .model import ModRules, clean_folder
+from .sniffer import hides
 
 
 def _groups_from_options(manifest):
@@ -19,8 +20,28 @@ def _groups_from_options(manifest):
 # what each content family ships with, so mods that require it are not blocked
 # CFW Switch and the emulators run the game's own trees, so they share "game"
 TARGETS = {"ryujinx": "game", "eden": "game", "recomp": "recomp"}
-PARTIAL_ARC_SUPPORT = "arcbarber/partial-arc-support"
-BUILTIN_PROVIDES = {"recomp": ("forge", "partial-arc-support")}
+PARTIAL_ARC_SUPPORT = "morerokk/partial-archives"
+LEGACY_PARTIAL_ARC_SUPPORT = "arcbarber/partial-arc-support"
+PARTIAL_ARC_ALIASES = ((PARTIAL_ARC_SUPPORT, LEGACY_PARTIAL_ARC_SUPPORT),)
+BUILTIN_PROVIDES = {"recomp": ("forge", "partial-archives",
+                               "partial-arc-support")}
+KNOWN_TARGETS = ("game", "recomp")
+TARGET_ALIASES = {
+    "game": "game",
+    "switch": "game",
+    "cfw": "game",
+    "nx": "game",
+    "ryujinx": "game",
+    "eden": "game",
+    "emulator": "game",
+    "recomp": "recomp",
+    "recompiled": "recomp",
+    "recompilation": "recomp",
+}
+
+
+def _normalized_targets(values):
+    return tuple(TARGET_ALIASES.get(t, t) for t in values)
 
 
 def target_for_mode(mode):
@@ -41,24 +62,36 @@ def requirement(entry):
         targets = entry.get("targets") or entry.get("platforms") or ()
         if isinstance(targets, str):
             targets = targets.split(",")
-        return constraint, tuple(str(t).strip().lower() for t in targets
-                                 if str(t).strip())
+        return constraint, _normalized_targets(
+            tuple(str(t).strip().lower() for t in targets if str(t).strip()))
     constraint, targets = split_targets(entry)
-    return constraint or "*", targets
+    return constraint or "*", _normalized_targets(targets)
 
 
 def applies(targets, mode):
-    # an unknown mode keeps the requirement: a visible warning beats hiding one
+    # an unknown mode or target keeps the requirement: fail closed
     target = target_for_mode(mode)
-    return not targets or target is None or target in targets
+    if not targets or target is None:
+        return True
+    if any(name not in KNOWN_TARGETS for name in targets):
+        return True
+    return target in targets
 
 
 def _requirements(entries, mode):
+    # Forge on Recomp is metadata, not a dependency: the port ships it
+    target = target_for_mode(mode)
     out = {}
     for ref, entry in (entries or {}).items():
         constraint, targets = requirement(entry)
-        if applies(targets, mode) and not is_builtin(ref, mode):
-            out[ref] = constraint
+        if not applies(targets, mode):
+            continue
+        if hides(ref, target):
+            continue
+        if is_builtin(ref, mode) and constraint in ("", "*"):
+            # unversioned builtins are present; versioned needs become warnings
+            continue
+        out[ref] = constraint
     return out
 
 
@@ -94,8 +127,9 @@ SEED_RULES = {
 }
 
 
-def merge_overrides(rules, overrides):
+def merge_overrides(rules, overrides, mode=None):
     # user config wins over manifests and seeds, malformed entries skipped
+    target = target_for_mode(mode)
     merged = dict(rules)
     for mod_id, patch in (overrides or {}).items():
         if not isinstance(patch, dict):
@@ -106,12 +140,14 @@ def merge_overrides(rules, overrides):
         if isinstance(extra, dict):
             # local overrides are target-agnostic, so only the version survives
             for ref, entry in extra.items():
-                requires[str(ref).strip()] = requirement(entry)[0]
+                if not hides(ref, target):
+                    requires[str(ref).strip()] = requirement(entry)[0]
         conflicts = dict(base.conflicts)
         extra = patch.get("conflicts")
         if isinstance(extra, dict):
             for ref, entry in extra.items():
-                conflicts[str(ref).strip()] = requirement(entry)[0]
+                if not hides(ref, target):
+                    conflicts[str(ref).strip()] = requirement(entry)[0]
         merged[str(mod_id)] = replace(base, requires=requires,
                                       conflicts=conflicts)
     return merged

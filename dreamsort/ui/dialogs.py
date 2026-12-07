@@ -56,19 +56,29 @@ def executable_filter():
     return "Executables (*.exe *.app);;All files (*)"
 
 
+def _filter_string(filetypes):
+    # accept Qt filter strings or [("Label", "*.ext *.ext2"), ...]
+    if isinstance(filetypes, str):
+        return filetypes
+    return ";;".join("%s (%s)" % (label, patterns)
+                     for label, patterns in filetypes)
+
+
 def pick_open_files(parent, title, filetypes):
-    files, _selected = QFileDialog.getOpenFileNames(parent, title, "", filetypes)
+    files, _selected = QFileDialog.getOpenFileNames(
+        parent, title, "", _filter_string(filetypes))
     return list(files)
 
 
 def pick_open_file(parent, title, filetypes):
-    path, _selected = QFileDialog.getOpenFileName(parent, title, "", filetypes)
+    path, _selected = QFileDialog.getOpenFileName(
+        parent, title, "", _filter_string(filetypes))
     return path or ""
 
 
 def pick_save_file(parent, title, default_name, filetypes):
-    path, _selected = QFileDialog.getSaveFileName(parent, title, default_name,
-                                                  filetypes)
+    path, _selected = QFileDialog.getSaveFileName(
+        parent, title, default_name, _filter_string(filetypes))
     return path or ""
 
 
@@ -851,6 +861,65 @@ class TrimmedArcDialog(QDialog):
             return True
         dialog = cls(findings, parent)
         return dialog.exec() == QDialog.Accepted
+
+
+class RuleGateDialog(QDialog):
+    # unmet requirements block apply unless the user explicitly bypasses
+
+    def __init__(self, violations, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Requirements Not Met")
+        self.setModal(True)
+        self.resize(680, 420)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 12)
+        layout.setSpacing(8)
+
+        head = QLabel("Some enabled mods are missing requirements.", self)
+        font = head.font()
+        font.setPointSize(11)
+        font.setBold(True)
+        head.setFont(font)
+        layout.addWidget(head)
+
+        body = QLabel(
+            "Run Anyway applies the load order with these requirements unmet. "
+            "The affected mods may load without their content, or the game "
+            "may crash. Conflicts, cycles and exclusivity errors are still "
+            "blocked and are not listed here.", self)
+        body.setWordWrap(True)
+        body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
+        layout.addWidget(body)
+
+        self.list = QListWidget(self)
+        for violation in violations:
+            row = QListWidgetItem("%s: %s" % (violation.mod, violation.message),
+                                  self.list)
+            row.setToolTip(violation.kind)
+        layout.addWidget(self.list, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.run_btn = QPushButton("Run Anyway", self)
+        self.run_btn.setObjectName("primaryBtn")
+        self.run_btn.setMinimumWidth(150)
+        self.run_btn.clicked.connect(self.accept)
+        buttons.addWidget(self.run_btn)
+        self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn.setMinimumWidth(120)
+        self.cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.cancel_btn)
+        layout.addLayout(buttons)
+
+        self.cancel_btn.setDefault(True)
+        self.cancel_btn.setFocus()
+
+    @classmethod
+    def ask(cls, parent, violations):
+        if not violations:
+            return True
+        return cls(violations, parent).exec() == QDialog.Accepted
 
 
 class PackWarningDialog(QDialog):

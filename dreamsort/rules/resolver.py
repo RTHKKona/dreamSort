@@ -3,6 +3,15 @@
 from .model import Plan, Violation
 from .versions import satisfies
 
+# errors the user may knowingly bypass; conflicts and cycles stay hard blocks
+REQUIREMENT_ERROR_KINDS = ("MISSING_REQUIRED", "VERSION_MISMATCH")
+
+
+def requirement_errors(violations):
+    # the subset of errors a "Run Anyway" may ignore
+    return [v for v in violations
+            if v.severity == "error" and v.kind in REQUIREMENT_ERROR_KINDS]
+
 
 def _resolve(ref, aliases):
     return (aliases or {}).get(ref, ref)

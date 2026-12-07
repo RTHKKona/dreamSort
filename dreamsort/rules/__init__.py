@@ -1,5 +1,6 @@
 # mod dependency and exclusivity rules
 
-from . import manifest, model, resolver, store, versions
+from . import forge, manifest, model, resolver, sniffer, store, versions
 
-__all__ = ["manifest", "model", "resolver", "store", "versions"]
+__all__ = ["forge", "manifest", "model", "resolver", "sniffer", "store",
+           "versions"]

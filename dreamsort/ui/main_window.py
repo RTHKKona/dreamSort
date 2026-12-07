@@ -44,8 +44,10 @@ from ..github.client import GitHubClient, GitHubError
 from ..github.service import GitHubUpdates
 from ..github.updates import pick_asset as pick_github_asset
 from ..github.urls import parse_repo
+from ..rules import forge as rules_forge
 from ..rules import manifest as rules_manifest
 from ..rules import resolver as rules_resolver
+from ..rules import sniffer as rules_sniffer
 from ..rules import store as rules_store
 from ..rules.model import ModRules, clean_folder
 from ..rules.versions import satisfies
@@ -2460,7 +2462,7 @@ class DreamSortView(QWidget):
         if description:
             self.details.sheet_text(description, top=8, wrap=True)
 
-        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule)
+        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule, raw)
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
             self._order_fields(mod_name, rule)
@@ -2587,7 +2589,7 @@ class DreamSortView(QWidget):
             return ""
         return str(constraint).strip()
 
-    def _rule_status_rows(self, rule):
+    def _rule_status_rows(self, rule, raw=None):
         counts = {"requires": 0, "issues": 0, "conflicts": 0, "active": 0}
         if rule is None:
             return [], [], counts
@@ -2651,6 +2653,17 @@ class DreamSortView(QWidget):
                         else "outside range \u2713")
                 conflict_rows.append((name, note,
                                       Colors.RESOLVED_CONFLICT, canonical))
+
+        if raw:
+            # Forge is filtered out of the rules on Recomp, so say why it is
+            # not listed as a missing dependency
+            target = rules_store.target_for_mode(self.mode)
+            for _finding in rules_sniffer.audit(raw.get("requires"), target):
+                if _finding["kind"] != rules_sniffer.PROVIDED:
+                    continue
+                counts["requires"] += 1
+                requires_rows.append(("Forge", "provided by the Recomp \u2713",
+                                      Colors.RESOLVED_CONFLICT, ""))
 
         def _dedupe(rows):
             # only show the id when it differs from the display name
@@ -2903,7 +2916,7 @@ class DreamSortView(QWidget):
         if description:
             self.details.sheet_text(description, top=8, wrap=True)
 
-        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule)
+        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule, raw)
         index_of = self._recomp_order_index()
         order = []
         if clean_name in index_of:
@@ -3167,7 +3180,7 @@ class DreamSortView(QWidget):
         location = os.path.dirname(entry["path"])
         full_path = redact_path(location)
         rule = rules_store.rules_from_manifest(raw, self.mode)
-        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule)
+        requires_rows, conflict_rows, _counts = self._rule_status_rows(rule, raw)
 
         mod_folder = self.recomp.get_current_mod_path(entry["mod"]) or ""
         record = read_record(mod_folder) if mod_folder else None
@@ -5405,6 +5418,9 @@ class DreamSortView(QWidget):
         rules = (rules_store.rules_from_manifest(raw, self.mode)
                  if raw else None)
         folder = self._mod_folder(mod_id)
+        if rules is None and folder:
+            # Forge ships no manifest; recognize its on-disk layout instead
+            rules = rules_forge.rules_for_folder(folder)
         record = read_record(folder) if folder else None
         if (self.mode != "recomp" and record and record.get("trimmed")):
             # trimmed arcs only load through the plugin on Switch and emulators
@@ -5454,16 +5470,34 @@ class DreamSortView(QWidget):
                 enabled.add(identity)
             aliases.setdefault(identity, identity)
             aliases.setdefault(clean_folder(identity), identity)
-        rules = rules_store.merge_overrides(rules, self.rules_overrides)
+        rules = rules_store.merge_overrides(rules, self.rules_overrides,
+                                            self.mode)
+        if self.mode == "recomp":
+            # unknown builtin version turns versioned requirements into warnings
+            for identity in rules_store.BUILTIN_PROVIDES["recomp"]:
+                rules.setdefault(identity, ModRules(mod_id=identity))
+                installed.add(identity)
+                enabled.add(identity)
+                aliases.setdefault(identity, identity)
         # resolve leftover refs by their name tail: manifests may name the
         # dependency by its page id while the folder or plugin differs
         for rule in list(rules.values()):
             for ref in list(rule.requires or ()) + list(rule.conflicts or ()):
                 if ref in aliases:
                     continue
+                if self.mode == "recomp" and rules_store.is_builtin(
+                        ref, self.mode):
+                    aliases[ref] = ref.rsplit("/", 1)[-1]
+                    continue
                 match = self._match_identity(ref, folders)
                 if match:
                     aliases[ref] = match
+        for canonical, legacy in rules_store.PARTIAL_ARC_ALIASES:
+            # either plugin id satisfies the other until installs catch up
+            if canonical in aliases:
+                aliases.setdefault(legacy, aliases[canonical])
+            elif legacy in aliases:
+                aliases.setdefault(canonical, aliases[legacy])
         return installed, enabled, rules, aliases, folders
 
     def _forge_plugin_identities(self):
@@ -5518,13 +5552,27 @@ class DreamSortView(QWidget):
         # None blocks apply; empty string means clean; otherwise notes text
         violations = self._rule_violations()
         errors = [v for v in violations if v.severity == "error"]
-        if errors:
-            dialogs.error(
-                self, "Rule Conflicts",
-                "Cannot apply:\n" + "\n".join(
-                    "  \u2022 %s: %s" % (v.mod, v.message) for v in errors))
-            return None
         warnings = [v for v in violations if v.severity == "warning"]
+        if errors:
+            hard = [v for v in errors
+                    if v.kind not in rules_resolver.REQUIREMENT_ERROR_KINDS]
+            if hard:
+                dialogs.error(
+                    self, "Rule Conflicts",
+                    "Cannot apply:\n" + "\n".join(
+                        "  \u2022 %s: %s" % (v.mod, v.message)
+                        for v in errors))
+                return None
+            # only unmet requirements: let the user run it and see
+            if not dialogs.RuleGateDialog.ask(
+                    self, rules_resolver.requirement_errors(violations)):
+                return None
+            notes = "Requirements ignored by request:\n" + "\n".join(
+                "  \u2022 %s: %s" % (v.mod, v.message) for v in errors)
+            if warnings:
+                notes += "\n" + "\n".join(
+                    "  \u2022 %s" % v.message for v in warnings[:10])
+            return notes
         if not warnings:
             return ""
         return "Rule warnings:\n" + "\n".join(

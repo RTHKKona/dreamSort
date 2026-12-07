@@ -7,12 +7,11 @@
 > Developed by [Handburger](https://github.com/RTHKKona)
 >
 > Presented by definitely not Yoohyeon
->
-> Current Version: v7.3.5 (PySide6 build)
+
 
 > Contributors:
-> - jSQrD (jSQrD-dev): Linux Instructions and Support
 > - Janthor: GameBanana Updater and Downloader integrator
+> - jSQrD (jSQrD-dev): Linux Instructions and Support
 > - qishiqi: Previous Application Logo Artist
 
 ## Repository Layout
@@ -35,7 +34,7 @@ Key Features:
 * Every install is screened for `.bat`/`.cmd`/`.ps1` first, the warning names what it found, and nothing unpacks until you tick the box. Executables are refused except a Recomp module's `.dll`/`.so`.
 * Scans, installs and staging cleanup run on workers, so the window stays usable, and the progress bar counts archive entries and copied files instead of jumping to 100%.
 * **Refresh** drops the cached rules, manifests and folder sizes and re-reads the current mode from disk.
-* Trimmed mods are caught before they land: arcBarber's partial `.arc` files need the Partial Arc Support Forge plugin on Switch and emulators, so the install is flagged and the mod keeps that requirement until the plugin is enabled. The Recomp merges partial arcs itself, so it never asks for the plugin.
+* Trimmed mods are caught before they land: arcBarber's partial `.arc` files need the Partial Arc Support Forge plugin (`morerokk/partial-archives`) on Switch and emulators, so the install is flagged and the mod keeps that requirement until the plugin is enabled. The Recomp merges partial arcs itself, so it never asks for the plugin.
 * Three modes — Ryujinx, Eden and morerokk's Recomp — each remembering its own mod folder.
 * Eden works installed or portable, parks disabled entries as folders, offers to switch `enable_cheats_by_default` back on, and can launch Eden.
 * Warns when Ryujinx is still running at Apply.
@@ -51,6 +50,7 @@ Key Features:
 * Launch the game from dreamSort: Ryujinx with your game file, the recomp executable, or Eden.
 * Known modpacks are flagged by packaging (component set, HUD `layout_cfg`, zip comment) rather than by name; the banner asks again on Apply and Launch.
 * Dependencies resolve by manifest id, folder name or the forge `.nro`, with `>=`-style constraints; an installed mod whose manifest is missing still counts.
+* Forge itself ships no manifest, so a folder carrying `exefs/subsdk9` and `romfs/nativeNX/forge/` is recognized as Forge: the version is read from the loader binary, then the release folder name, then a linked GitHub tag, and shown in the details sheet instead of an error.
 * Renames mods to align with your sorting, sorts by importance and conflicts, and clears all mods and cheats from the UI.
 * Ctrl-click for multi-select, then right-click for bulk Enable / Disable / Delete.
 * Outlines: green wins the conflict, red loses, light blue loaded, teal engine module (Recomp only), yellow selected, grey disabled.
@@ -182,8 +182,9 @@ load_before=
 * `id` is the canonical lowercase `author/mod-name` and must not change between versions; capitals are lowercased on read.
 * JSON manifests may contain `//` and `/* */` comments; they are stripped before parsing, so `manifest_template.json` can be copied as-is.
 * `requires` / `conflicts` take an `id` plus a constraint (`>=`, `>`, `<=`, `<`, `==`, `!=`, `*`). A bare version is a floor; an unknown installed version only warns.
-* A requirement can be scoped to one content family. There are two: `game` covers CFW Switch, Ryujinx and Eden (they read the same trees), and `recomp` is Morerokk's port. JSON uses `{"version": ">=2.0", "targets": ["game"]}`; text manifests use `fexty12573/forge>=2.0@game` (separate several targets with `+`). An entry without `targets` applies everywhere.
-* Recomp provides Forge and partial-arc loading itself, so requirements on `fexty12573/forge` and `arcbarber/partial-arc-support` resolve as present there even in older manifests that list them unconditionally.
+* A missing or mismatched requirement blocks **Apply Changes**. That dialog offers **Run Anyway**, which applies the load order with the requirement unmet so you can see the result. Conflicts, dependency cycles and group-exclusivity errors still block outright.
+* A requirement can be scoped to one content family. There are two: `game` covers CFW Switch, Ryujinx and Eden (they read the same trees), and `recomp` is Morerokk's port. JSON uses `{"version": ">=2.0", "targets": ["game"]}`; text manifests use `fexty12573/forge>=2.0@game` (separate several targets with `+`). An entry without `targets` applies everywhere. Common names such as `switch`, `ryujinx` and `eden` normalize to `game`; an unrecognized target fails closed and keeps the requirement visible.
+* Recomp provides Forge and partial-arc loading itself, so `fexty12573/forge` is dropped from `requires` and `conflicts` there at any version — the details sheet says *provided by the Recomp* instead of asking for an install — while `morerokk/partial-archives` still resolves as present when unversioned. On CFW, Ryujinx and Eden the requirement stands and is checked against the installed loader.
 * `load_after` / `load_before` only order two enabled mods; they are not requirements.
 
 Formats: `manifest.json`, `manifest.txt`, `mod.txt`, `info.txt`, `mod.json`, `info.json`, `plugin.json`.
