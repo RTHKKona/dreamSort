@@ -131,6 +131,44 @@ class GameBananaCatalogUiTests(unittest.TestCase):
         self.assertIn("table", dialog.description.toHtml().lower())
         dialog.close()
 
+    def test_construction_marker_is_hidden_but_still_blocks(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog._selected_mod_id = "123"
+
+        dialog._show_profile({
+            "name": "WIP Mod",
+            "mod_id": "123",
+            "text": "<p>Status: <&*hotdog^> building the Greatsword pass</p>",
+            "screenshot_urls": [],
+            "files": [{"id": "9", "name": "mod.zip"}],
+        }, "123")
+        self.app.processEvents()
+
+        rendered = dialog.description.toPlainText()
+        self.assertNotIn("<&*hotdog^>", rendered)
+        self.assertNotIn("hotdog", dialog.description.toHtml())
+        self.assertIn("building the Greatsword pass", rendered)
+        self.assertEqual(dialog.files.count(), 0)
+        self.assertIn("under construction", dialog.status.text())
+        dialog.close()
+
+    def test_construction_marker_disables_file_selection(self):
+        dialog = GameBananaCatalogDialog(None, object())
+        dialog._selected_mod_id = "123"
+
+        dialog._show_profile({
+            "name": "WIP Mod",
+            "mod_id": "123",
+            "description": "<&*hotdog^>",
+            "screenshot_urls": [],
+            "files": [{"id": "9", "name": "mod.zip"}],
+        }, "123")
+
+        self.assertEqual(dialog.files.count(), 0)
+        self.assertIn("under construction", dialog.file_hint.text())
+        self.assertFalse(dialog.queue_btn.isEnabled())
+        dialog.close()
+
     @patch("dreamsort.ui.gamebanana_catalog.run_in_thread")
     def test_categories_newest_and_pagination(self, _thread):
         dialog = GameBananaCatalogDialog(None, MagicMock())

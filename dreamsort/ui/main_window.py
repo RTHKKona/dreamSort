@@ -6074,12 +6074,11 @@ class MainWindow(QMainWindow):
                 self._gb_dialog_parent(), "GameBanana",
                 "Select a valid mods folder before downloading a mod.")
             return
-        for file_id in file_ids:
-            if self.gb_service.has_active_file(file_id):
-                continue
-            self.gb_service.install_from_url(
-                "https://gamebanana.com/mmdl/%s,Mod,%s" % (file_id, mod_id),
-                context={"hold": True})
+        pending_ids = [file_id for file_id in file_ids
+                       if not self.gb_service.has_active_file(file_id)]
+        if pending_ids:
+            # one mod's files are held together and merged on install
+            self.gb_service.queue_catalog_files(mod_id, pending_ids)
 
     def _gb_dialog_parent(self):
         # the catalog is modal, so prompts raised meanwhile must sit above it

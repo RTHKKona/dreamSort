@@ -149,6 +149,33 @@ class GameBananaService(QObject):
             self._fail_batch({"context": {"batch_id": batch_id}})
             self.failed.emit("Could not prepare update downloads: %s" % exc)
 
+    def queue_catalog_files(self, mod_id, file_ids):
+        # one mod, several files: hold the whole set as a single batch
+        run_in_thread(self, self.client.fetch_profile, str(mod_id),
+                      on_done=lambda profile: self._on_catalog_profile(
+                          profile, list(file_ids)),
+                      on_error=self._on_error)
+
+    def _on_catalog_profile(self, profile, file_ids):
+        reason = check_profile(profile)
+        if reason:
+            self.failed.emit(reason)
+            return
+        offered = {str(item.get("id")): item
+                   for item in current_files(profile)}
+        if any(str(value) not in offered for value in file_ids):
+            self.failed.emit("A selected GameBanana file is no longer available.")
+            return
+        files = [offered[str(value)] for value in file_ids]
+        if any(not file.get("url") for file in files):
+            self.failed.emit("A selected file has no direct download link.")
+            return
+        # proceed_download turns a multi-file pending into one held batch
+        self.proceed_download({
+            "profile": profile, "file": files[0], "files": files,
+            "context": {"hold": True, "catalog": True},
+        })
+
     def cancel_pending(self, pending=None):
         if pending is None or pending is self._pending:
             self._pending = None
@@ -220,9 +247,15 @@ class GameBananaService(QObject):
         safe_name = sanitize_name(file["name"] or ("file-%s" % file["id"]),
                                   fallback="file-%s" % file["id"])
         dest = os.path.join(dest_dir, safe_name)
+        if (context or {}).get("catalog"):
+            # keep the GameBanana file name visible among sibling files
+            label = "%s - %s" % (profile.get("name") or safe_name,
+                                 file.get("name") or safe_name)
+        else:
+            label = profile.get("name") or safe_name
         entry = {
             "id": self._next_id,
-            "label": profile.get("name") or safe_name,
+            "label": label,
             "filename": file.get("name") or safe_name,
             "status": "waiting" if hold else "queued",
             "received": 0,

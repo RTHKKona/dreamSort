@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..gamebanana.client import GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES
-from ..gamebanana.policy import check_profile
+from ..gamebanana.policy import check_profile, strip_marker
 from ..gamebanana.updates import current_files
 from ..workers import run_in_thread, run_worker
 from ..workers.thread_worker import Worker
@@ -526,7 +526,7 @@ class GameBananaCatalogDialog(QDialog):
         description_html = (
             profile.get("text") or profile.get("description") or
             "No description provided.")
-        self.description.setHtml(_safe_html(description_html))
+        self.description.setHtml(_safe_html(strip_marker(description_html)))
         image_urls = profile.get("screenshot_urls") or []
         if image_urls:
             self._gallery_urls = {"image-%d" % index: url

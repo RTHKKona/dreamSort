@@ -13,7 +13,7 @@ from dreamsort.gamebanana.links import gamebanana_records
 from dreamsort.gamebanana.packages import inspect_package_groups
 from dreamsort.gamebanana.policy import (
     check_profile, generated_manifest_metadata, mode_for_profile,
-    write_generated_manifest,
+    strip_marker, write_generated_manifest,
 )
 from dreamsort.gamebanana.updates import current_files
 from dreamsort.helpers.archive import ArchiveSafetyError, safe_extract
@@ -62,6 +62,51 @@ class GameBananaCatalogTests(unittest.TestCase):
     def test_recomp_plugin_category_still_selects_recomp_mode(self):
         self.assertEqual(
             mode_for_profile({"category": "Recomp-Plugins"}), "recomp")
+
+    def test_construction_marker_in_description_blocks_download(self):
+        profile = {
+            "game": {"id": "17088"},
+            "category": "Models",
+            "description": "Coming soon <&*hotdog^> stay tuned",
+            "files": [{"name": "mod.zip"}],
+        }
+
+        self.assertIn("under construction", check_profile(profile))
+
+    def test_construction_marker_in_page_text_blocks_download(self):
+        profile = {
+            "game": {"id": "17088"},
+            "text": "<p>Work in progress</p><&*hotdog^>",
+            "files": [{"name": "mod.zip"}],
+        }
+
+        self.assertIn("under construction", check_profile(profile))
+
+    def test_construction_marker_requires_exact_match(self):
+        profile = {
+            "game": {"id": "17088"},
+            "description": "I love hotdogs at the construction site",
+            "files": [{"name": "mod.zip"}],
+        }
+
+        self.assertIsNone(check_profile(profile))
+
+    def test_marker_is_stripped_from_visible_text_but_still_blocks(self):
+        profile = {
+            "game": {"id": "17088"},
+            "text": "<p>Status: <&*hotdog^> building it</p><p><&*hotdog^></p>",
+            "description": "wip <&*hotdog^>",
+            "files": [{"name": "mod.zip"}],
+        }
+
+        visible = strip_marker(profile["text"])
+        self.assertNotIn("<&*hotdog^>", visible)
+        self.assertIn("Status:", visible)
+        self.assertIn("building it", visible)
+        self.assertNotIn("<p></p>", visible)
+        self.assertNotIn("<&*hotdog^>", strip_marker(profile["description"]))
+        # hiding it must not disarm the gate
+        self.assertIn("under construction", check_profile(profile))
 
     def test_recomp_module_requires_recomp_mode(self):
         profile = {
@@ -354,6 +399,16 @@ class GameBananaCatalogTests(unittest.TestCase):
         self.assertEqual(metadata["version"], "2.0")
         self.assertEqual(metadata["page_url"],
                          "https://gamebanana.com/mods/746222")
+
+    def test_generated_manifest_description_hides_the_marker(self):
+        metadata = generated_manifest_metadata({
+            "mod_id": "746222",
+            "name": "WIP Mod",
+            "description": "wip <&*hotdog^> more soon",
+            "page_url": "https://gamebanana.com/mods/746222",
+        }, {"id": "mod:x", "name": "x"})
+
+        self.assertEqual(metadata["description"], "wip more soon")
 
     def test_existing_manifest_txt_prevents_generated_json(self):
         with tempfile.TemporaryDirectory() as temporary:

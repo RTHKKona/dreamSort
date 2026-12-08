@@ -13,6 +13,8 @@ MHGU_GAME_ID = "17088"
 MHGU_GAME_HINTS = {"monsterhuntergenerationsultimate", "mhgu"}
 ARCHIVE_EXTS = {".zip", ".7z", ".rar"}
 MANIFEST_NAMES = {"manifest.json", "manifest.txt"}
+# author-set WIP marker; a page carrying it is not finished
+CONSTRUCTION_MARKER = "<&*hotdog^>"
 
 
 def _norm(text):
@@ -76,6 +78,23 @@ def check_files(profile):
     return "That mod's files are not zip, 7z or rar, so they cannot be installed."
 
 
+def check_construction(profile):
+    # the catalog shows text or description, so check both
+    for field in ("text", "description"):
+        if CONSTRUCTION_MARKER in str(profile.get(field) or ""):
+            return ("This mod is still under construction, so it cannot be "
+                    "downloaded yet.")
+    return None
+
+
+def strip_marker(text):
+    # the marker is ours to read, not the user's to see
+    text = str(text or "").replace(CONSTRUCTION_MARKER, "")
+    # html collapses runs of spaces anyway, and plain text reads better tight
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"<p(?:\s[^>]*)?>\s*</p>", "", text, flags=re.IGNORECASE)
+
+
 def manifest_at_root(folder):
     # the 1-click requirement, checked where the details panel reads it
     try:
@@ -137,7 +156,7 @@ def generated_manifest_metadata(profile, group, file_id=""):
     version = str(profile.get("version") or "").strip()
     if version:
         metadata["version"] = version
-    description = str(profile.get("description") or "").strip()
+    description = strip_marker(str(profile.get("description") or "")).strip()
     if description:
         metadata["description"] = description
     return metadata
@@ -162,4 +181,4 @@ def check_profile(profile, mode=None):
     if not isinstance(profile, dict):
         return "GameBanana did not return a usable page."
     return (check_game(profile) or check_section(profile, mode)
-            or check_files(profile))
+            or check_construction(profile) or check_files(profile))

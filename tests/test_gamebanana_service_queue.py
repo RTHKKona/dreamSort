@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -8,12 +10,13 @@ from PySide6.QtCore import QCoreApplication
 from dreamsort.gamebanana.service import GameBananaService
 
 
-class HeldQueueTests(unittest.TestCase):
+class QueueTestBase(unittest.TestCase):
+    # shared fixture only, so subclasses do not rerun each other's tests
+
     def setUp(self):
         self.app = QCoreApplication.instance() or QCoreApplication([])
         self.service = GameBananaService()
-        self.pumped = []
-        self.service._pump = lambda: self.pumped.append(True)
+        self.service._pump = Mock()
 
     def _enqueue(self, file_id, hold):
         pending = {
@@ -24,6 +27,8 @@ class HeldQueueTests(unittest.TestCase):
         }
         self.service._start_download(pending)
 
+
+class HeldQueueTests(QueueTestBase):
     def test_held_entries_wait_until_started(self):
         self._enqueue("1", hold=True)
         self._enqueue("2", hold=True)
@@ -59,11 +64,7 @@ class HeldQueueTests(unittest.TestCase):
         self.assertIs(self.service._pending, second)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class RemoveTests(HeldQueueTests):
+class RemoveTests(QueueTestBase):
     def test_remove_drops_waiting_and_finished_but_not_running(self):
         self._enqueue("1", hold=True)
         self._enqueue("2", hold=True)
@@ -78,3 +79,50 @@ class RemoveTests(HeldQueueTests):
         self.service.entries()[0]["status"] = "error"
         self.assertTrue(self.service.remove_download(second))
         self.assertEqual(self.service.entries(), [])
+
+
+class CatalogBatchTests(unittest.TestCase):
+    # several files of one mod must not install as separate mods
+
+    def setUp(self):
+        self.app = QCoreApplication.instance() or QCoreApplication([])
+        self.service = GameBananaService()
+        self.service._pump = Mock()
+        self.pumped = []
+        self.emitted = []
+        self.service.archive_ready.connect(self.emitted.append)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+
+    def test_selection_becomes_one_held_batch_with_retained_names(self):
+        files = [{"id": str(index), "name": name, "size": 1, "md5": "",
+                  "date": "", "url": "https://example/%d" % index}
+                 for index, name in enumerate(
+                     ("main.zip", "monsters.zip", "layout.zip"))]
+        profile = {"mod_id": "737441", "name": "HD Project", "files": files}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=os.path.join(self.temporary.name,
+                                             "config.json")):
+            self.service._on_catalog_profile(profile,
+                                             [f["id"] for f in files])
+
+        entries = self.service.entries()
+        self.assertEqual(len(entries), 3)
+        self.assertTrue(all(entry["status"] == "waiting" for entry in entries))
+        # every row keeps its own GameBanana file name
+        for name in ("main.zip", "monsters.zip", "layout.zip"):
+            self.assertTrue(
+                any(entry["label"].endswith(name) for entry in entries))
+        # nothing reaches the installer until the whole batch is in
+        self.assertEqual(self.emitted, [])
+        for entry in entries:
+            self.service._on_download_done({
+                "dest": entry["dest"], "job": {
+                    "profile": entry["profile"], "file": entry["file"],
+                    "context": entry["context"], "entry_id": entry["id"]}})
+        self.assertEqual(len(self.emitted), 1)
+        self.assertEqual(len(self.emitted[0]["batch_payloads"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
