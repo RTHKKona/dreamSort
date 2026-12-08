@@ -197,12 +197,17 @@ class DownloadTests(unittest.TestCase):
 
 class SwapTests(unittest.TestCase):
     def test_helper_args(self):
-        with patch.object(sys, "executable", "C:\\app\\dreamSort.exe"):
-            args = swap._helper_args("C:\\payload.exe", "windows-x64")
+        exe = os.path.join(tempfile.gettempdir(), "dreamSort.exe")
+        payload = os.path.join(tempfile.gettempdir(), "payload.exe")
+        with patch.object(sys, "executable", exe):
+            args = swap._helper_args(payload, "windows-x64")
+        self.assertEqual(args[0], exe)
         self.assertIn("--apply-update", args)
-        self.assertIn("--platform", args)
-        self.assertIn("windows-x64", args)
-        self.assertIn("C:\\payload.exe", args)
+        self.assertEqual(args[args.index("--platform") + 1], "windows-x64")
+        self.assertEqual(args[args.index("--target") + 1],
+                         os.path.abspath(exe))
+        self.assertEqual(args[args.index("--payload") + 1],
+                         os.path.abspath(payload))
 
     def test_linux_extraction(self):
         temp = tempfile.mkdtemp()
