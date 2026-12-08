@@ -15,6 +15,10 @@ ARCHIVE_EXTS = {".zip", ".7z", ".rar"}
 MANIFEST_NAMES = {"manifest.json", "manifest.txt"}
 # author-set WIP marker; a page carrying it is not finished
 CONSTRUCTION_MARKER = "<&*hotdog^>"
+# GameBanana stores the marker HTML-entity encoded, so match each glyph literal
+# or encoded: < &lt;, & &amp;, > &gt;
+_CONSTRUCTION_RE = re.compile(
+    r"(?:<|&lt;)(?:&|&amp;)\*hotdog\^(?:>|&gt;)")
 
 
 def _norm(text):
@@ -81,7 +85,7 @@ def check_files(profile):
 def check_construction(profile):
     # the catalog shows text or description, so check both
     for field in ("text", "description"):
-        if CONSTRUCTION_MARKER in str(profile.get(field) or ""):
+        if _CONSTRUCTION_RE.search(str(profile.get(field) or "")):
             return ("This mod is still under construction, so it cannot be "
                     "downloaded yet.")
     return None
@@ -89,7 +93,7 @@ def check_construction(profile):
 
 def strip_marker(text):
     # the marker is ours to read, not the user's to see
-    text = str(text or "").replace(CONSTRUCTION_MARKER, "")
+    text = _CONSTRUCTION_RE.sub("", str(text or ""))
     # html collapses runs of spaces anyway, and plain text reads better tight
     text = re.sub(r"[ \t]{2,}", " ", text)
     return re.sub(r"<p(?:\s[^>]*)?>\s*</p>", "", text, flags=re.IGNORECASE)

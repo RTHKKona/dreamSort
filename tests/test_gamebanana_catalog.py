@@ -82,6 +82,17 @@ class GameBananaCatalogTests(unittest.TestCase):
 
         self.assertIn("under construction", check_profile(profile))
 
+    def test_encoded_construction_marker_blocks_and_strips(self):
+        # GameBanana stores the marker with HTML entities
+        profile = {
+            "game": {"id": "17088"},
+            "text": "<p>intro</p>&lt;&amp;*hotdog^&gt;",
+            "files": [{"name": "mod.zip"}],
+        }
+
+        self.assertIn("under construction", check_profile(profile))
+        self.assertNotIn("hotdog", strip_marker(profile["text"]))
+
     def test_construction_marker_requires_exact_match(self):
         profile = {
             "game": {"id": "17088"},
