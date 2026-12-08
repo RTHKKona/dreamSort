@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 from .urls import page_url
+from .. import app_logging
 from ..network import https_context
 
 API_BASE = "https://gamebanana.com/apiv11/Mod/%s/ProfilePage"
@@ -227,6 +228,9 @@ class GameBananaClient:
         # one request, retried only when the failure looks temporary
         last = None
         for attempt in range(self.attempts):
+            started = time.monotonic()
+            app_logging.debug("GameBanana request %d/%d: %s",
+                              attempt + 1, self.attempts, url)
             try:
                 request = urllib.request.Request(
                     url, headers={
@@ -241,6 +245,8 @@ class GameBananaClient:
                     headers = dict(resp.headers)
             except urllib.error.HTTPError as exc:
                 status = exc.code
+                app_logging.warning(
+                    "GameBanana HTTP %s: %s", status, url)
                 gone = status in (404, 410)
                 retryable = (not gone) and (status >= 500 or status == 429
                                             or status in (408, 425))
@@ -254,6 +260,8 @@ class GameBananaClient:
                 self._sleep(_pause(attempt, error.retry_after))
                 continue
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                app_logging.warning("GameBanana request failed: %s: %s",
+                                    url, exc)
                 last = GBError("Could not reach GameBanana: %s" % exc)
                 self._sleep(_pause(attempt))
                 continue
@@ -261,8 +269,13 @@ class GameBananaClient:
                 data = json.loads(body)
             except ValueError:
                 # a broken body will not fix itself, no retry
+                app_logging.error("GameBanana sent invalid JSON: %s", url)
                 raise GBError("GameBanana sent something unreadable.",
                               status=status, retryable=False)
+            app_logging.debug(
+                "GameBanana response: %s -> %s (%d bytes, %.0f ms)",
+                url, status, len(body),
+                (time.monotonic() - started) * 1000)
             return data, {"http": status, "etag": headers.get("ETag", "")}
         raise last or GBError("Could not reach GameBanana.")
 

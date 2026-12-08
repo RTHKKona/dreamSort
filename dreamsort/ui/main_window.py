@@ -7,11 +7,14 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import traceback
 import webbrowser
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QCursor, QGuiApplication, QIcon
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QAction, QColor, QCursor, QDesktopServices, QGuiApplication, QIcon,
+)
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QFrame, QGraphicsDropShadowEffect,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
@@ -98,6 +101,10 @@ from .popup_button import PopupButton
 from .profile_dialog import ModProfilesDialog
 from .sections import CollapsibleSection
 from .theme import apply_theme, high_contrast
+from .. import app_update
+from .update_dialog import (
+    ProgressBridge, UpdateAvailableDialog, UpdateProgressDialog,
+)
 from .tree_view import ConflictTree
 
 FILE_TAG_PRIORITY = {"conflict": 0, "enable_conflict": 1, "override": 2, "safe": 3}
@@ -125,6 +132,7 @@ class DreamSortView(QWidget):
     def __init__(self, mode="ryujinx", parent=None):
         super().__init__(parent)
         self.mode = mode
+        app_logging.debug("DreamSortView init: mode=%s", mode)
         self.emulator = (EdenAnalyzer() if mode == "eden" else RyujinxAnalyzer())
         self.recomp = RecompAnalyzer()
 
@@ -183,9 +191,12 @@ class DreamSortView(QWidget):
         self._wide_actions = None     # action row at full width
         self._actions_wide = True
         self.load_config()
+        app_logging.debug("DreamSortView config loaded: mode=%s paths=%s",
+                          self.mode, self._saved_paths)
 
         # widgets
         self._build_ui()
+        app_logging.debug("DreamSortView UI built")
         self._apply_mode_initial()
         self._refresh_profile_menu()
         self._set_state("idle")
@@ -247,6 +258,10 @@ class DreamSortView(QWidget):
         # other views share the file, so keep their mutes too
         muted = set(read_config().get("pack_muted", []) or [])
         config["pack_muted"] = sorted(muted | self.pack_muted)
+        # self-updater settings live in their own key
+        app_update_prefs = read_config().get("app_update")
+        if app_update_prefs is not None:
+            config["app_update"] = app_update_prefs
         updater = getattr(self.window(), "updater", None)
         if updater is not None:
             config["update_prefs"] = updater.prefs
@@ -1099,6 +1114,7 @@ class DreamSortView(QWidget):
         # same as Scan, but reads the disk again first
         if self._closing or self._scanning or self.current_state == "working":
             return
+        app_logging.debug("Refresh requested (mode=%s)", self.mode)
         self._rules_cache.clear()
         self._manifest_cache.clear()
         self._dir_stats_cache.clear()
@@ -1110,7 +1126,9 @@ class DreamSortView(QWidget):
         if self._closing:
             return
         if self._scanning or self.current_state == "working":
+            app_logging.debug("Scan skipped (busy or closing)")
             return
+        app_logging.debug("Scan requested (mode=%s)", self.mode)
         self._rules_cache = {}
         self._manifest_cache = {}
         if self.mode == "recomp":
@@ -1120,14 +1138,19 @@ class DreamSortView(QWidget):
 
     def _scan_ryujinx(self):
         path = self._get_current_path()
+        app_logging.debug("Scan path: %s", path)
         if not path or not os.path.isdir(path):
+            app_logging.warning("Scan path is not a folder: %r", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
             self._status("Error: Invalid folder path.")
             self._refresh_structure_sign()
             return
         ok, message, suggested = self.emulator.structure_status(path)
+        app_logging.debug("Scan structure: ok=%s message=%s suggested=%s",
+                          ok, message, suggested)
         if not ok:
+            app_logging.warning("Invalid mods folder: %s", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
             status = "Invalid mods folder: " + message
@@ -1137,6 +1160,7 @@ class DreamSortView(QWidget):
             self._refresh_structure_sign()
             return
         if not self.emulator.set_mods_path(path):
+            app_logging.error("Could not open mods folder: %s", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
             self._status("Error: Could not open the mods folder.")
@@ -1146,11 +1170,13 @@ class DreamSortView(QWidget):
         self.details.placeholder("Select a mod to view details and manage cheats.")
         self._status("Scanning...")
         self._scanning = True
+        app_logging.info("Scan started: %s", path)
         run_in_thread(self, self._scan_emulator_job, path,
                       on_done=self._on_emulator_scanned,
                       on_error=self._on_scan_error)
 
     def _scan_emulator_job(self, _path):
+        app_logging.debug("Scan job running: %s", _path)
         self._dir_stats_cache.clear()
         self._sweep_staging()
         self.emulator.scan_and_analyze()
@@ -1175,6 +1201,8 @@ class DreamSortView(QWidget):
             self._show_eden_cheat_details(focus_cheat)
         count = len(self.emulator.load_order)
         conflict_count = len(self._live_conflict_mod_ids())
+        app_logging.info("Scan complete: %d mods, %d conflicts",
+                         count, conflict_count)
         message = ("Loaded %d mods (%d conflicts)." % (count, conflict_count)
                    if conflict_count else
                    "Loaded %d mods. No conflicts detected." % count)
@@ -5834,6 +5862,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+        app_logging.debug("MainWindow init")
         self.setWindowTitle("dreamSort \u2014 Mod Manager %s" % VERSION)
         self._apply_icon()
         self._startup_centered = False
@@ -5850,6 +5879,8 @@ class MainWindow(QMainWindow):
         if not config.get("remember_mode") or mode not in (
                 "ryujinx", "eden", "recomp"):
             mode = "ryujinx"
+        app_logging.debug("MainWindow mode=%s remember_mode=%s",
+                          mode, bool(config.get("remember_mode")))
         self._orphaned_views = []
         self.view = None
         self._pending_urls = []
@@ -5874,16 +5905,23 @@ class MainWindow(QMainWindow):
         self.github.busy_changed.connect(self._on_updater_busy)
         self.github.failed.connect(self._on_github_failed)
         self._build_view(mode)
+        app_logging.debug("MainWindow view built")
 
         self._apply_startup_geometry()
+        app_logging.debug("MainWindow startup geometry=%s",
+                          self.geometry().getRect())
 
         self._build_menus()
+        app_logging.debug("MainWindow menus built")
 
         # startup prompts
         self._startup_timer = QTimer(self)
         self._startup_timer.setSingleShot(True)
         self._startup_timer.timeout.connect(self._maybe_prompt_startup)
         self._startup_timer.start(250)
+
+        # self-updater check, quiet and throttled by the 24h ttl
+        QTimer.singleShot(10000, self._auto_check_app_update)
 
     # window frame
     def _startup_screen(self):
@@ -5975,6 +6013,10 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.contrast_toggle)
 
         help_menu = menu_bar.addMenu("Help")
+        update_action = QAction("Check for Updates…", self)
+        update_action.triggered.connect(self._manual_check_app_update)
+        help_menu.addAction(update_action)
+
         checker = QAction("Check MHGU Version", self)
         checker.triggered.connect(self._check_game_version)
         help_menu.addAction(checker)
@@ -5983,9 +6025,25 @@ class MainWindow(QMainWindow):
         recomp_log_action.triggered.connect(self._analyze_recomp_log)
         help_menu.addAction(recomp_log_action)
 
+        open_log = QAction("Open dreamsort.log", self)
+        open_log.triggered.connect(self._open_log_file)
+        help_menu.addAction(open_log)
+
         about = QAction("About dreamSort", self)
         about.triggered.connect(lambda: dialogs.show_about(self))
         help_menu.addAction(about)
+
+    def _open_log_file(self):
+        if not app_logging.is_enabled():
+            dialogs.info(self, "File logging is off",
+                         "Enable File Logging from the File menu first.")
+            return
+        path = app_logging.log_path()
+        if not os.path.isfile(path):
+            dialogs.warn(self, "No log file yet",
+                         "The log file has not been created yet.")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _toggle_file_logging(self, checked):
         app_logging.set_enabled(checked)
@@ -6000,6 +6058,92 @@ class MainWindow(QMainWindow):
             self.view.high_contrast = bool(checked)
             self.view.save_config()
             self.view.refresh_details()
+
+    # self-updater
+    def _manual_check_app_update(self):
+        self._check_app_updates(manual=True)
+
+    def _auto_check_app_update(self):
+        self._check_app_updates(manual=False)
+
+    def _check_app_updates(self, manual=False):
+        prefs = app_update.load_settings()
+        if not manual:
+            if not prefs.get("check", True):
+                return
+            if time.time() - int(prefs.get("last_check", 0)) \
+                    < app_update.settings.CHECK_TTL:
+                return
+        token = self.github.token if self.github is not None else ""
+        run_in_thread(
+            self, app_update.fetch_update, token, True,
+            prefs.get("skipped_version", ""),
+            on_done=lambda info: self._on_app_update_checked(info, manual),
+            on_error=lambda msg: self._on_app_update_error(msg, manual))
+
+    def _on_app_update_checked(self, info, manual):
+        prefs = app_update.load_settings()
+        prefs["last_check"] = int(time.time())
+        app_update.save_settings(prefs)
+        if info is None:
+            if manual:
+                dialogs.info(self, "Up to date",
+                             "You are using the latest version of dreamSort.")
+            return
+        if getattr(self, "_app_update_dialog", None) is not None:
+            return
+        dialog = UpdateAvailableDialog(info, self)
+        dialog.update_btn.clicked.connect(
+            lambda: self._download_app_update(info, dialog))
+        dialog.finished.connect(
+            lambda: setattr(self, "_app_update_dialog", None))
+        self._app_update_dialog = dialog
+        dialog.show()
+
+    def _on_app_update_error(self, message, manual):
+        if manual:
+            dialogs.error(self, "Update check failed", str(message))
+
+    def _download_app_update(self, info, dialog):
+        dialog.close()
+        cancel_event = threading.Event()
+        progress = UpdateProgressDialog(info, cancel_event, self)
+        bridge = ProgressBridge(self)
+        bridge.tick.connect(progress.update_progress)
+        run_in_thread(
+            self, app_update.download_asset, info,
+            on_done=lambda path: self._on_app_update_downloaded(
+                path, info, progress),
+            on_error=lambda msg: self._on_app_update_download_failed(
+                msg, progress),
+            progress=bridge.tick.emit, cancel_event=cancel_event)
+        progress.show()
+
+    def _on_app_update_downloaded(self, path, info, progress):
+        progress.accept()
+        if not app_update.can_apply():
+            webbrowser.open(info.html_url)
+            dialogs.info(
+                self, "Update downloaded",
+                "The install folder cannot be replaced automatically, so "
+                "the release page has been opened.")
+            return
+        if not dialogs.confirm(
+                self, "Restart dreamSort",
+                "The update passed SHA-256 verification. Restart dreamSort "
+                "now to apply it?"):
+            return
+        app_update.stage_and_relaunch(path)
+        QApplication.quit()
+
+    def _on_app_update_download_failed(self, message, progress):
+        progress.reject()
+        dialogs.error(self, "Update failed", str(message))
+
+    def _skip_app_version(self, tag):
+        prefs = app_update.load_settings()
+        prefs["skipped_version"] = str(tag)
+        app_update.save_settings(prefs)
 
     def _recomp_analysis_root(self):
         # live recomp view first, then the path saved in config
@@ -6027,6 +6171,7 @@ class MainWindow(QMainWindow):
         dialogs.RecompLogDialog.show_report(self, report)
 
     def _build_view(self, mode):
+        app_logging.info("Building view: mode=%s", mode)
         old = self.view
         if old is not None:
             old.setParent(None)
@@ -6042,6 +6187,7 @@ class MainWindow(QMainWindow):
         self._on_updater_busy(False)
         self._flush_pending_urls()
         self._flush_pending_archives()
+        app_logging.info("View ready: mode=%s", mode)
 
     # gamebanana / protocol
     def open_gamebanana_catalog(self):
@@ -6479,19 +6625,25 @@ class MainWindow(QMainWindow):
             return
         config = read_config()
         remember = bool(config.get("remember_mode", False))
+        app_logging.debug("Mode switch requested: current=%s remember=%s",
+                          self.view.mode, remember)
         mode, remember_now = dialogs.ModeSelectorDialog.ask(
             self, self.view.mode, remember)
         if mode is None:
+            app_logging.debug("Mode switch cancelled")
             return
         self.view.remember_mode = remember_now
         config = read_config()
         config["mode"] = mode
         config["remember_mode"] = remember_now
         write_config(config)
+        app_logging.info("Mode switch: %s -> %s (remember=%s)",
+                         self.view.mode, mode, remember_now)
         if mode != self.view.mode:
             self._build_view(mode)
 
     def closeEvent(self, event):
+        app_logging.info("Closing main window")
         timer = getattr(self, "_startup_timer", None)
         if timer is not None:
             timer.stop()
@@ -6499,22 +6651,23 @@ class MainWindow(QMainWindow):
             try:
                 self.view.save_config()
             except Exception:
-                pass
+                app_logging.exception("Could not save config on close")
             try:
                 self.view.shutdown(30000)
             except Exception:
-                pass
+                app_logging.exception("Could not shut down the view")
         for view in getattr(self, "_orphaned_views", []):
             try:
                 view.shutdown(30000)
             except Exception:
-                pass
+                app_logging.exception("Could not shut down an orphaned view")
         try:
             self.gb_service.shutdown(30000)
         except Exception:
-            pass
+            app_logging.exception("Could not shut down the GameBanana service")
         try:
             self.github.shutdown()
         except Exception:
-            pass
+            app_logging.exception("Could not shut down the GitHub service")
         super().closeEvent(event)
+        app_logging.info("Main window closed")

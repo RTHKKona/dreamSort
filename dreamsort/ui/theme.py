@@ -560,6 +560,12 @@ DPI_NOTICE_PREFIXES = (
 )
 
 
+def _qt_message_text(context, message):
+    # include Qt's category when it provides one
+    category = getattr(context, "category", "") or ""
+    return "%s%s" % (category + ": " if category else "", message)
+
+
 def _silence_inherited_dpi_notice():
     # drop the dpi advisory
     from PySide6.QtCore import qInstallMessageHandler
@@ -567,18 +573,29 @@ def _silence_inherited_dpi_notice():
     def _handler(_mode, context, message):
         if message and message.startswith(DPI_NOTICE_PREFIXES):
             return
-        category = getattr(context, "category", "") or ""
-        sys.stderr.write("%s%s\n" % (category + ": " if category else "", message))
+        text = _qt_message_text(context, message)
+        # a windowed build has no stderr; a Qt message must never kill startup
+        if sys.stderr is not None:
+            try:
+                sys.stderr.write(text + "\n")
+            except Exception:
+                pass
+        try:
+            from .. import app_logging
+            app_logging.log_qt_message(_mode, context, message)
+        except Exception:
+            pass
 
     qInstallMessageHandler(_handler)
 
 
 def configure_high_dpi():
-    # before QApplication exists
+    # before QApplication exists; install the safe handler first so even the
+    # policy call cannot reach Qt's stderr default in a windowed build
+    _silence_inherited_dpi_notice()
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
-    _silence_inherited_dpi_notice()
 
 
 def apply_theme(app, hc=False):

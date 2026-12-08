@@ -1,5 +1,6 @@
 # thread plumbing
 
+import time
 import traceback
 
 from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal, Slot
@@ -21,6 +22,8 @@ class Worker(QObject):
         self._fn = fn
         self._args = args
         self._kwargs = kwargs
+        self._label = (getattr(fn, "__qualname__", None)
+                       or getattr(fn, "__name__", None) or repr(fn))
 
     def fail(self, exc, code=None, context=""):
         # report a failure on both signals; accepts an exception or string.
@@ -39,9 +42,14 @@ class Worker(QObject):
     @Slot()
     def run(self):
         # subclasses override work(); overriding this slot runs on the gui thread
+        app_logging.debug("Worker start: %s", self._label)
+        started = time.monotonic()
         try:
             self.work()
         finally:
+            app_logging.debug("Worker end: %s (%.0f ms)",
+                              self._label,
+                              (time.monotonic() - started) * 1000)
             self._return_to_gui_thread()
 
     def _return_to_gui_thread(self):
@@ -112,6 +120,12 @@ def _track(parent, thread, worker):
 
 def _wire(parent, thread, worker, on_done, on_error, on_progress,
           on_error_info=None):
+    label = (getattr(worker, "_label", None)
+             or worker.__class__.__name__)
+    thread.setObjectName(label[:40])
+    app_logging.debug("Worker thread created: %s", label)
+    thread.finished.connect(
+        lambda: app_logging.debug("Worker thread finished: %s", label))
     worker.finished.connect(thread.quit)
     worker.error.connect(thread.quit)
     worker.error_info.connect(thread.quit)

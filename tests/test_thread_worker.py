@@ -4,6 +4,7 @@ import unittest
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Qt, QTimer
 
+from dreamsort.errors import DreamSortError, ErrorCode
 from dreamsort.workers.thread_worker import run_in_thread
 
 
@@ -70,3 +71,36 @@ class WorkerOwnershipTests(unittest.TestCase):
             time.sleep(0.01)
 
         self.assertEqual(owners, [app.thread()])
+
+
+class WorkerErrorSignalTests(unittest.TestCase):
+    def test_failure_is_normalized_on_both_signals(self):
+        # folded in from the old tests/thread_integration_check.py script
+        app = QCoreApplication.instance() or QCoreApplication([])
+        parent = QObject()
+        loop = QEventLoop()
+        seen = {}
+
+        def check():
+            if len(seen) == 2:
+                loop.quit()
+
+        def on_error(text):
+            seen["text"] = text
+            check()
+
+        def on_error_info(err):
+            seen["err"] = err
+            check()
+
+        def fail():
+            raise FileNotFoundError("missing mod")
+
+        run_in_thread(parent, fail, on_error=on_error,
+                      on_error_info=on_error_info)
+        QTimer.singleShot(5000, loop.quit)
+        loop.exec()
+
+        self.assertIsInstance(seen.get("err"), DreamSortError)
+        self.assertEqual(seen["err"].code, ErrorCode.PATH_NOT_FOUND)
+        self.assertTrue(seen["text"].startswith("[E13]"), seen.get("text"))

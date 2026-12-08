@@ -22,6 +22,26 @@ def config_path():
 CONFIG_NOTICES = []
 
 
+def _config_summary(data):
+    # keep the log useful without leaking tokens
+    if not isinstance(data, dict):
+        return repr(data)[:4000]
+    safe = dict(data)
+    for key in ("github_token", "token", "password"):
+        if key in safe:
+            safe[key] = "***"
+    text = json.dumps(safe, ensure_ascii=False, sort_keys=True)
+    return text[:4000] + ("..." if len(text) > 4000 else "")
+
+
+def _log(level, message, *args):
+    try:
+        from .. import app_logging
+        getattr(app_logging, level)(message, *args)
+    except Exception:
+        pass
+
+
 def _parse_config_file(path):
     # data + state
     try:
@@ -41,21 +61,28 @@ def _parse_config_file(path):
 def read_config():
     # load it, empty if it fails
     path = config_path()
+    _log("debug", "Config read: %s", path)
     data, state = _parse_config_file(path)
     if state == "ok":
+        _log("debug", "Config loaded (%d keys): %s",
+             len(data), _config_summary(data))
         return data
     if state != "corrupt":
+        _log("debug", "Config %s: %s", state, path)
         return {}
 
+    _log("warning", "Config is corrupt: %s", path)
     bad_path = path + ".bad"
     try:
         os.replace(path, bad_path)
-    except OSError:
+    except OSError as exc:
+        _log("warning", "Could not move the corrupt config aside: %s", exc)
         bad_path = None
     kept = (f"The damaged file was kept as '{os.path.basename(bad_path)}'."
             if bad_path else "The damaged file could not be moved aside.")
 
     backup, backup_state = _parse_config_file(path + ".bak")
+    _log("info", "Config backup state: %s", backup_state)
     if backup_state == "ok":
         try:
             write_config(backup)
@@ -64,12 +91,14 @@ def read_config():
         CONFIG_NOTICES.append(
             "config.json was unreadable, so your last saved settings and "
             f"profiles were restored from the backup.\n\n{kept}")
+        _log("info", "Config restored from backup: %s", path + ".bak")
         return backup
 
     CONFIG_NOTICES.append(
         "config.json was unreadable and no backup was available, so settings "
         f"were reset to defaults.\n\n{kept}\nYour saved profiles may be "
         "recoverable from that file.")
+    _log("warning", "No usable config backup; using defaults")
     return {}
 
 
@@ -83,4 +112,10 @@ def write_config(data):
         atomic_write_text(path + ".bak", current)
     except (OSError, ValueError):
         pass
-    atomic_write_json(path, data)
+    try:
+        atomic_write_json(path, data)
+    except Exception:
+        _log("error", "Config write failed: %s", path)
+        raise
+    _log("debug", "Config written (%d bytes): %s",
+         os.path.getsize(path), _config_summary(data))

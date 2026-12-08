@@ -245,3 +245,6 @@ $RECYCLE.BIN/
 /downloads/
 *.log
 *.log.beat
+*.old
+*.part
+*.log.session

@@ -10,6 +10,7 @@ import urllib.request
 
 from PySide6.QtCore import Signal
 
+from .. import app_logging
 from ..errors import ErrorCode
 from ..network import https_context
 from .thread_worker import Worker
@@ -28,6 +29,7 @@ class DownloadWorker(Worker):
     def __init__(self, job):
         super().__init__(lambda: None)
         self.job = job
+        self._label = "DownloadWorker"
         self._cancel = False
         self._last_progress_at = None
 
@@ -84,6 +86,8 @@ class DownloadWorker(Worker):
     def work(self):
         dest = self.job["dest"]
         url = self.job["url"]
+        label = self.job.get("label", "Downloading")
+        app_logging.info("Download start: %s -> %s", label, dest)
         expected_md5 = (self.job.get("expected_md5") or "").lower()
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         state = self._load_state()
@@ -93,10 +97,12 @@ class DownloadWorker(Worker):
         for round_index in range(ROUNDS):
             if round_index:
                 # the previous body did not survive the checksum
+                app_logging.warning("Download retry from scratch: %s", label)
                 self._discard_partial()
                 state = {}
             outcome, message = self._attempt(url, expected_md5, state)
             if outcome == "cancel":
+                app_logging.info("Download cancelled: %s", label)
                 self.cancelled.emit()
                 return
             if outcome == "ok":
@@ -105,8 +111,11 @@ class DownloadWorker(Worker):
                     os.remove(self._state_path())
                 except OSError:
                     pass
+                app_logging.info("Download complete: %s (%d bytes)",
+                                 label, os.path.getsize(dest))
                 self.finished.emit({"dest": dest, "job": self.job})
                 return
+        app_logging.error("Download failed: %s (%s)", label, message)
         self._discard_partial()
         code = (ErrorCode.CHECKSUM_MISMATCH if "checksum" in message.lower()
                 else ErrorCode.DOWNLOAD_FAILED)
@@ -128,6 +137,8 @@ class DownloadWorker(Worker):
                 response = self._fetch_once(headers)
             except (urllib.error.URLError, urllib.error.HTTPError,
                     TimeoutError, OSError, http.client.HTTPException) as exc:
+                app_logging.debug("Download attempt %d failed: %s (%s)",
+                                  attempt + 1, url, exc)
                 if attempt == MAX_ATTEMPTS - 1:
                     return "bad", "Download failed: %s" % exc
                 time.sleep(0.6 * (attempt + 1))
@@ -138,6 +149,9 @@ class DownloadWorker(Worker):
                 existing = start if status == 206 else 0
                 total_header = response.headers.get("Content-Length")
                 total = existing + int(total_header) if total_header else 0
+                app_logging.debug(
+                    "Download HTTP %s: %s (resume=%d total=%d)",
+                    status, url, existing, total)
                 state["url"] = url
                 state["etag"] = response.headers.get("ETag", "")
                 self._save_state(state)

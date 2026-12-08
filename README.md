@@ -82,7 +82,21 @@ Eden mods get a `NN_` prefix to match load order (stripped for display). Eden fo
 
 [from Gamebanana (Windows Only)](https://gamebanana.com/tools/20124)
 
-Builds: Windows x64, Linux x64, macOS Intel (Apple Silicon runs it under Rosetta). A green push to `main` publishes `v<version>-build.<run>`, titled with the version; a `v*` tag publishes the versioned release.
+Builds: Windows x64, Linux x64, macOS Intel (Apple Silicon runs it under Rosetta).
+
+### In-app updater
+
+Frozen builds update themselves: **Help → Check for Updates…**, plus a quiet background check once per 24 hours. The updater only follows stable `vX.Y.Z` releases; automatic builds from `main` are published as prereleases and are never offered. The platform asset is downloaded into `update_cache/`, its SHA-256 is verified against the release (the GitHub asset digest, falling back to `SHA256SUMS.txt`), and a build with no published checksum or a mismatched hash is refused. After verification, a restart swaps the running binary in place (a detached helper on Windows and macOS, an in-place `execv` on Linux); installs whose folder is not writable fall back to opening the release page. Preferences live under the `app_update` key in `config.json`.
+
+Payloads go through a backend chain: **BITS** on Windows (a foreground OS job, so a download keeps going if dreamSort closes and is re-attached to by name on the next attempt), **curl** on Linux and macOS with `-C -` range resume, and the stdlib stream as a last resort. A backend that is missing, blocked by policy, or not installed is skipped instead of failing the update. A `.part` file is only continued when `update_cache/transfers.json` still records the same release and checksum, so a stale or foreign partial can never be assembled into a build. `app_update.backend` accepts `auto`, `bits`, `curl`, or `urllib` to pick a starting point (the fallbacks behind it stay), and `DREAMSORT_UPDATE_BACKEND` overrides it for a single run. `DREAMSORT_UPDATE_ROOT` relocates all of it — cache, ledger, and the BITS job name — so a test run or a portable copy can never collide with an installed build.
+
+### Troubleshooting
+
+Every run writes `dreamsort.log` next to the executable: version, OS build, admin state, executable path, environment variables that change Qt's behaviour, Qt platform/style/plugin path, per-screen geometry and DPI, startup stage timings, request and download activity, and full tracebacks. **Help → Open dreamsort.log** opens it.
+
+A new launch deletes the previous log, so the file never grows across sessions; within one session it rotates at 2 MB and keeps two backups. If the previous session died without shutting down (crash, kill, power loss), its log is kept as `dreamsort.previous.log` — that is the file to attach to a bug report when the app closes or refuses to open.
+
+Logging is on by default. **File → Enable File Logging** toggles it, or set `"logging_enabled": false` in `config.json`.
 
 ---
 

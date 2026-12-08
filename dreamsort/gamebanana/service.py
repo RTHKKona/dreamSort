@@ -5,6 +5,7 @@ import tempfile
 
 from PySide6.QtCore import QObject, Signal
 
+from .. import app_logging
 from ..gamebanana.client import GameBananaClient
 from ..gamebanana.links import build_record
 from ..gamebanana.policy import check_profile
@@ -41,10 +42,13 @@ class GameBananaService(QObject):
     # urls and profile fetch
 
     def install_from_url(self, text, context=None):
+        app_logging.debug("GameBanana install request: %r", text)
         parsed = parse_link(text)
         if not parsed:
+            app_logging.warning("Not a GameBanana link: %r", text)
             self.failed.emit("That does not look like a GameBanana link.")
             return
+        app_logging.debug("GameBanana link parsed: %s", parsed)
         file_id = parsed.get("file_id")
         if not parsed.get("mod_id"):
             # bare download link, the cdn name is all we get
@@ -270,6 +274,9 @@ class GameBananaService(QObject):
         }
         self._next_id += 1
         self._queue.append(entry)
+        app_logging.info(
+            "Download queued: %s (file=%s size=%s) -> %s",
+            label, file.get("id"), file.get("size"), dest)
         self.queue_changed.emit()
         self._pump()
 
@@ -473,4 +480,5 @@ class GameBananaService(QObject):
                 pass
 
     def _on_error(self, message):
+        app_logging.warning("GameBanana service error: %s", message)
         self.failed.emit(message)

@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .. import app_logging
 from ..network import https_context
 
 API = "https://api.github.com/repos/%s/%s/releases"
@@ -61,15 +62,22 @@ class GitHubClient:
 
     def _get(self, url):
         request = urllib.request.Request(url, headers=self._headers())
+        started = time.monotonic()
+        app_logging.debug("GitHub request: %s", url)
         try:
             with urllib.request.urlopen(
                     request, timeout=self.timeout,
                     context=https_context()) as resp:
                 body = resp.read().decode("utf-8", errors="replace")
+                app_logging.debug(
+                    "GitHub response: %s -> %s (%d bytes, %.0f ms)",
+                    url, getattr(resp, "status", 200), len(body),
+                    (time.monotonic() - started) * 1000)
                 return json.loads(body), dict(resp.headers)
         except urllib.error.HTTPError as exc:
             headers = dict(exc.headers or {})
             status = exc.code
+            app_logging.warning("GitHub HTTP %s: %s", status, url)
             if status == 404:
                 raise GitHubError("No such repository or no releases yet.",
                                   status=status, gone=True)
@@ -86,8 +94,10 @@ class GitHubClient:
             raise GitHubError("GitHub returned %d." % status, status=status,
                               retryable=status >= 500)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            app_logging.warning("GitHub request failed: %s: %s", url, exc)
             raise GitHubError("Could not reach GitHub: %s" % exc, retryable=True)
         except ValueError:
+            app_logging.error("GitHub sent invalid JSON: %s", url)
             raise GitHubError("GitHub sent something unreadable.")
 
     def latest_release(self, owner, repo, force=False):
@@ -140,6 +150,7 @@ def parse_release(raw, owner, repo):
             "name": str(item.get("name") or "").strip(),
             "url": url,
             "size": int(item.get("size") or 0),
+            "digest": str(item.get("digest") or "").strip(),
         })
     return {
         "owner": owner,

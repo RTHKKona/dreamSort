@@ -54,6 +54,8 @@ def commit_mod(source, target_dir, dest_name, record=None, preserve_name=False):
     if preserve_name and not os.path.isdir(destination):
         raise FileNotFoundError("The mod folder to update was not found.")
     backup = destination + BACKUP_SUFFIX
+    from .. import app_logging
+    app_logging.info("Installing mod: %s -> %s", source, destination)
 
     had_backup = os.path.exists(backup)
     if os.path.exists(destination):
@@ -75,8 +77,11 @@ def commit_mod(source, target_dir, dest_name, record=None, preserve_name=False):
         if had_backup:
             _drop_tree(backup)
         _clear_journal(target_dir)
-    except BaseException:
+        app_logging.info("Mod installed: %s", destination)
+    except BaseException as exc:
         # put the old one back if we can
+        app_logging.error("Mod install failed (%s); restoring %s",
+                          exc, destination)
         if os.path.exists(backup):
             _drop_tree(destination)
             shutil.move(backup, destination)
@@ -99,6 +104,8 @@ def recover_interrupted(target_dir):
         return
     destination = journal.get("destination", "")
     backup = journal.get("backup", "")
+    from .. import app_logging
+    app_logging.warning("Recovering interrupted install: %s", target_dir)
     if backup and os.path.isdir(backup):
         _drop_tree(destination)
         try:

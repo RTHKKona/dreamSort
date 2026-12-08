@@ -322,7 +322,11 @@ def log_error(err):
         from . import app_logging
         app_logging.log_error(err)
     except Exception:
-        sys.stderr.write("%s\n" % err)
+        if sys.stderr is not None:
+            try:
+                sys.stderr.write("%s\n" % err)
+            except Exception:
+                pass
 
 
 class error_guard:
