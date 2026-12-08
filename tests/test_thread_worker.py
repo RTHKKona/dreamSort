@@ -96,10 +96,12 @@ class WorkerErrorSignalTests(unittest.TestCase):
         def fail():
             raise FileNotFoundError("missing mod")
 
-        run_in_thread(parent, fail, on_error=on_error,
-                      on_error_info=on_error_info)
+        thread, _worker = run_in_thread(parent, fail, on_error=on_error,
+                                        on_error_info=on_error_info)
         QTimer.singleShot(5000, loop.quit)
         loop.exec()
+        # the test's parent is destroyed next; never destroy a running QThread
+        self.assertTrue(thread.wait(5000))
 
         self.assertIsInstance(seen.get("err"), DreamSortError)
         self.assertEqual(seen["err"].code, ErrorCode.PATH_NOT_FOUND)

@@ -35,9 +35,12 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(version_mod.compare("v7.5.0", "v7.4.0"), 1)
 
     def test_is_newer_against_current(self):
-        self.assertTrue(version_mod.is_newer("v7.4.1"))
-        self.assertFalse(version_mod.is_newer("v7.3.0"))
-        self.assertFalse(version_mod.is_newer("v7.4.0"))
+        # the release job bumps VERSION before the tests run, so pin it here
+        with patch.object(version_mod, "VERSION", "v7.4.0"):
+            self.assertTrue(version_mod.is_newer("v7.4.1"))
+            self.assertFalse(version_mod.is_newer("v7.3.0"))
+            self.assertFalse(version_mod.is_newer("v7.4.0"))
+            self.assertFalse(version_mod.is_newer("not-a-version"))
 
 
 class FeedTests(unittest.TestCase):
