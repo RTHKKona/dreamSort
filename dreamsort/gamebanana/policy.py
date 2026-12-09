@@ -4,15 +4,14 @@ import json
 import os
 import re
 
-from ..helpers.archive import rar_backend
+from ..helpers.archive import archive_kind, rar_backend
+from ..manifest_files import is_manifest_name
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 
 RECOMP_ONLY_SECTIONS = {"recompplugins"}
 MODULE_SECTIONS = {"recompmodule"}
 MHGU_GAME_ID = "17088"
 MHGU_GAME_HINTS = {"monsterhuntergenerationsultimate", "mhgu"}
-ARCHIVE_EXTS = {".zip", ".7z", ".rar"}
-MANIFEST_NAMES = {"manifest.json", "manifest.txt"}
 # author-set WIP marker; a page carrying it is not finished
 CONSTRUCTION_MARKER = "<&*hotdog^>"
 # GameBanana stores the marker HTML-entity encoded, so match each glyph literal
@@ -25,17 +24,12 @@ def _norm(text):
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
 
 
-def archive_ext(filename):
-    # suffix only, callers still need to open the archive
-    return os.path.splitext(str(filename or ""))[1].lower()
-
-
 def archive_usable(filename):
     # rar needs an external tool, no point queuing what we cannot open
-    ext = archive_ext(filename)
-    if ext not in ARCHIVE_EXTS:
+    kind = archive_kind(filename)
+    if kind == "unknown":
         return False
-    if ext == ".rar" and not rar_backend():
+    if kind == "rar" and not rar_backend():
         return False
     return True
 
@@ -76,7 +70,7 @@ def check_files(profile):
     if any(archive_usable(file.get("name")) for file in files):
         return None
     names = [file.get("name") or "" for file in files]
-    if any(archive_ext(name) == ".rar" for name in names):
+    if any(archive_kind(name) == "rar" for name in names):
         return ("That mod only offers a .rar and no RAR tool was found; "
                 "install 7-Zip (7z or unrar on PATH) to use it.")
     return "That mod's files are not zip, 7z or rar, so they cannot be installed."
@@ -102,10 +96,10 @@ def strip_marker(text):
 def manifest_at_root(folder):
     # the 1-click requirement, checked where the details panel reads it
     try:
-        names = {name.lower() for name in os.listdir(folder)}
+        names = os.listdir(folder)
     except OSError:
         return False
-    return bool(names & MANIFEST_NAMES)
+    return any(is_manifest_name(name) for name in names)
 
 
 def write_generated_manifest(folder, metadata):

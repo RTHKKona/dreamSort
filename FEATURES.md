@@ -1,0 +1,75 @@
+# dreamSort — Features
+
+The full feature list. For the short intro see [README.md](./README.md); for a walkthrough see [TUTORIAL.md](./TUTORIAL.md).
+
+## Key Features
+
+* GameBanana catalog opens with all mods, category filtering, date, name and file-size sorting, pages, and a clickable mod title. Images load progressively and sensitive images are obscured by default. HTML descriptions render with scripts and remote resources stripped.
+* Dark Qt (PySide6) UI that paints on first show and stays smooth on large mod folders.
+* Drag-drop folders and 7z/zip/rar. Conflicts resolve by load order, committed by a backup swap that rolls back on failure; leftover staging is swept next scan.
+* Every install is screened for `.bat`/`.cmd`/`.ps1` first, the warning names what it found, and nothing unpacks until you tick the box. Executables are refused except a Recomp module's `.dll`/`.so`.
+* Scans, installs and staging cleanup run on workers, so the window stays usable, and the progress bar counts archive entries and copied files instead of jumping to 100%.
+* **Refresh** drops the cached rules, manifests and folder sizes and re-reads the current mode from disk.
+* Trimmed mods are caught before they land: arcBarber's partial `.arc` files need the Partial Arc Support Forge plugin (`morerokk/partial-arc-support`) on Switch and emulators, so the install is flagged and the mod keeps that requirement until the plugin is enabled. The same plugin under its older `morerokk/partial-archives` or `arcbarber/partial-arc-support` id counts too, and so does an install whose folder still carries the renamed *Partial Arc Support (EMULATORS) - Partial Archives* name with no readable manifest. The Recomp merges partial arcs itself, so it never asks for the plugin.
+* Three modes — Ryujinx, Eden and morerokk's Recomp — each remembering its own mod folder.
+* Eden works installed or portable, parks disabled entries as folders, offers to switch `enable_cheats_by_default` back on, and can launch Eden.
+* Warns when Ryujinx is still running at Apply.
+* Link mods to their GameBanana page and install the offered update from the row menu.
+* Update checks show progress after a scan. The updates window offers per-mod actions and **Update all**, with file selection per mod. It excludes unknown versions and prefers GameBanana when both sources offer an update for the same mod. Replacement requires confirmation unless **Always replace old version** is enabled; content selection and rollback still apply. Conflicting files abort without replacing the installed mod.
+* Manually installed mods are checked too when their manifest carries a GameBanana page. An unknown version reads as unknown instead of an invented number.
+* **Download from GameBanana** searches all MHGU categories with per-file and per-folder selection, installs through the same checks and rollback, generates a manifest from the page when one is missing, and takes `drmsrt:` 1-click links. Picking several files of one mod queues them as a single batch, keeps each file's own name in the queue, and merges every archive into one mod folder instead of asking to overwrite it once per file. Each part may carry its own manifest; the installer folds them into one at the mod root. `.rar` needs 7-Zip or unrar.
+* A page carrying `<&*hotdog^>` is the author marking it unfinished. The GameBanana text and the description are both checked, the download is refused as still under construction, and the marker is stripped from the details sheet and from a generated manifest, so it is never shown to you.
+* The downloads drawer opens when a new download is queued; closing it keeps it closed until another download is added.
+* Cheats install from a checkbox into Ryujinx and Eden. Ryujinx state is per entry: one tick per `[Name]` block, written as `<build id>-<name> Cheat` in `enabled.txt`.
+* Recomp cheats are `.txt` packs in `<recomp folder>/cheats`, disabled by a `_` prefix. **Import Cheat** checks the headers before saving.
+* The game version is checked, because mods and cheats target MHGU `1.4.0` and a `1.0.0` install ignores both. **Help → Check MHGU Version** shows what was read and where from.
+* Mods that only ship on GitHub Releases are linked by repo and get the same update badge and install path. Checks are one per repo per 24h anonymously; **File → GitHub token** lifts that.
+* Launch the game from dreamSort: Ryujinx with your game file, the recomp executable, or Eden.
+* Known modpacks are flagged by packaging (component set, HUD `layout_cfg`, zip comment) rather than by name; the banner asks again on Apply and Launch.
+* Dependencies resolve by manifest id, folder name or the forge `.nro`, with `>=`-style constraints; an installed mod whose manifest is missing still counts.
+* Forge itself ships no manifest, so a folder carrying `exefs/subsdk9` and `romfs/nativeNX/forge/` is recognized as Forge: the version is read from the loader binary, then the release folder name, then a linked GitHub tag, and shown in the details sheet instead of an error.
+* Renames mods to align with your sorting, sorts by importance and conflicts, and clears all mods and cheats from the UI.
+* Ctrl-click for multi-select, then right-click for bulk Enable / Disable / Delete.
+* Outlines: green wins the conflict, red loses, light blue loaded, teal engine module (Recomp only), yellow selected, grey disabled.
+* Ticks, drags and cheat switches only change intent; **Apply Changes** writes to disk and turns orange while something is unapplied.
+* Layout profiles save order and enabled states; **Mod sets** remember installed files by md5.
+* List View and Tree View, an in-app cheat editor, and right-click delete.
+* Forge plugins (`.nro`) read the same manifest a romFS mod does. One details sheet covers plugins, romFS, Ryujinx/Eden mods and engine modules.
+* JSON manifests may carry `//` and `/* */` comments, and a missing comma between members is inserted and logged with its line. Every other JSON mistake still rejects the file.
+* Engine modules are `engine_modules/<name>/` and load only when `enabled.txt` lists the folder; Apply writes that list and never enables one for you.
+* Paths show `[Username]` instead of your name, and typing it back still resolves to the real folder.
+* The icon is an edited image of definitely-not-Yoohyeon from Dreamcatcher. :)
+
+## Modes and Folder Layouts
+
+| Mode | Where mods live | How a disabled entry is stored |
+| --- | --- | --- |
+| Ryujinx | `Ryujinx/mods/contents/<title-id>` (or a bare `mods/contents`) | `~` prefix on the folder name; cheats are individual `<build id>-<name> Cheat` lines in `<title-id>/cheats/enabled.txt` |
+| Eden, installed | `AppData/Roaming/eden/load/0100770008DD8000` | folder moved into `disabled_mods/` or `disabled_cheats/` |
+| Eden, portable | `<eden folder>/user/load/0100770008DD8000` | same as Eden installed |
+| Morerokk's Recomp | `<recomp folder>/mods` | `load_order.txt`; cheats are `.txt` files one level up in `<recomp folder>/cheats`, disabled by a `_` prefix on the file name |
+
+Eden mods get a `NN_` prefix to match load order (stripped for display). Eden folders aren't touched until Apply, and Apply parks rather than deletes.
+
+## In-app updater
+
+Frozen builds update themselves: **Help → Check for Updates…**, plus a quiet background check once per 24 hours. The updater only follows stable `vX.Y.Z` releases; automatic builds from `main` are published as prereleases and are never offered. The platform asset is downloaded into `update_cache/`, its SHA-256 is verified against the release (the GitHub asset digest, falling back to `SHA256SUMS.txt`), and a build with no published checksum or a mismatched hash is refused. After verification, a restart swaps the running binary in place (a detached helper on Windows and macOS, an in-place `execv` on Linux); installs whose folder is not writable fall back to opening the release page. Preferences live under the `app_update` key in `config.json`.
+
+Payloads go through a backend chain: **BITS** on Windows (a foreground OS job, so a download keeps going if dreamSort closes and is re-attached to by name on the next attempt), **curl** on Linux and macOS with `-C -` range resume, and the stdlib stream as a last resort. A backend that is missing, blocked by policy, or not installed is skipped instead of failing the update. A `.part` file is only continued when `update_cache/transfers.json` still records the same release and checksum, so a stale or foreign partial can never be assembled into a build. `app_update.backend` accepts `auto`, `bits`, `curl`, or `urllib` to pick a starting point (the fallbacks behind it stay), and `DREAMSORT_UPDATE_BACKEND` overrides it for a single run. `DREAMSORT_UPDATE_ROOT` relocates all of it — cache, ledger, and the BITS job name — so a test run or a portable copy can never collide with an installed build.
+
+## Tech Stack
+
+* Coding Language - Python
+* Front-end UI - PySide6 (Qt 6)
+* Background work - QThread workers (scan, install, apply)
+* Executable Packaging - PyInstaller
+* CI/CD - GitHub Actions
+* Hotel? Trivago
+* Ryze? qeqeq
+* Tung Tung Tung Sahur
+
+## External Sources
+
+* Used AI to help move the slow customtkinter UI to PySide6, and for advice on splitting the old single-file Python into something maintainable.
+* https://www.instagram.com/p/DeTSAIAgeWT/?img_index=6 for the Yoohyeon source image
+* https://cdn11.bigcommerce.com/s-sqin45el/images/stencil/original/products/7972/175812/20240615_150029_025__90588.1718743213.jpg?c=2 for the Yukumo hat source image

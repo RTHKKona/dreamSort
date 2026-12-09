@@ -1,8 +1,10 @@
 import os
 import posixpath
-import zipfile
 
-from ..helpers.archive import MAX_ENTRIES
+from ..helpers.archive import (ArchiveSafetyError, MAX_ENTRIES, list_members,
+                               read_members)
+from ..manifest_files import is_manifest_name, is_root_manifest
+from ..rules.manifest import parse_manifest_text
 
 CONTENT_ROOTS = {"romfs", "exefs", "data", "patch", "plugins"}
 MOD_MARKERS = {"mod", "mods"}
@@ -10,7 +12,6 @@ MODULE_MARKERS = {
     "engine_modules", "recomp_modules", "recomp_module", "modules",
 }
 MODULE_EXTENSIONS = {".dll", ".so"}
-MANIFEST_NAMES = {"manifest.json", "manifest.txt"}
 SKIP_ROOTS = {"__macosx", ".ds_store", "thumbs.db"}
 
 
@@ -118,8 +119,7 @@ def _fallback_groups(names, category_hint):
             if (not prefix
                 or name.replace("\\", "/").startswith(prefix + "/")
                 or ("/" not in name.replace("\\", "/")
-                    and posixpath.basename(name.replace("\\", "/")).casefold()
-                    in MANIFEST_NAMES))
+                    and is_manifest_name(name)))
         ],
         "default_enabled": True,
         "install_kind": kind,
@@ -128,34 +128,146 @@ def _fallback_groups(names, category_hint):
     } for prefix in sorted(prefixes, key=str.casefold)]
 
 
-def _has_root_manifest(names, prefix):
-    prefix = prefix.rstrip("/")
-    for name in names:
-        normalized = name.replace("\\", "/")
-        if prefix and normalized.startswith(prefix + "/"):
-            normalized = normalized[len(prefix) + 1:]
-        elif prefix:
-            if "/" in normalized:
+def _group_relative(name, prefix):
+    # member path relative to the group's folder, None when outside it
+    normalized = str(name or "").replace("\\", "/")
+    prefix = str(prefix or "").rstrip("/")
+    if not prefix:
+        return normalized
+    if normalized.startswith(prefix + "/"):
+        return normalized[len(prefix) + 1:]
+    return None
+
+
+def _root_manifest(names, prefix, loose_root=False):
+    # the manifest that owns this group's root, not a nested one
+    prefix = str(prefix or "").rstrip("/")
+    for name in names or ():
+        relative = _group_relative(name, prefix)
+        if relative is None:
+            if not (loose_root and prefix):
                 continue
-        if ("/" not in normalized
-                and posixpath.basename(normalized).casefold()
-                in MANIFEST_NAMES):
-            return True
-    return False
+            relative = str(name or "").replace("\\", "/")
+        if is_root_manifest(relative):
+            return name
+    return None
+
+
+def _has_root_manifest(names, prefix):
+    # a root manifest inside the group, or a loose one beside it
+    return bool(_root_manifest(names, prefix, loose_root=True))
+
+
+def member_names(path):
+    # every file inside a folder or an archive, posix style
+    if os.path.isdir(path):
+        names = []
+        for base, dirs, files in os.walk(path):
+            dirs[:] = [name for name in dirs
+                       if name.casefold() not in SKIP_ROOTS]
+            for name in files:
+                rel = os.path.relpath(os.path.join(base, name), path)
+                names.append(rel.replace("\\", "/"))
+                if len(names) > MAX_ENTRIES:
+                    raise ValueError("This folder contains too many files.")
+        return names
+    try:
+        return [name for name, _size in list_members(path)]
+    except ArchiveSafetyError as exc:
+        raise ValueError("Could not inspect the archive: %s" % exc) from exc
 
 
 def inspect_package_groups(path, profile=None):
-    try:
-        with zipfile.ZipFile(path) as archive:
-            names = [info.filename for info in archive.infolist()
-                     if not info.is_dir()]
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise ValueError("Could not inspect the GameBanana ZIP: %s" % exc) from exc
+    names = member_names(path)
     if len(names) > MAX_ENTRIES:
-        raise ValueError("GameBanana ZIP contains too many files.")
+        raise ValueError("This package contains too many files.")
     if not names:
-        raise ValueError("GameBanana ZIP contains no files.")
+        raise ValueError("This package contains no files.")
 
+    groups = _groups_from_names(names, profile)
+    _attach_manifests(groups, path)
+    return groups
+
+
+def _root_manifest_member(group):
+    # the manifest that owns this group's root, not a nested one
+    return _root_manifest(group.get("member_paths") or (),
+                          group.get("member_prefix") or "")
+
+
+def _read_texts(path, names):
+    # one archive open for every manifest, solid blocks are slow to reopen
+    out = {}
+    if os.path.isdir(path):
+        for name in names:
+            try:
+                with open(os.path.join(path, *name.split("/")), "r",
+                          encoding="utf-8-sig", errors="replace") as handle:
+                    out[name] = handle.read(1 << 20)
+            except OSError:
+                continue
+        return out
+    for name, blob in read_members(path, names).items():
+        out[name] = blob.decode("utf-8-sig", "replace")
+    return out
+
+
+def _attach_manifests(groups, path):
+    wanted = [name for name in (_root_manifest_member(group)
+                                for group in groups) if name]
+    if not wanted:
+        return
+    texts = _read_texts(path, wanted)
+    for group in groups:
+        name = _root_manifest_member(group)
+        text = texts.get(name) if name else None
+        if text is None:
+            continue
+        data, _warnings = parse_manifest_text(text, name)
+        if not data:
+            continue
+        group["manifest"] = {
+            "id": str(data.get("id") or ""),
+            "name": str(data.get("name") or ""),
+            "version": str(data.get("version") or ""),
+            "page_url": str(data.get("page_url") or ""),
+            "conflicts": dict(data.get("conflicts") or {}),
+        }
+
+
+def groups_are_alternatives(groups):
+    # one mod shipped in N flavours, versus one mod shipped in parts
+    if len(groups) < 2:
+        return False
+    if any(group.get("install_kind") != "mod" for group in groups):
+        return False
+    manifests = [group.get("manifest") or {} for group in groups]
+    ids = [str(manifest.get("id") or "").strip() for manifest in manifests]
+    if not all(ids) or len(set(ids)) != len(ids):
+        return False
+    known = set(ids)
+    if all(known - {mod_id} <= set(manifest.get("conflicts") or {})
+           for mod_id, manifest in zip(ids, manifests)):
+        return True
+    pages = [str(manifest.get("page_url") or "").strip()
+             for manifest in manifests]
+    return bool(all(pages)) and len(set(pages)) == 1
+
+
+def exclusive_bundle_names(path):
+    # a folder or archive holding several complete mods that declare each
+    # other; installing it as one mod would switch every flavour on at once
+    try:
+        groups = inspect_package_groups(path)
+    except Exception:
+        return []
+    if len(groups) < 2 or not groups_are_alternatives(groups):
+        return []
+    return [str(group.get("name") or group.get("member_prefix") or "?")
+            for group in groups]
+
+
+def _groups_from_names(names, profile=None):
     groups = {}
     unclassified = []
     for name in names:
@@ -184,11 +296,7 @@ def inspect_package_groups(path, profile=None):
         return _fallback_groups(names, _category_hint(profile))
 
     # Keep sidecar manifests with the mod payload, not with a module binary.
-    manifests = [
-        name for name in names
-        if posixpath.basename(name.replace("\\", "/")).casefold()
-        in MANIFEST_NAMES
-    ]
+    manifests = [name for name in names if is_manifest_name(name)]
     mod_groups = [group for group in groups.values()
                   if group["install_kind"] == "mod"]
     owned_prefixes = [group["member_prefix"].rstrip("/") + "/"

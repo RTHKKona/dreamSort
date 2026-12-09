@@ -4,10 +4,11 @@ import json
 import os
 import re
 
+from .. import app_logging
+from ..manifest_files import READ_ORDER
 from .model import valid_id
 
-MANIFEST_NAMES = ["manifest.json", "manifest.txt", "mod.txt", "info.txt",
-                  "mod.json", "info.json", "plugin.json"]
+MANIFEST_NAMES = list(READ_ORDER)
 _GENERIC_JSON = {"mod.json", "info.json", "plugin.json"}
 MAX_BYTES = 64 * 1024
 
@@ -42,6 +43,9 @@ _KEY_ALIASES = {
 }
 
 _OPS = (">=", "<=", "==", "!=", ">", "<")
+# a hand-written manifest rarely needs more; the cap stops a pathological
+# file from turning one parse into hundreds
+MAX_MISSING_COMMAS = 16
 
 
 def find_manifest(mod_dir):
@@ -261,11 +265,98 @@ def _strip_json_comments(text):
             continue
         if text.startswith("/*", index):
             end = text.find("*/", index + 2)
-            index = length if end < 0 else end + 2
+            if end < 0:
+                index = length
+            else:
+                # keep the line count for warnings about the text after it
+                out.append("\n" * text.count("\n", index, end))
+                index = end + 2
             continue
         out.append(char)
         index += 1
     return "".join(out)
+
+
+def _loads_with_missing_commas(text):
+    # json.loads, inserting a comma only where json stopped for one
+    repairs = []
+    while True:
+        try:
+            return json.loads(text), repairs
+        except json.JSONDecodeError as error:
+            if (not error.msg.startswith("Expecting ',' delimiter")
+                    or len(repairs) >= MAX_MISSING_COMMAS
+                    or error.pos <= 0 or error.pos >= len(text)):
+                raise
+            # the parser points at the token after the missing comma, so
+            # one character is the whole repair; a bad guess fails the
+            # next parse and the file is still rejected as invalid
+            repairs.append((error.lineno, error.colno))
+            text = text[:error.pos] + "," + text[error.pos:]
+
+
+def load_manifest_json(text, repairs=None):
+    # json with the comment forms a copied template keeps, and one missing
+    # comma between members forgiven
+    data, found = _loads_with_missing_commas(_strip_json_comments(text))
+    if repairs is not None:
+        repairs.extend(found)
+    return data
+
+
+def _comma_warning(filename, repairs):
+    # one line per repaired line, not per comma
+    lines = sorted({line for line, _column in repairs})
+    if len(repairs) == 1:
+        return ("%s is missing a comma at line %d; parsed anyway"
+                % (filename, lines[0]))
+    if len(lines) == 1:
+        return ("%s is missing commas at line %d; parsed anyway"
+                % (filename, lines[0]))
+    return ("%s is missing commas at lines %s; parsed anyway"
+            % (filename, ", ".join(str(line) for line in lines)))
+
+
+def parse_manifest_text(text, filename):
+    # same normalizer for a file on disk and a member inside an archive
+    filename = os.path.basename(str(filename or "")).lower()
+    repairs = []
+    if filename.endswith(".json"):
+        try:
+            data = load_manifest_json(text, repairs)
+        except ValueError:
+            return None, ["%s has invalid json" % filename]
+        if filename in _GENERIC_JSON and not (
+                isinstance(data, dict) and ("id" in data or "manifest_version" in data)):
+            return None, []
+    else:
+        data = _parse_txt(text)
+
+    normalized, warnings = _normalize(data, filename)
+    if repairs:
+        note = _comma_warning(filename, repairs)
+        warnings.append(note)
+        app_logging.warning("%s", note)
+    return normalized, warnings
+
+
+def merge_txt_manifests(base_text, incoming_text):
+    # keep the base lines, append only the keys it lacks
+    known = set(_parse_txt(base_text))
+    extra = []
+    for line in str(incoming_text or "").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key = _norm_key(stripped.partition("=")[0])
+        if key and key not in known:
+            known.add(key)
+            extra.append(line)
+    if not extra:
+        return base_text
+    if base_text and not base_text.endswith("\n"):
+        base_text += "\n"
+    return base_text + "\n".join(extra) + "\n"
 
 
 def _read_file(path):
@@ -278,19 +369,7 @@ def _read_file(path):
     except OSError:
         return None, ["%s is unreadable" % os.path.basename(path)]
 
-    filename = os.path.basename(path).lower()
-    if filename.endswith(".json"):
-        try:
-            data = json.loads(_strip_json_comments(text))
-        except ValueError:
-            return None, ["%s has invalid json" % filename]
-        if filename in _GENERIC_JSON and not (
-                isinstance(data, dict) and ("id" in data or "manifest_version" in data)):
-            return None, []
-    else:
-        data = _parse_txt(text)
-
-    return _normalize(data, filename)
+    return parse_manifest_text(text, path)
 
 
 def read_manifest(mod_dir):

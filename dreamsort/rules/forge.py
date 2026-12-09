@@ -7,9 +7,12 @@ import os
 import re
 import struct
 
+from ..helpers.archive import list_members
+from ..helpers.layout import find_mod_root
 from .model import ModRules
 
 FORGE_ID = "fexty12573/forge" # My goat Fexty!!
+RECOMP_WARNING = "Forge should not be installed on Recomp."
 _LOADER = os.path.join("exefs", "subsdk9")
 _DATA_DIR = os.path.join("romfs", "nativeNX", "forge")
 _SIDECAR = ".dreamsort.json"
@@ -22,10 +25,96 @@ _SEMVER = re.compile(rb"\d+\.\d+\.\d+(?:-[0-9a-z.]+)?")
 _BAD_STAMP = re.compile(r"0\.0\.0(?:-gunknown)?$")
 
 
+def has_loader(mod_dir):
+    return bool(mod_dir) and os.path.isfile(os.path.join(mod_dir, _LOADER))
+
+
 def is_forge(mod_dir):
     # loader plus its data dir, both present in every release
-    return os.path.isfile(os.path.join(mod_dir, _LOADER)) and os.path.isdir(
+    return has_loader(mod_dir) and os.path.isdir(
         os.path.join(mod_dir, _DATA_DIR))
+
+
+# install guard: the Switch loader must never land in a Recomp mods folder
+
+def _parts(name):
+    return [part for part in str(name).replace("\\", "/").split("/")
+            if part not in ("", ".")]
+
+
+def _carries_loader(names):
+    # every release ships exefs/subsdk9, whatever folder wraps it
+    for name in names:
+        parts = _parts(name)
+        if (len(parts) >= 2 and parts[-1].casefold() == "subsdk9"
+                and parts[-2].casefold() == "exefs"):
+            return True
+    return False
+
+
+def _prefixed(path, prefix):
+    parts = _parts(prefix)
+    return os.path.join(path, *parts) if parts else path
+
+
+def _folder_is_forge(path, prefix=""):
+    # wrappers like forge-v2.0.0/exefs/subsdk9 are the normal case
+    root = _prefixed(path, prefix)
+    if has_loader(root):
+        return True
+    try:
+        found = find_mod_root(root)
+    except OSError:
+        return False
+    source = found.get("source") or ""
+    if has_loader(source):
+        return True
+    for name in found.get("variants") or ():
+        # a container installed whole: one of the roots may still be Forge
+        candidate = os.path.join(source, str(name))
+        if has_loader(candidate):
+            return True
+        try:
+            inner = find_mod_root(candidate)
+        except OSError:
+            continue
+        if has_loader(inner.get("source") or ""):
+            return True
+    return False
+
+
+def _archive_is_forge(path, prefix="", member_paths=None):
+    try:
+        names = [name for name, _size in list_members(path)]
+    except Exception:
+        # rar and unreadable archives are rechecked after extraction
+        return False
+    if member_paths is not None:
+        wanted = {str(name).replace("\\", "/") for name in member_paths}
+        names = [name for name in names
+                 if str(name).replace("\\", "/") in wanted]
+    elif prefix:
+        stem = "/".join(_parts(prefix)) + "/"
+        names = [name for name in names
+                 if str(name).replace("\\", "/").startswith(stem)]
+    return _carries_loader(names)
+
+
+def install_is_forge(path, prefix="", member_paths=None):
+    # what an install would put under mods/, folder or archive
+    path = str(path or "").strip().strip('"')
+    if not path or not os.path.exists(path):
+        return False
+    if os.path.isdir(path):
+        return _folder_is_forge(path, prefix)
+    return _archive_is_forge(path, prefix, member_paths)
+
+
+def blocks_install(mode, path, prefix="", member_paths=None):
+    # the Recomp links its own Forge; a second loader breaks every mod
+    if str(mode or "").strip().lower() != "recomp":
+        return False
+    return install_is_forge(path, prefix, member_paths)
 
 
 def _lz4_decompress(raw, size):

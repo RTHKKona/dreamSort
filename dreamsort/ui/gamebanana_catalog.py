@@ -3,7 +3,9 @@ from html import escape
 from html.parser import HTMLParser
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSize, Qt, Signal, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QImage, QImageReader, QPixmap
+from PySide6.QtGui import (
+    QDesktopServices, QGuiApplication, QIcon, QImage, QImageReader, QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QHBoxLayout, QLabel, QHeaderView, QLineEdit, QListWidget,
@@ -24,9 +26,10 @@ PREVIEW_COLUMN_MARGIN = 8
 RESULTS_PER_PAGE = 20
 DEFAULT_COLUMN_WIDTHS = (
     PREVIEW_SIZE.width() + PREVIEW_COLUMN_MARGIN,
-    280,
-    120,
-    125,
+    230,
+    92,
+    100,
+    105,
 )
 _SAFE_HTML_TAGS = {
     "b", "blockquote", "br", "code", "del", "div", "em", "h1", "h2",
@@ -194,9 +197,9 @@ class GameBananaCatalogDialog(QDialog):
         layout.addLayout(filters)
 
         split = QSplitter(Qt.Horizontal, self)
-        self.results = QTableWidget(0, 4, split)
+        self.results = QTableWidget(0, 5, split)
         self.results.setHorizontalHeaderLabels(
-            ("Preview", "Mod", "File size", "Updated"))
+            ("Preview", "Mod", "File size", "Category", "Updated"))
         self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.results.setSelectionMode(QAbstractItemView.SingleSelection)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -427,8 +430,11 @@ class GameBananaCatalogDialog(QDialog):
             if cached:
                 self.results.item(row, 2).setToolTip(
                     cached[1] or "Total size of available current-version files")
+            category = QTableWidgetItem(item.get("category") or "—")
+            category.setToolTip(str(item.get("category") or ""))
+            self.results.setItem(row, 3, category)
             self.results.setItem(
-                row, 3, QTableWidgetItem(item.get("updated_at", "")))
+                row, 4, QTableWidgetItem(item.get("updated_at", "")))
             if mod_id and preview_url:
                 self._preview_urls[mod_id] = preview_url
         self.results.resizeRowsToContents()
@@ -816,18 +822,27 @@ class GameBananaCatalogDialog(QDialog):
 
 
 class GameBananaPackageDialog(QDialog):
-    def __init__(self, profile, groups, parent=None, single_selection=False):
+    def __init__(self, profile, groups, parent=None, single_selection=False,
+                 prompt=None):
         super().__init__(parent)
         self.groups = groups
         self.single_selection = single_selection
         self.selected_groups = []
         self.generate_manifest = True
+        # mutually exclusive flavours: ticking one greys the others out
+        self._exclusive = bool(single_selection)
         self.setWindowTitle("Select GameBanana content")
         self.setModal(True)
-        self.resize(460, 320)
+        # tall enough to show every variant, limited by the screen
+        rows = max(1, len(groups))
+        screen = QGuiApplication.primaryScreen()
+        limit = screen.availableGeometry().height() - 80 if screen else 900
+        self.resize(760, max(360, min(limit, 200 + 32 * rows)))
+        self.setMinimumSize(560, 360)
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
+            prompt or
             ("Choose one content folder to replace the installed mod from %s:"
              if single_selection else
              "Choose the content folders to install from %s:")
@@ -848,6 +863,8 @@ class GameBananaPackageDialog(QDialog):
                 {"mod": "Mod", "module": "Recomp Module",
                  "unknown": "Type unknown"}.get(kind, kind)))
             row_layout.addWidget(check, 1)
+            if self._exclusive:
+                check.toggled.connect(self._exclusive_toggled)
             type_picker = None
             if kind == "unknown":
                 type_picker = QComboBox(row)
@@ -860,6 +877,10 @@ class GameBananaPackageDialog(QDialog):
             item.setSizeHint(row.sizeHint())
             self.group_checks.append(check)
             self.group_types.append(type_picker)
+        if self._exclusive:
+            chosen = [check for check in self.group_checks if check.isChecked()]
+            if len(chosen) == 1:
+                self._grey_except(chosen[0])
         layout.addWidget(self.group_list, 1)
         needs_manifest_choice = any(
             group.get("install_kind") != "module"
@@ -877,7 +898,6 @@ class GameBananaPackageDialog(QDialog):
             layout.addWidget(self.generate_manifest_check)
         self.status = QLabel("", self)
         layout.addWidget(self.status)
-        layout.addStretch(1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -885,6 +905,23 @@ class GameBananaPackageDialog(QDialog):
         buttons.accepted.connect(self._accept_selection)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _exclusive_toggled(self, checked):
+        # only one content folder can win: a tick greys every sibling
+        check = self.sender()
+        if not isinstance(check, QCheckBox) or check not in self.group_checks:
+            return
+        self._grey_except(check if checked else None)
+
+    def _grey_except(self, active):
+        for check in self.group_checks:
+            check.setEnabled(active is None or check is active)
+            if active is None or check is active:
+                check.setToolTip("")
+            else:
+                check.setToolTip(
+                    "Conflicts with %s - clear it to choose another."
+                    % active.text().rsplit(" [", 1)[0])
 
     def _accept_selection(self):
         self.selected_groups = []

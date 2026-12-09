@@ -1,5 +1,6 @@
 # rule sources: built-in seeds, manifests, user overrides
 
+import re
 from dataclasses import replace
 
 from .manifest import split_targets
@@ -20,9 +21,13 @@ def _groups_from_options(manifest):
 # what each content family ships with, so mods that require it are not blocked
 # CFW Switch and the emulators run the game's own trees, so they share "game"
 TARGETS = {"ryujinx": "game", "eden": "game", "recomp": "recomp"}
-PARTIAL_ARC_SUPPORT = "morerokk/partial-archives"
-LEGACY_PARTIAL_ARC_SUPPORT = "arcbarber/partial-arc-support"
-PARTIAL_ARC_ALIASES = ((PARTIAL_ARC_SUPPORT, LEGACY_PARTIAL_ARC_SUPPORT),)
+# the plugin ships under rokk's published id; the "partial-archives" spelling
+# is what dreamSort's docs told authors to require, and the arcbarber one is
+# from before the page moved. All three name the same install.
+PARTIAL_ARC_SUPPORT = "morerokk/partial-arc-support"
+PARTIAL_ARC_ALIASES = ("morerokk/partial-archives",
+                       "arcbarber/partial-arc-support")
+PARTIAL_ARC_FAMILY = (PARTIAL_ARC_SUPPORT,) + PARTIAL_ARC_ALIASES
 BUILTIN_PROVIDES = {"recomp": ("forge", "partial-archives",
                                "partial-arc-support")}
 KNOWN_TARGETS = ("game", "recomp")
@@ -112,6 +117,28 @@ def rules_from_manifest(manifest, mode=None):
         page_url=manifest.get("page_url") or "",
         options=manifest.get("options") or {},
     )
+
+
+def is_partial_arc_name(text):
+    # a renamed "03_Partial Arc Support (EMULATORS)" folder is the same plugin
+    # when its manifest is missing or unreadable
+    key = re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+    return "partialarc" in key and ("support" in key or "archive" in key)
+
+
+def link_partial_arc_ids(aliases):
+    # one installed plugin answers to every accepted id, so a trimmed mod's
+    # requirement and an older manifest both resolve to the real install
+    present = [ident for ident in PARTIAL_ARC_FAMILY if ident in aliases]
+    if not present:
+        present = sorted(ident for ident in aliases
+                         if is_partial_arc_name(ident))
+    if not present:
+        return aliases
+    node = aliases[present[0]]
+    for ident in PARTIAL_ARC_FAMILY:
+        aliases.setdefault(ident, node)
+    return aliases
 
 
 def with_partial_arc(rules):

@@ -4,7 +4,10 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import zipfile
+
+from ..manifest_files import ROOT_MANIFEST_NAMES
 
 try:
     import py7zr
@@ -34,7 +37,8 @@ SCRIPT_EXTS = {".bat", ".cmd", ".ps1"}
 
 SKIP_TOP = {"__macosx", ".ds_store", "thumbs.db"}
 
-ARCHIVE_EXTS = {".zip", ".7z", ".rar"}
+# dot-name: _top_entries and is_scratch_name already ignore it
+SCRATCH_DIR = ".ds_pull"
 
 
 def _blocked(ext, allow_scripts, allow_module=False):
@@ -98,6 +102,87 @@ def rar_backend():
         if found:
             return [found]
     return None
+
+
+def list_members(path):
+    # [(name, size)] without unpacking; zip and 7z only
+    kind = archive_kind(path)
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path) as archive:
+                return [(info.filename, info.file_size)
+                        for info in archive.infolist() if not info.is_dir()]
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise ArchiveSafetyError("Could not read the ZIP archive: %s" % exc)
+    if kind == "7z":
+        if py7zr is None:
+            raise ArchiveSafetyError("Install 'py7zr' to open .7z archives.")
+        try:
+            with py7zr.SevenZipFile(path, mode="r") as archive:
+                return [(info.filename,
+                         int(getattr(info, "uncompressed", 0) or 0))
+                        for info in archive.list()
+                        if not getattr(info, "is_directory", False)]
+        except ArchiveSafetyError:
+            raise
+        except Exception as exc:
+            raise ArchiveSafetyError("Could not read the 7z archive: %s" % exc)
+    raise ArchiveSafetyError("Cannot list the members of this file type.")
+
+
+def read_members(path, names, max_bytes=1024 * 1024):
+    # {name: bytes} for the requested members; {} when nothing matched
+    wanted = [str(name).replace("\\", "/") for name in names]
+    out = {}
+    if not wanted:
+        return out
+    kind = archive_kind(path)
+    if kind == "zip":
+        try:
+            with zipfile.ZipFile(path) as archive:
+                for name in wanted:
+                    try:
+                        data = archive.read(name)
+                    except KeyError:
+                        continue
+                    if len(data) <= max_bytes:
+                        out[name] = data
+        except (OSError, zipfile.BadZipFile):
+            return {}
+        return out
+    if kind == "7z" and py7zr is not None:
+        # py7zr 1.x dropped read(); extracting into a temp dir works on both
+        try:
+            with py7zr.SevenZipFile(path, mode="r") as archive:
+                listing = {info.filename for info in archive.list()
+                           if not getattr(info, "is_directory", False)}
+                hits = [name for name in wanted if name in listing]
+                if not hits:
+                    return out
+                if hasattr(archive, "reset"):
+                    archive.reset()
+                scratch = tempfile.mkdtemp(prefix="ds_read_")
+                try:
+                    try:
+                        archive.extract(path=scratch, targets=hits,
+                                        recursive=False)
+                    except TypeError:  # no targets support
+                        archive.reset()
+                        archive.extractall(path=scratch)
+                    for name in hits:
+                        full = os.path.join(
+                            scratch, *[p for p in name.split("/") if p])
+                        if not os.path.isfile(full):
+                            continue
+                        if os.path.getsize(full) > max_bytes:
+                            continue
+                        with open(full, "rb") as handle:
+                            out[name] = handle.read()
+                finally:
+                    shutil.rmtree(scratch, ignore_errors=True)
+        except Exception:
+            return out
+    return out
 
 
 def _safe_join(root, member_name):
@@ -185,7 +270,7 @@ def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
             prefix = member_prefix.rstrip("/") + "/"
             selected = [
                 info for info in entries
-                if (info.filename.lower() in ("manifest.json", "manifest.txt")
+                if (info.filename.lower() in ROOT_MANIFEST_NAMES
                     or info.filename.startswith(prefix))
             ]
         else:
@@ -226,7 +311,8 @@ def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
                 progress(index, total)
 
 
-def _extract_7z(path, dest_dir, allow_scripts=False, progress=None):
+def _extract_7z(path, dest_dir, allow_scripts=False, progress=None,
+                member_prefix=None, member_paths=None, allow_module=False):
     if py7zr is None:
         raise ArchiveSafetyError("Install 'py7zr' to open .7z archives.")
     try:
@@ -237,23 +323,99 @@ def _extract_7z(path, dest_dir, allow_scripts=False, progress=None):
                      if not getattr(info, "is_directory", False)]
             if len(files) > MAX_ENTRIES:
                 raise ArchiveSafetyError("Archive contains too many files.")
+            allowed = set(member_paths or ())
+            if member_paths is not None:
+                selected = [info for info in files
+                            if info.filename in allowed]
+                prefix = member_prefix.rstrip("/") + "/" if member_prefix else ""
+            elif member_prefix:
+                prefix = member_prefix.rstrip("/") + "/"
+                selected = [
+                    info for info in files
+                    if (info.filename.lower() in ROOT_MANIFEST_NAMES
+                        or info.filename.startswith(prefix))]
+            else:
+                prefix, selected = "", files
+            if not selected:
+                raise ArchiveSafetyError(
+                    "No archive entries matched the selected content.")
             declared = 0
-            for info in files:
+            for info in selected:
                 if getattr(info, "is_symlink", False):
                     raise ArchiveSafetyError("Archive contains a link entry.")
                 ext = os.path.splitext(info.filename)[1].lower()
-                if _blocked(ext, allow_scripts):
+                if _blocked(ext, allow_scripts, allow_module):
                     raise ArchiveSafetyError(
                         "Archive contains an executable: %s" % info.filename)
                 declared += int(getattr(info, "uncompressed", 0) or 0)
                 if declared > MAX_TOTAL_BYTES:
                     raise ArchiveSafetyError("Archive unpacks to too much data.")
-            total = len(files)
-            _unpack_7z(archive, dest_dir, total, progress)
+            if prefix or member_paths is not None:
+                _unpack_7z_selected(archive, dest_dir, selected, prefix,
+                                    progress)
+            else:
+                _unpack_7z(archive, dest_dir, len(files), progress)
     except ArchiveSafetyError:
         raise
     except Exception as exc:  # backend specific failures
         raise ArchiveSafetyError("Could not unpack the 7z archive: %s" % exc)
+
+
+def _unpack_7z_selected(archive, dest_dir, selected, prefix, progress):
+    # unpack to a scratch dir, then move only what was asked for
+    names = [info.filename for info in selected]
+    scratch = os.path.join(dest_dir, SCRATCH_DIR)
+    os.makedirs(scratch, exist_ok=True)
+    try:
+        _extract_7z_targets(archive, scratch, names, len(selected), progress)
+        for info in selected:
+            name = info.filename
+            stripped = (name[len(prefix):]
+                        if prefix and name.startswith(prefix) else name)
+            source = os.path.join(scratch, *[p for p in name.split("/") if p])
+            if not os.path.isfile(source):
+                continue
+            target = _safe_join(dest_dir, stripped)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.move(source, target)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _extract_7z_targets(archive, dest_dir, names, total, progress):
+    # exact member list only: recursive=True matches by string prefix and
+    # would pull every sibling whose name starts with the same text
+    callback = (_SevenZipProgress(total, progress)
+                if _SevenZipCallback is not None and progress else None)
+    if hasattr(archive, "reset"):
+        archive.reset()
+    try:
+        archive.extract(path=dest_dir, targets=names, recursive=False,
+                        callback=callback)
+        return
+    except TypeError:
+        pass  # backend without a targets argument
+    if hasattr(archive, "reset"):
+        archive.reset()
+    archive.extractall(path=dest_dir)
+    _prune_to(dest_dir, names)
+
+
+def _prune_to(dest_dir, names):
+    keep = {name.replace("\\", "/") for name in names}
+    for root, dirs, files in os.walk(dest_dir, topdown=False):
+        for name in files:
+            rel = os.path.relpath(os.path.join(root, name), dest_dir)
+            if rel.replace("\\", "/") not in keep:
+                try:
+                    os.remove(os.path.join(root, name))
+                except OSError:
+                    pass
+        for name in dirs:
+            try:
+                os.rmdir(os.path.join(root, name))
+            except OSError:
+                pass
 
 
 def _unpack_7z(archive, dest_dir, total, progress):
@@ -306,7 +468,8 @@ def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
         _extract_zip(path, dest_dir, allow_scripts, progress, member_prefix,
                      member_paths, allow_module)
     elif kind == "7z":
-        _extract_7z(path, dest_dir, allow_scripts, progress)
+        _extract_7z(path, dest_dir, allow_scripts, progress, member_prefix,
+                    member_paths, allow_module)
     elif kind == "rar":
         _extract_rar(path, dest_dir, progress)
     else:

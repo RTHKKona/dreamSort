@@ -1,6 +1,6 @@
 # dreamSort — Quick Tutorial
 
-A short walkthrough for first-time users. For install/build details and the full feature list, see [README.md](./README.md).
+A short walkthrough for first-time users. For build details see [BUILDING.md](./BUILDING.md); for the full feature list see [FEATURES.md](./FEATURES.md).
 
 **The whole app in one line:** pick your mode → point it at the right folder → **Scan** → tick and reorder mods → **Apply Changes**.
 

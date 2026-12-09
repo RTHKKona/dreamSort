@@ -34,7 +34,7 @@ from ..gamebanana.links import (
     build_record, gamebanana_records, read_record, update_record, write_record,
 )
 from ..gamebanana import profiles as gb_profiles
-from ..gamebanana.packages import inspect_package_groups
+from ..gamebanana.packages import inspect_package_groups, groups_are_alternatives
 from ..gamebanana.service import GameBananaService
 from ..gamebanana.policy import (
     generated_manifest_metadata, is_recomp_module, mode_for_profile,
@@ -170,6 +170,7 @@ class DreamSortView(QWidget):
         self._apply_reported = False
         self._install_staging = []
         self._install_context = None
+        self._drop_context = None
         self._legend_items = []
         self.game_info = None
         self._pack_finding = None
@@ -3583,9 +3584,116 @@ class DreamSortView(QWidget):
 
     # importing
     def _on_paths_dropped(self, paths):
-        if self.current_state == "working" or not paths:
+        if not paths:
             return
-        self._install_mod_items(list(paths))
+        self._begin_install([str(path) for path in paths])
+
+    def _begin_install(self, items):
+        # one gate for every entry point: a drop, the Import Mods dialog and
+        # downloaded archives all have to notice a container that holds several
+        # complete mods before anything is copied
+        if self.current_state == "working" or not items:
+            return
+        if self._drop_context is not None:
+            return  # the previous package is still being inspected
+        items = [str(item) for item in items]
+        self._drop_context = {"items": items}
+        self._status("Checking the selected mods...")
+        run_in_thread(self, self._inspect_drop, items,
+                      on_done=self._on_drop_inspected,
+                      on_error=self._on_drop_inspect_error)
+
+    @staticmethod
+    def _drop_looks_like_container(path):
+        # cheap gate: a mod root holds content markers itself
+        markers = {"romfs", "exefs", "nativnx", "arc", "scenes",
+                   "engine_modules", "cheats"}
+        try:
+            entries = list(os.scandir(path))
+        except OSError:
+            return False
+        if any(entry.is_file() and entry.name.lower().startswith("manifest.")
+               for entry in entries):
+            return False
+        if any(entry.is_dir() and entry.name.lower() in markers
+               for entry in entries):
+            return False
+        return sum(1 for entry in entries if entry.is_dir()) > 1
+
+    @staticmethod
+    def _inspect_drop(items):
+        results = []
+        for item in items:
+            info = {"groups": [], "alternatives": False}
+            try:
+                if os.path.isdir(item):
+                    if not DreamSortView._drop_looks_like_container(item):
+                        results.append(info)
+                        continue
+                elif os.path.splitext(item)[1].lower() not in (".zip", ".7z"):
+                    results.append(info)
+                    continue
+                groups = inspect_package_groups(item)
+                if len(groups) > 1:
+                    info["groups"] = groups
+                    info["alternatives"] = groups_are_alternatives(groups)
+            except Exception:
+                pass  # the installer reports the real error
+            results.append(info)
+        return results
+
+    def _on_drop_inspected(self, results):
+        context = self._drop_context
+        self._drop_context = None
+        if self._closing or not context:
+            return
+        items = list(context["items"])
+        chosen_groups = []
+        for index, item in enumerate(items):
+            info = results[index] if index < len(results) else None
+            group = None
+            if info and info.get("alternatives"):
+                group = self._ask_drop_variant(item, info["groups"])
+                if group is None:
+                    self._status("Install cancelled.")
+                    return
+                if os.path.isdir(item) and group.get("member_prefix"):
+                    # a folder drop: install only the chosen subtree
+                    items[index] = os.path.join(
+                        item, *[part for part in group["member_prefix"].split("/")
+                                if part])
+                    group = None
+            chosen_groups.append(group)
+        meta = None
+        if any(chosen_groups):
+            meta = {"batch_groups": [
+                group or {"id": "__root__", "name": "Mod principal",
+                          "member_prefix": "", "install_kind": "mod"}
+                for group in chosen_groups]}
+        self._install_mod_items(items, meta)
+
+    def _ask_drop_variant(self, item, groups):
+        name = os.path.basename(str(item).rstrip("\\/")) or "this package"
+        # nothing is the default answer to "which one"
+        groups = [dict(group, default_enabled=False) for group in groups]
+        dialog = GameBananaPackageDialog(
+            {"name": name}, groups, self, single_selection=True,
+            prompt="%s holds %d separate mods. Install which one?"
+                   % (name, len(groups)))
+        accepted = dialog.exec() == QDialog.Accepted
+        selected = dialog.selected_groups
+        dialog.deleteLater()
+        if not accepted or not selected:
+            return None
+        return selected[0]
+
+    def _on_drop_inspect_error(self, message):
+        context = self._drop_context
+        self._drop_context = None
+        if self._closing:
+            return
+        # inspection is a convenience; let the installer speak for a bad file
+        self._install_mod_items((context or {}).get("items") or [])
 
     def _install_mod_items(self, items, gb_meta=None):
         if not items:
@@ -3613,9 +3721,11 @@ class DreamSortView(QWidget):
             return
 
         # the checks walk the whole drop, so they run off the UI thread
+        groups_per_item = self._install_groups_per_item(items, gb_meta or {})
         self._install_context = {"items": list(items),
                                  "gb_meta": gb_meta or {},
-                                 "target_dir": target_dir}
+                                 "target_dir": target_dir,
+                                 "groups_per_item": groups_per_item}
         self.progress_header.setText("Checking Mods...")
         self.progress_detail.setText(
             "Reading archives, scripts and pack markers...")
@@ -3624,21 +3734,60 @@ class DreamSortView(QWidget):
         run_in_thread(self, self._check_install_items,
                       self._install_context["items"],
                       self._arc_reference_root(), self.mode != "recomp",
+                      self.mode,
+                      self._install_context["groups_per_item"],
                       on_done=self._on_install_checked,
                       on_error=self._on_install_check_error)
 
     @staticmethod
-    def _check_install_items(items, reference_root, check_trimmed):
+    def _install_groups_per_item(items, gb_meta):
+        # the group choice _build_install_jobs will install
+        batch = gb_meta.get("batch_groups") or []
+        selected = gb_meta.get("selected_groups") or []
+        groups = []
+        for index in range(len(items)):
+            if batch and index < len(batch):
+                groups.append([batch[index]])
+            else:
+                groups.append(list(selected))
+        return groups
+
+    @staticmethod
+    def _check_install_items(items, reference_root, check_trimmed, mode,
+                             groups_per_item):
         # full trees and every .arc header, the slow part of a drop
         pack_hits = packs.scan_inputs(items)
         result = {"scripts": scan_paths(items),
                   "packs": pack_hits,
                   "pack_errors": [packs.pixelpack_error(h)
                                   for h in pack_hits],
-                  "trimmed": []}
+                  "trimmed": [],
+                  "forge": []}
         if check_trimmed:
             result["trimmed"] = trimmed_arcs.scan_paths(items, reference_root)
+        if mode == "recomp":
+            result["forge"] = DreamSortView._forge_install_hits(
+                items, groups_per_item)
         return result
+
+    @staticmethod
+    def _forge_install_hits(items, groups_per_item):
+        # anything that would put the Switch loader under mods/
+        hits = []
+        for index, item in enumerate(items):
+            groups = (groups_per_item[index]
+                      if index < len(groups_per_item or ()) else [])
+            for group in groups or (None,):
+                if (group or {}).get("install_kind") == "module":
+                    continue
+                if rules_forge.blocks_install(
+                        "recomp", item,
+                        (group or {}).get("member_prefix") or "",
+                        (group or {}).get("member_paths")):
+                    hits.append(os.path.basename(
+                        str(item).rstrip("\\/")) or str(item))
+                    break
+        return hits
 
     def _on_install_checked(self, result):
         if self._closing:
@@ -3646,6 +3795,16 @@ class DreamSortView(QWidget):
         context = self._install_context
         if not context:
             self._set_state("idle")
+            return
+        if result.get("forge"):
+            app_logging.warning("Blocked Forge install on Recomp: %s",
+                                ", ".join(result["forge"]))
+            dialogs.warn(
+                self, "Forge on Recomp",
+                "%s\n\nThe Recomp links its own Forge build; the Switch "
+                "loader breaks every mod." % rules_forge.RECOMP_WARNING)
+            self._cancel_install(
+                "Install blocked: %s" % rules_forge.RECOMP_WARNING)
             return
         if result.get("scripts") and not dialogs.ScriptRiskDialog.ask(
                 self, result["scripts"]):
@@ -3796,7 +3955,7 @@ class DreamSortView(QWidget):
                 else:
                     commit_target = group_target
                     display_name = profile.get("name") or dest_name
-                    if group_name != "Mod principal":
+                    if group_name != "Mod principal" and not group.get("exclusive"):
                         display_name = "%s - %s" % (display_name, group_name)
                     commit_name = display_name
                     destination = os.path.join(group_target, commit_name)
@@ -3831,6 +3990,7 @@ class DreamSortView(QWidget):
                         "target_dir": commit_target,
                         "dest_name": commit_name,
                         "install_kind": install_kind,
+                        "forbid_forge": self.mode == "recomp",
                         "module_name": module_name,
                         "manifest_metadata": (
                             generated_manifest_metadata(
@@ -4317,7 +4477,7 @@ class DreamSortView(QWidget):
         kind, items = dialogs.ImportModsDialog.ask(self)
         if kind is None or not items:
             return
-        self._install_mod_items(items)
+        self._begin_install(items)
 
     def open_gamebanana_catalog(self):
         self.window().open_gamebanana_catalog()
@@ -5520,12 +5680,7 @@ class DreamSortView(QWidget):
                 match = self._match_identity(ref, folders)
                 if match:
                     aliases[ref] = match
-        for canonical, legacy in rules_store.PARTIAL_ARC_ALIASES:
-            # either plugin id satisfies the other until installs catch up
-            if canonical in aliases:
-                aliases.setdefault(legacy, aliases[canonical])
-            elif legacy in aliases:
-                aliases.setdefault(canonical, aliases[legacy])
+        aliases = rules_store.link_partial_arc_ids(aliases)
         return installed, enabled, rules, aliases, folders
 
     def _forge_plugin_identities(self):
@@ -6345,17 +6500,24 @@ class MainWindow(QMainWindow):
             return
         profile = payload.get("profile") or {}
         archive = payload.get("archive") or ""
-        is_zip = os.path.splitext(archive)[1].lower() == ".zip"
+        extension = os.path.splitext(archive)[1].lower()
+        is_zip = extension == ".zip"
         if is_recomp_module(profile) and not is_zip:
             self._on_gb_package_error(
                 "Recomp Modules are currently supported from ZIP archives "
                 "only. Choose a ZIP file for this GameBanana page.")
             return
-        if is_zip:
+        if extension in (".zip", ".7z"):
+            def inspected(groups):
+                # a plain 7z stays a single mod: that is what used to happen
+                if extension == ".7z" and len(groups) <= 1:
+                    groups = [{"id": "__root__", "name": "Mod principal",
+                               "member_prefix": "", "install_kind": "mod",
+                               "has_manifest": False}]
+                self._on_gb_package_groups(payload, groups)
             run_in_thread(
                 self, inspect_package_groups, archive, profile,
-                on_done=lambda groups: self._on_gb_package_groups(
-                    payload, groups),
+                on_done=inspected,
                 on_error=lambda message: self._on_gb_package_error(message))
             return
         self._on_gb_package_groups(payload, [{
@@ -6371,7 +6533,7 @@ class MainWindow(QMainWindow):
         for item in payloads:
             archive = item.get("archive") or ""
             profile = item.get("profile") or {}
-            if os.path.splitext(archive)[1].lower() == ".zip":
+            if os.path.splitext(archive)[1].lower() in (".zip", ".7z"):
                 result.append(inspect_package_groups(archive, profile))
             elif is_recomp_module(profile):
                 raise ValueError("Recomp Modules require ZIP archives.")
@@ -6480,6 +6642,11 @@ class MainWindow(QMainWindow):
         context = payload.get("context") or {}
         update_mod_id = context.get("update_mod_id")
         wanted_id = str(context.get("gb_group_id") or "")
+        exclusive = bool(groups) and not update_mod_id and \
+            groups_are_alternatives(groups)
+        if exclusive:
+            # an update already knows its folder; a bundle picks one of N
+            groups = [dict(group, default_enabled=False) for group in groups]
         if wanted_id:
             selected = [group for group in groups
                         if str(group.get("id")) == wanted_id]
@@ -6497,7 +6664,7 @@ class MainWindow(QMainWindow):
                      for group in groups)):
             dialog = GameBananaPackageDialog(
                 payload.get("profile") or {}, groups, self,
-                single_selection=bool(update_mod_id))
+                single_selection=bool(update_mod_id) or exclusive)
             accepted = dialog.exec() == QDialog.Accepted
             selected = dialog.selected_groups
             dialog.deleteLater()
@@ -6510,6 +6677,10 @@ class MainWindow(QMainWindow):
                 group["generate_manifest"] = (
                     group.get("install_kind") != "module"
                     and not group.get("has_manifest", False))
+        elif exclusive:
+            for group in selected:
+                # one stable folder per mod, the variant lives in the record
+                group["exclusive"] = True
         return selected
 
     def _on_gb_package_error(self, message):

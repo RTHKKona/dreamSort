@@ -20,13 +20,52 @@ from .ui.theme import apply_theme, configure_high_dpi
 
 SERVER_NAME = "dreamsort-single-instance"
 PROTO_PREFIX = "drmsrt:"
+GREETING_TIMEOUT_MS = 1200
+
+
+def _greet(socket, window):
+    # the second instance decides on this line alone, so it must be sent before the window gets a chance to process the payload
+    app = QApplication.instance()
+    platform = app.platformName() if app is not None else "?"
+    visible = 1 if window is not None and window.isVisible() else 0
+    line = "ready pid=%d visible=%d platform=%s\n" % (
+        os.getpid(), visible, platform)
+    socket.write(line.encode())
+    socket.flush()
+
+
+def _live_greeting(greeting):
+    # stop eating my window you rat
+    if not greeting.startswith("ready "):
+        return False
+    fields = {}
+    for part in greeting.split()[1:]:
+        key, _, value = part.partition("=")
+        fields[key] = value
+    if fields.get("visible") == "0":
+        return False
+    return fields.get("platform") not in ("offscreen", "minimal")
 
 
 def _send_to_existing(url):
-    # hand the url to the running instance, if any
+    # hand the url to a running instance that actually has a window
     socket = QLocalSocket()
     socket.connectToServer(SERVER_NAME)
     if not socket.waitForConnected(600):
+        return False
+    # a healthy instance greets at once; a headless or hung one never does
+    if not socket.waitForReadyRead(GREETING_TIMEOUT_MS):
+        socket.abort()
+        if sys.stderr is not None:
+            print("dreamSort: existing instance is not answering; starting a "
+                  "new one", file=sys.stderr)
+        return False
+    greeting = bytes(socket.readAll()).decode("utf-8", "replace").strip()
+    if not _live_greeting(greeting):
+        socket.abort()
+        if sys.stderr is not None:
+            print("dreamSort: existing instance is headless (%s); starting a "
+                  "new one" % greeting, file=sys.stderr)
         return False
     if url:
         socket.write(url.encode("utf-8"))
@@ -34,6 +73,19 @@ def _send_to_existing(url):
         socket.waitForBytesWritten(600)
     socket.disconnectFromServer()
     return True
+
+
+def _accept_connection(window, server):
+    # greet first so a new launch can tell a live window from a zombie pipe
+    socket = server.nextPendingConnection()
+    if socket is None:
+        return
+    _greet(socket, window)
+    window.attach_protocol_connection(socket)
+    if window.isMinimized():
+        window.showNormal()
+    window.raise_()
+    window.activateWindow()
 
 
 def _native_error(title, text):
@@ -108,8 +160,10 @@ def main(argv=None):
         if server.listen(SERVER_NAME):
             app_logging.debug("Single-instance server listening")
         else:
-            app_logging.warning("Single-instance server failed: %s",
-                                server.errorString())
+            # another process holds the pipe; keep going with a window anyway
+            app_logging.warning(
+                "Single-instance server failed (%s); another instance may be "
+                "headless", server.errorString())
 
         window = MainWindow()
         app_logging.info("Main window built (+%.0f ms)", _elapsed(started))
@@ -122,8 +176,7 @@ def main(argv=None):
             app_logging.warning("Could not sweep update leftovers: %s", exc)
         window._local_server = server
         server.newConnection.connect(
-            lambda: window.attach_protocol_connection(
-                server.nextPendingConnection()))
+            lambda: _accept_connection(window, server))
         if url:
             window.enqueue_protocol_url(url)
         window.show()

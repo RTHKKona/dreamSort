@@ -79,7 +79,7 @@ class GameBananaCatalogUiTests(unittest.TestCase):
         self.assertEqual(
             [dialog.results.horizontalHeaderItem(column).text()
              for column in range(dialog.results.columnCount())],
-            ["Preview", "Mod", "File size", "Updated"])
+            ["Preview", "Mod", "File size", "Category", "Updated"])
         self.assertTrue(all(
             header.sectionResizeMode(column)
             == QHeaderView.ResizeMode.Interactive
