@@ -3,6 +3,7 @@ import posixpath
 
 from ..helpers.archive import (ArchiveSafetyError, MAX_ENTRIES, list_members,
                                read_members)
+from ..helpers.layout import sanitize_name
 from ..manifest_files import is_manifest_name, is_root_manifest
 from ..rules.manifest import parse_manifest_text
 
@@ -252,6 +253,38 @@ def groups_are_alternatives(groups):
     pages = [str(manifest.get("page_url") or "").strip()
              for manifest in manifests]
     return bool(all(pages)) and len(set(pages)) == 1
+
+
+def batch_holds_separate_mods(groups):
+    # several files from one page are whole mods of their own when each
+    # archive carries its own root manifest; parts share one identity or
+    # carry none at all, and those still belong in a single folder
+    if len(groups or ()) < 2:
+        return False
+    ids = [str((group.get("manifest") or {}).get("id") or "").strip()
+           for group in groups]
+    return all(ids) and len(set(ids)) == len(ids)
+
+
+def separate_mod_name(profile_name, name, group, taken):
+    # one folder per mod: prefer the name this file would get on its own,
+    # fall back to the part's own manifest name, then number it
+    manifest_name = str((group.get("manifest") or {}).get("name")
+                        or "").strip()
+    candidates = [name]
+    if manifest_name and manifest_name != name:
+        if group.get("exclusive") or name == profile_name:
+            candidates.insert(0, manifest_name)
+        else:
+            candidates.append(manifest_name)
+    for candidate in candidates:
+        if sanitize_name(candidate) not in taken:
+            return candidate
+    base = candidates[0]
+    suffix = 2
+    while sanitize_name("%s (%d)" % (base, suffix)) in taken:
+        suffix += 1
+    return "%s (%d)" % (base, suffix)
 
 
 def exclusive_bundle_names(path):

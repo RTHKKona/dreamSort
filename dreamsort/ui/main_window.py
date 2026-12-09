@@ -34,7 +34,10 @@ from ..gamebanana.links import (
     build_record, gamebanana_records, read_record, update_record, write_record,
 )
 from ..gamebanana import profiles as gb_profiles
-from ..gamebanana.packages import inspect_package_groups, groups_are_alternatives
+from ..gamebanana.packages import (batch_holds_separate_mods,
+                                   groups_are_alternatives,
+                                   inspect_package_groups,
+                                   separate_mod_name)
 from ..gamebanana.service import GameBananaService
 from ..gamebanana.policy import (
     generated_manifest_metadata, is_recomp_module, mode_for_profile,
@@ -55,7 +58,7 @@ from ..rules import store as rules_store
 from ..rules.model import ModRules, clean_folder
 from ..rules.versions import satisfies
 from ..helpers.files import is_process_running, open_in_file_explorer
-from ..helpers.layout import is_mode_mismatch
+from ..helpers.layout import is_mode_mismatch, sanitize_name
 from ..install.commit import STAGING_PREFIX, recover_interrupted, sweep_dir
 from ..launchers import launch_eden, launch_recomp, launch_ryujinx
 from ..launchers import exit_codes
@@ -3853,13 +3856,20 @@ class DreamSortView(QWidget):
         update_dir = gb_meta.get("update_dir")
         if update_dir and not os.path.isdir(update_dir):
             raise FileNotFoundError("The mod folder to update was not found.")
-        # gamebanana archives have to carry a manifest, a github release
-        # is whatever the author attached
-        require_manifest = bool(record and record.get("gb_mod_id"))
+        payloads = gb_meta.get("batch_payloads") or []
+        # a batch of whole mods stays a batch of folders: folding them into
+        # one would bury every mod behind the first one's manifest
+        separate = (bool(payloads) and not update_dir
+                    and batch_holds_separate_mods(
+                        gb_meta.get("batch_groups") or []))
+        used_names = set()
         jobs = []
         handled = False
         for item_index, item in enumerate(items):
             item = item.strip().strip('"')
+            payload = (payloads[item_index]
+                       if separate and item_index < len(payloads) else None)
+            item_record = (payload or {}).get("record") or record
             if not os.path.exists(item):
                 dialogs.error(self, "Install", "Path not found:\n%s"
                               % redact_path(item))
@@ -3921,7 +3931,7 @@ class DreamSortView(QWidget):
                     raise ValueError(
                         "Recomp Modules can only be installed in MHGU Recomp "
                         "mode.")
-                group_record = dict(record) if record else None
+                group_record = dict(item_record) if item_record else None
                 if group_record is not None:
                     # a fresh install re-decides this; only _on_install_finished
                     # sets it back when the new files are trimmed
@@ -3954,9 +3964,14 @@ class DreamSortView(QWidget):
                         continue
                 else:
                     commit_target = group_target
-                    display_name = profile.get("name") or dest_name
+                    profile_name = profile.get("name") or dest_name
+                    display_name = profile_name
                     if group_name != "Mod principal" and not group.get("exclusive"):
                         display_name = "%s - %s" % (display_name, group_name)
+                    if separate:
+                        display_name = separate_mod_name(
+                            profile_name, display_name, group, used_names)
+                        used_names.add(sanitize_name(display_name))
                     commit_name = display_name
                     destination = os.path.join(group_target, commit_name)
                     if os.path.exists(destination):
@@ -3974,12 +3989,16 @@ class DreamSortView(QWidget):
                     "src": item,
                     "dest": staging,
                     "label": commit_name,
-                    "entry_id": gb_meta.get("entry_id"),
+                    "entry_id": ((payload or {}).get("entry_id")
+                                 or gb_meta.get("entry_id")),
                     "trimmed": (install_kind != "module"
                                 and item in (context.get("trimmed_items")
                                              or ())),
-                    "require_manifest": (require_manifest
-                                         and install_kind != "module"),
+                    "require_manifest": (
+                        # gamebanana archives have to carry a manifest, a
+                        # github release is whatever the author attached
+                        bool(item_record and item_record.get("gb_mod_id"))
+                        and install_kind != "module"),
                     "allow_scripts": bool(context.get("allow_scripts")),
                     "member_prefix": group.get("member_prefix") or "",
                     "member_paths": group.get("member_paths"),
@@ -4006,7 +4025,7 @@ class DreamSortView(QWidget):
                     },
                 })
 
-        if gb_meta.get("batch_payloads") and jobs:
+        if gb_meta.get("batch_payloads") and jobs and not separate:
             if len(jobs) != len(items):
                 raise ValueError("Every selected update archive must be installed.")
             if any(job["commit"]["install_kind"] != jobs[0]["commit"]["install_kind"]

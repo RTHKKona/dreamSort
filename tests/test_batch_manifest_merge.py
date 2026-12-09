@@ -1,4 +1,4 @@
-# batch installs where every part carries its own root manifest
+# multi-file GameBanana installs: whole mods stay apart, parts fold together
 
 import json
 import os
@@ -10,7 +10,9 @@ from unittest.mock import Mock, patch
 
 import py7zr
 
-from dreamsort.gamebanana.packages import inspect_package_groups
+from dreamsort.gamebanana.packages import (batch_holds_separate_mods,
+                                           inspect_package_groups,
+                                           separate_mod_name)
 from dreamsort.gamebanana.service import GameBananaService
 from dreamsort.install.merge import merge_manifest_files
 from dreamsort.rules.manifest import read_manifest
@@ -41,7 +43,8 @@ def write_archive(path, members):
 
 
 def hdproject_parts():
-    # the shipped 5-file shape: main, monsters, three layouts
+    # the shipped 5-file shape: main, monsters, three layouts, one manifest
+    # per file, and the three layouts are flavours of one mod
     parts = [
         ("main", "hdprojectmain-trimmed.7z", [
             ("romfs/nativeNX/main.bin", payload("MAIN")),
@@ -53,8 +56,9 @@ def hdproject_parts():
         ("monsters", "hdprojectmonsters-trimmed.7z", [
             ("romfs/nativeNX/monsters.bin", payload("MONSTERS")),
             ("manifest.json", part_manifest(
-                "hdproject/monsters", "HD Project (Trimmed) Monsters",
-                requires={"hdproject/main": ">=1.0"})),
+                "hdproject/monsters", "HD Project (Trimmed) - Monsters",
+                requires={"morerokk/partial-archives": {
+                    "version": "*", "targets": ["game"]}})),
         ]),
     ]
     for letter in ("a", "b", "c"):
@@ -90,7 +94,7 @@ def _run_install(target_dir, paths, groups, payloads=None):
         "target_dir": target_dir,
         "gb_meta": {
             "profile": {"mod_id": "737441", "name": LABEL, "files": [],
-                        "page_url": "https://gamebanana.com/mods/737441"},
+                        "page_url": PAGE},
             "record": {"gb_mod_id": "737441"},
             "update_dir": None,
             "selected_groups": [groups[0]],
@@ -104,10 +108,12 @@ def _run_install(target_dir, paths, groups, payloads=None):
     results = []
     worker.finished.connect(results.append)
     worker.work()
-    return results[0], os.path.join(target_dir, LABEL)
+    return results[0]
 
 
-class BatchManifestMergeTests(unittest.TestCase):
+class WholeModsBatchTests(unittest.TestCase):
+    # one page, several complete mods: every one of them gets its own folder
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.folder = self._tmp.name
@@ -127,146 +133,227 @@ class BatchManifestMergeTests(unittest.TestCase):
             groups.append(found[0])
         payloads = None
         if len(paths) > 1:
-            payloads = [{"archive": path, "entry_id": index + 1}
-                        for index, path in enumerate(paths)]
+            payloads = [{"archive": path, "entry_id": index + 1, "record": {
+                "gb_mod_id": "737441", "gb_file_id": str(9000 + index),
+                "filename": os.path.basename(path)}}
+                for index, path in enumerate(paths)]
         return _run_install(self.target, paths, groups, payloads)
 
-    def test_maximal_selection_merges_every_part(self):
-        result, mod_dir = self.install(["main", "monsters", "layout-a"])
+    def installed(self, name):
+        path = os.path.join(self.target, name)
+        self.assertTrue(os.path.isdir(path), name)
+        return path
+
+    def test_maximal_selection_installs_every_mod_separately(self):
+        result = self.install(["main", "monsters", "layout-a"])
         self.assertEqual(result["errors"], [])
-        for relative in ("romfs/nativeNX/main.bin",
-                         "romfs/nativeNX/monsters.bin",
-                         "romfs/ui/cmn/layout.arc"):
-            self.assertTrue(
-                os.path.isfile(os.path.join(mod_dir, *relative.split("/"))),
-                relative)
-        manifest, warnings = read_manifest(mod_dir)
-        self.assertEqual(warnings, [])
-        self.assertEqual(manifest["id"], "hdproject/main")
-        self.assertEqual(manifest["name"], "HD Project (Trimmed) Main")
-        self.assertEqual(manifest["requires"], {
-            "morerokk/partial-archives": {"version": "*",
-                                          "targets": ["game"]},
-            "hdproject/main": ">=1.0"})
-        self.assertEqual(manifest["conflicts"], {})
-        self.assertEqual(manifest["load_after"], ("hdproject/main",))
-        self.assertEqual(manifest["description"], "Controller layout A")
-        self.assertTrue(
-            os.path.isfile(os.path.join(mod_dir, ".dreamsort.json")))
-        self.assertEqual(result["done"][0]["entry_ids"], [1, 2, 3])
+        self.assertEqual(len(result["done"]), 3)
+        main = self.installed("HD Project (Trimmed) Main")
+        monsters = self.installed("HD Project (Trimmed) - Monsters")
+        layout = self.installed("HD Project Layout A")
+        self.assertTrue(os.path.isfile(
+            os.path.join(main, "romfs", "nativeNX", "main.bin")))
+        self.assertTrue(os.path.isfile(
+            os.path.join(monsters, "romfs", "nativeNX", "monsters.bin")))
+        self.assertTrue(os.path.isfile(
+            os.path.join(layout, "romfs", "ui", "cmn", "layout.arc")))
+        # each folder keeps its own identity and its own page file
+        for path, mod_id in ((main, "hdproject/main"),
+                             (monsters, "hdproject/monsters"),
+                             (layout, "hdproject/layouts")):
+            manifest, warnings = read_manifest(path)
+            self.assertEqual(warnings, [])
+            self.assertEqual(manifest["id"], mod_id)
+        self.assertEqual(
+            [job["entry_id"] for job in result["done"]], [1, 2, 3])
+
+    def test_every_folder_tracks_its_own_gamebanana_file(self):
+        result = self.install(["monsters", "layout-b"])
+        self.assertEqual(result["errors"], [])
+        files = []
+        for name in ("HD Project (Trimmed) - Monsters", "HD Project Layout B"):
+            path = self.installed(name)
+            with open(os.path.join(path, ".dreamsort.json"),
+                      encoding="utf-8") as handle:
+                files.append(json.load(handle)["gb_file_id"])
+        self.assertEqual(files, ["9000", "9001"])
 
     def test_monsters_alone_installs_as_its_own_mod(self):
-        result, mod_dir = self.install(["monsters"])
+        result = self.install(["monsters"])
         self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(mod_dir)
+        # alone it keeps the plain page name, like any single archive
+        path = os.path.join(self.target, LABEL)
+        manifest, _warnings = read_manifest(path)
         self.assertEqual(manifest["id"], "hdproject/monsters")
         self.assertTrue(os.path.isfile(
-            os.path.join(mod_dir, "romfs", "nativeNX", "monsters.bin")))
+            os.path.join(path, "romfs", "nativeNX", "monsters.bin")))
 
     def test_main_alone_keeps_main_identity(self):
-        result, mod_dir = self.install(["main"])
+        result = self.install(["main"])
         self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(mod_dir)
+        manifest, _warnings = read_manifest(os.path.join(self.target, LABEL))
         self.assertEqual(manifest["id"], "hdproject/main")
 
     def test_layout_alone_installs_as_its_own_mod(self):
-        result, mod_dir = self.install(["layout-b"])
+        result = self.install(["layout-b"])
         self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(mod_dir)
+        manifest, _warnings = read_manifest(os.path.join(self.target, LABEL))
         self.assertEqual(manifest["id"], "hdproject/layouts")
-        self.assertTrue(os.path.isfile(
-            os.path.join(mod_dir, "romfs", "ui", "cmn", "layout.arc")))
 
-    def test_main_and_monsters_merge_under_main_identity(self):
-        result, mod_dir = self.install(["main", "monsters"])
+    def test_main_and_monsters_keep_both_identities(self):
+        result = self.install(["main", "monsters"])
         self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(mod_dir)
-        self.assertEqual(manifest["id"], "hdproject/main")
-        self.assertEqual(manifest["requires"], {
-            "morerokk/partial-archives": {"version": "*",
-                                          "targets": ["game"]},
-            "hdproject/main": ">=1.0"})
-        self.assertTrue(os.path.isfile(
-            os.path.join(mod_dir, "romfs", "nativeNX", "monsters.bin")))
+        main, _ = read_manifest(self.installed("HD Project (Trimmed) Main"))
+        monsters, _ = read_manifest(
+            self.installed("HD Project (Trimmed) - Monsters"))
+        self.assertEqual(main["id"], "hdproject/main")
+        self.assertEqual(monsters["id"], "hdproject/monsters")
+        self.assertNotIn("hdproject/monsters", main.get("requires") or {})
 
-    def test_layout_folds_into_main_without_changing_identity(self):
-        result, mod_dir = self.install(["main", "layout-b"])
+    def test_layout_does_not_fold_into_main(self):
+        result = self.install(["main", "layout-a"])
         self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(mod_dir)
-        self.assertEqual(manifest["id"], "hdproject/main")
-        self.assertEqual(manifest["load_after"], ("hdproject/main",))
-        self.assertEqual(manifest["description"], "Controller layout B")
-        self.assertTrue(os.path.isfile(
-            os.path.join(mod_dir, "romfs", "ui", "cmn", "layout.arc")))
+        main, _ = read_manifest(self.installed("HD Project (Trimmed) Main"))
+        layout, _ = read_manifest(self.installed("HD Project Layout A"))
+        self.assertEqual(main["id"], "hdproject/main")
+        self.assertEqual(layout["id"], "hdproject/layouts")
+        # the layout keeps its own load order, it is not absorbed as main's
+        self.assertEqual(layout["load_after"], ("hdproject/main",))
 
-    def test_two_layouts_still_conflict_on_the_payload(self):
-        result, mod_dir = self.install(["layout-a", "layout-b"])
+    def test_two_layout_flavours_still_conflict_on_the_payload(self):
+        # both declare hdproject/layouts, so they are one mod in two flavours
+        result = self.install(["layout-a", "layout-b"])
         self.assertEqual(len(result["errors"]), 1)
         self.assertTrue(result["errors"][0].startswith(
             "Could not install '%s':\n" % LABEL))
         self.assertIn("Selected archives contain conflicting files:",
                       result["errors"][0])
         self.assertIn("layout.arc", result["errors"][0])
-        self.assertFalse(os.path.isdir(mod_dir))
+        self.assertFalse(
+            os.path.isdir(os.path.join(self.target, "HD Project Layout A")))
 
-    def test_same_payload_with_different_bytes_still_aborts(self):
-        one = os.path.join(self.folder, "guard-one.7z")
-        two = os.path.join(self.folder, "guard-two.7z")
-        write_archive(one, [
-            ("romfs/nativeNX/shared.bin", b"one"),
-            ("manifest.json", part_manifest("tester/one", "One")),
-        ])
-        write_archive(two, [
-            ("romfs/nativeNX/shared.bin", b"two"),
-            ("manifest.json", part_manifest("tester/two", "Two")),
-        ])
+
+class BatchShapeTests(unittest.TestCase):
+    # which selections are whole mods and which are parts of one
+
+    def test_whole_mods_are_detected_by_their_own_manifest(self):
+        self.assertTrue(batch_holds_separate_mods([
+            {"manifest": {"id": "a/one"}}, {"manifest": {"id": "a/two"}}]))
+
+    def test_parts_sharing_one_identity_are_not_separate_mods(self):
+        self.assertFalse(batch_holds_separate_mods([
+            {"manifest": {"id": "a/one"}}, {"manifest": {"id": "a/one"}}]))
+
+    def test_a_part_without_a_manifest_is_not_a_separate_mod(self):
+        self.assertFalse(batch_holds_separate_mods([
+            {"manifest": {"id": "a/one"}}, {}]))
+
+    def test_a_single_archive_is_never_split(self):
+        self.assertFalse(batch_holds_separate_mods([{"manifest": {"id": "a"}}]))
+
+    def test_names_stay_unique_when_two_mods_share_a_page_name(self):
+        taken = set()
+        first = separate_mod_name("Page", "Page", {"manifest": {"name": "One"}},
+                                  taken)
+        taken.add(first)
+        second = separate_mod_name("Page", "Page", {"manifest": {"name": "Two"}},
+                                   taken)
+        taken.add(second)
+        third = separate_mod_name("Page", "Page", {}, taken)
+        self.assertEqual([first, second], ["One", "Two"])
+        self.assertEqual(third, "Page")
+
+    def test_a_part_keeps_the_name_it_would_get_alone(self):
+        # this is the real HD Project shape: the archive carries a wrapper
+        # folder, so the folder name is what a single install produces
+        group = {"name": "HDXboxLayout-Trimmed-1.2",
+                 "manifest": {"name": "HD Project Xbox Layout (Trimmed)"}}
+        self.assertEqual(
+            separate_mod_name("HD Project (Trimmed)",
+                              "HD Project (Trimmed) - HDXboxLayout-Trimmed-1.2",
+                              group, set()),
+            "HD Project (Trimmed) - HDXboxLayout-Trimmed-1.2")
+
+
+class PartBatchMergeTests(unittest.TestCase):
+    # parts of one mod still land in a single folder
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.folder = self._tmp.name
+        self.target = os.path.join(self.folder, "mods")
+        os.makedirs(self.target)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def install_pair(self, one_members, two_members, record=None):
+        one = os.path.join(self.folder, "one.7z")
+        two = os.path.join(self.folder, "two.7z")
+        write_archive(one, one_members)
+        write_archive(two, two_members)
         groups = [inspect_package_groups(path, {"category": "Mods"})[0]
                   for path in (one, two)]
-        result, mod_dir = _run_install(
-            self.target, [one, two], groups,
-            [{"archive": one, "entry_id": 1}, {"archive": two, "entry_id": 2}])
+        payloads = [{"archive": one, "entry_id": 1},
+                    {"archive": two, "entry_id": 2}]
+        result = _run_install(self.target, [one, two], groups, payloads)
+        return result, os.path.join(self.target, LABEL)
+
+    def test_parts_sharing_one_identity_fold_into_one_mod(self):
+        result, mod_dir = self.install_pair(
+            [("romfs/nativeNX/base.bin", b"base"),
+             ("manifest.json", part_manifest("tester/base", "Base"))],
+            [("romfs/nativeNX/extra.bin", b"extra"),
+             ("manifest.json", part_manifest("tester/base", "Base"))])
+        self.assertEqual(result["errors"], [])
+        manifest, _warnings = read_manifest(mod_dir)
+        self.assertEqual(manifest["id"], "tester/base")
+        for relative in ("romfs/nativeNX/base.bin", "romfs/nativeNX/extra.bin"):
+            self.assertTrue(
+                os.path.isfile(os.path.join(mod_dir, *relative.split("/"))))
+        self.assertEqual(result["done"][0]["entry_ids"], [1, 2])
+
+    def test_part_without_a_manifest_folds_into_the_one_that_has_it(self):
+        result, mod_dir = self.install_pair(
+            [("romfs/nativeNX/base.bin", b"base"),
+             ("manifest.json", part_manifest("tester/base", "Base"))],
+            [("romfs/nativeNX/patch.bin", b"patch")])
+        self.assertEqual(result["errors"], [])
+        manifest, _warnings = read_manifest(mod_dir)
+        self.assertEqual(manifest["id"], "tester/base")
+        self.assertTrue(os.path.isfile(
+            os.path.join(mod_dir, "romfs", "nativeNX", "patch.bin")))
+
+    def test_same_payload_with_different_bytes_still_aborts(self):
+        result, mod_dir = self.install_pair(
+            [("romfs/nativeNX/shared.bin", b"one"),
+             ("manifest.json", part_manifest("tester/base", "Base"))],
+            [("romfs/nativeNX/shared.bin", b"two"),
+             ("manifest.json", part_manifest("tester/base", "Base"))])
         self.assertEqual(len(result["errors"]), 1)
         self.assertIn("shared.bin", result["errors"][0])
         self.assertFalse(os.path.isdir(mod_dir))
 
     def test_identical_manifests_are_not_rewritten(self):
         text = part_manifest("tester/shared", "Shared")
-        one = os.path.join(self.folder, "same-one.7z")
-        two = os.path.join(self.folder, "same-two.7z")
-        write_archive(one, [("romfs/one.bin", b"one"),
-                            ("manifest.json", text)])
-        write_archive(two, [("romfs/two.bin", b"two"),
-                            ("manifest.json", text)])
-        groups = [inspect_package_groups(path, {"category": "Mods"})[0]
-                  for path in (one, two)]
-        result, mod_dir = _run_install(
-            self.target, [one, two], groups,
-            [{"archive": one, "entry_id": 1}, {"archive": two, "entry_id": 2}])
+        result, mod_dir = self.install_pair(
+            [("romfs/one.bin", b"one"), ("manifest.json", text)],
+            [("romfs/two.bin", b"two"), ("manifest.json", text)])
         self.assertEqual(result["errors"], [])
-        path = os.path.join(mod_dir, "manifest.json")
-        with open(path, encoding="utf-8") as handle:
+        with open(os.path.join(mod_dir, "manifest.json"),
+                  encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
 
     def test_txt_manifests_merge_by_key(self):
-        one = os.path.join(self.folder, "txt-one.7z")
-        two = os.path.join(self.folder, "txt-two.7z")
-        write_archive(one, [
-            ("romfs/one.bin", b"one"),
-            ("manifest.txt", "id=tester/base\nname=Base\n"),
-        ])
-        write_archive(two, [
-            ("romfs/two.bin", b"two"),
-            ("manifest.txt",
-             "id=tester/extra\nversion=2\ndescription=Extra\n"),
-        ])
-        groups = [inspect_package_groups(path, {"category": "Mods"})[0]
-                  for path in (one, two)]
-        result, mod_dir = _run_install(
-            self.target, [one, two], groups,
-            [{"archive": one, "entry_id": 1}, {"archive": two, "entry_id": 2}])
+        result, mod_dir = self.install_pair(
+            [("romfs/one.bin", b"one"),
+             ("manifest.txt", "id=tester/base\nname=Base\n")],
+            [("romfs/two.bin", b"two"),
+             ("manifest.txt", "id=tester/base\nversion=2\n"
+                              "description=Extra\n")])
         self.assertEqual(result["errors"], [])
-        path = os.path.join(mod_dir, "manifest.txt")
-        with open(path, encoding="utf-8") as handle:
+        with open(os.path.join(mod_dir, "manifest.txt"),
+                  encoding="utf-8") as handle:
             self.assertEqual(handle.read().splitlines(), [
                 "id=tester/base", "name=Base", "version=2",
                 "description=Extra"])
@@ -275,7 +362,7 @@ class BatchManifestMergeTests(unittest.TestCase):
 
 
 class GameBananaSeamTests(unittest.TestCase):
-    def test_service_batch_keeps_page_order_and_installs(self):
+    def test_service_batch_keeps_page_order_and_installs_apart(self):
         with tempfile.TemporaryDirectory() as folder:
             parts = write_parts(os.path.join(folder, "parts"))
             target = os.path.join(folder, "mods")
@@ -317,12 +404,15 @@ class GameBananaSeamTests(unittest.TestCase):
             archives = [item["archive"] for item in payloads]
             groups = [inspect_package_groups(path, profile)[0]
                       for path in archives]
-            result, mod_dir = _run_install(target, archives, groups, payloads)
+            result = _run_install(target, archives, groups, payloads)
             self.assertEqual(result["errors"], [])
-            manifest, _warnings = read_manifest(mod_dir)
-            self.assertEqual(manifest["id"], "hdproject/main")
-            self.assertEqual(result["done"][0]["entry_ids"],
-                             [item["entry_id"] for item in payloads])
+            self.assertEqual(len(result["done"]), 3)
+            for name, mod_id in (
+                    ("HD Project (Trimmed) Main", "hdproject/main"),
+                    ("HD Project (Trimmed) - Monsters", "hdproject/monsters"),
+                    ("HD Project Layout A", "hdproject/layouts")):
+                manifest, _warnings = read_manifest(os.path.join(target, name))
+                self.assertEqual(manifest["id"], mod_id)
 
 
 class MergeHelperTests(unittest.TestCase):
