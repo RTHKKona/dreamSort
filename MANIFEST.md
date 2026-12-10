@@ -29,6 +29,8 @@ load_before=
 
 Formats: `manifest.json`, `manifest.txt`, `mod.txt`, `info.txt`, `mod.json`, `info.json`, `plugin.json`.
 
+Common Options: `fexty12573/forge`, `katt404/katlib`, `purplefinneptuna/purple-lib`, `morerokk/partial-arc-support`
+
 ## Mutual exclusion
 
 `conflicts` is how two mods say they cannot be enabled together; load order never makes them compatible. Either side may declare it, and declaring it on both is the convention:
