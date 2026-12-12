@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,11 @@ def is_process_running(process_name):
                 command, startupinfo=startupinfo, stderr=subprocess.STDOUT
             )
             return process_name.lower() in output.decode(errors="ignore").lower()
-        command = ["pgrep", "-f", process_name]
+        # process name only. -f also matches a path or argument that merely
+        # contains the name, so an editor with the game folder open looks
+        # like the emulator is running and mod updates are blocked.
+        # pgrep patterns are regular expressions, so escape the name.
+        command = ["pgrep", "-x", re.escape(process_name)]
         output = subprocess.check_output(command, stderr=subprocess.STDOUT)
         return output.strip() != b""
     except (subprocess.CalledProcessError, FileNotFoundError):
