@@ -15,7 +15,8 @@ from dreamsort.gamebanana.policy import (
     check_profile, generated_manifest_metadata, mode_for_profile,
     strip_marker, write_generated_manifest,
 )
-from dreamsort.gamebanana.updates import current_files
+from dreamsort.gamebanana.updates import (
+    current_files, pick_installable_file)
 from dreamsort.helpers.archive import ArchiveSafetyError, safe_extract
 
 
@@ -315,6 +316,26 @@ class GameBananaCatalogTests(unittest.TestCase):
         })
 
         self.assertEqual([item["id"] for item in files], ["41", "40"])
+
+    def test_later_versionless_companion_keeps_the_versioned_main(self):
+        # main archive carries the release tag; optional companions were
+        # uploaded seconds later without one (mod 736527, r17)
+        profile = {"files": [
+            {"id": "1915254", "name": "multiplayer-roaming-r17.zip",
+             "date": "1796217558", "version": "r17"},
+            {"id": "1915255", "name": "village-quests-in-hub-r8.zip",
+             "date": "1796217574", "version": ""},
+            {"id": "1877207", "name": "shared-urgent-quests-r2.zip",
+             "date": "1793849032", "version": ""},
+        ]}
+
+        files = current_files(profile)
+        self.assertEqual([item["id"] for item in files], ["1915254"])
+        self.assertEqual(pick_installable_file(profile, None)["id"],
+                         "1915254")
+        self.assertEqual(
+            pick_installable_file(profile, None,
+                                  want_id="1915254")["id"], "1915254")
 
     def test_package_groups_and_selected_zip_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:

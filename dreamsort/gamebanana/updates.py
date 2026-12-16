@@ -44,7 +44,10 @@ def current_files(page):
             date = 0
         return date, file_id
 
-    newest = max(usable, key=key)
+    # the versioned archive is the main release; a versionless companion
+    # uploaded later must not become the grouping anchor
+    versioned = [file for file in usable if _norm(file.get("version"))]
+    newest = max(versioned or usable, key=key)
     newest_version = _norm(newest.get("version"))
     if newest_version:
         current = [file for file in usable
