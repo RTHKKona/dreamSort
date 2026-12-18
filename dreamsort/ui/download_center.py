@@ -1,0 +1,2647 @@
+# download shelf: GameBanana catalog and GitHub releases, swappable layouts
+
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from html import escape
+from string import Template
+
+from PySide6.QtCore import (
+    QBuffer, QByteArray, QEvent, QIODevice, QObject, QRectF, QSize, Qt,
+    QTimer, QUrl, Signal,
+)
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QImageReader,
+    QPainter, QPixmap,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSizePolicy,
+    QSplitter, QSplitterHandle, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+)
+
+from ..gamebanana.client import (
+    GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES,
+)
+from ..gamebanana.policy import check_profile, check_tool_profile, strip_marker
+from ..gamebanana.updates import current_files, current_tool_files
+from ..github import catalog as github_catalog
+from ..github.client import GitHubClient, GitHubError
+from ..github.urls import parse_repo
+from ..storage import read_config, write_config
+from ..workers import run_in_thread, run_worker
+from ..workers.thread_worker import Worker
+from . import dialogs, theme
+from .gamebanana_catalog import _safe_html
+
+PREVIEW_SIZE = QSize(104, 60)
+PREVIEW_ROW_MARGIN = 6
+PREVIEW_COLUMN_MARGIN = 8
+RESULTS_PER_PAGE = 24      # divisible by 2 and 3, so both card grids fill rows exactly
+DEFAULT_COLUMN_WIDTHS = (
+    PREVIEW_SIZE.width() + PREVIEW_COLUMN_MARGIN,
+    230,
+    92,
+    100,
+    105,
+)
+CAROUSEL_INTERVAL_MS = 10000
+CAROUSEL_HEIGHT = 282
+DESC_COLLAPSED_LINES = 4
+OPTIONS_HEIGHT = 92
+SCROLLBAR_SPACE = 10
+LAYOUTS = ("list", "cards2", "cards3")
+LAYOUT_LABELS = (("List", "list"), ("2 columns", "cards2"),
+                 ("3 columns", "cards3"))
+VIEW_DEFAULTS = {"layout": "cards2", "desc_minimised": False,
+                 "gh_source": "", "gb_kind": "mods"}
+_IMAGE_CACHE_LIMIT = QSize(1040, 620)
+
+DIALOG_QSS = Template("""
+QPushButton#segBtn { padding: 4px 14px; border-radius: 6px; }
+QPushButton#segBtn:checked {
+    background: $selectedRow; border-color: $selectedBorder; font-weight: bold;
+}
+QFrame#downloadCard {
+    background: $card; border: 1px solid $cardBorder; border-radius: 8px;
+}
+QFrame#downloadCard:hover { border-color: $borderHover; }
+QFrame#downloadCard[selected="true"] {
+    background: $selectedRow; border: 2px solid $selectedBorder;
+}
+QLabel#cardTitle { background: transparent; font-weight: bold; }
+QLabel#versionBadge {
+    background: $chipBg; border: 1px solid $border; border-radius: 4px;
+    padding: 1px 6px; color: $textMuted; font-size: 10px;
+}
+QLabel#mutedLabel { color: $textMuted; background: transparent; }
+QLabel#sectionHeading {
+    color: $sectionText; font-weight: bold; background: transparent;
+}
+QFrame#railCard {
+    background: $card; border: 1px solid $cardBorder; border-radius: 8px;
+}
+QLabel#railTitle { font-size: 13pt; font-weight: bold; background: transparent; }
+QLabel#railTitle[link="true"] { color: $link; text-decoration: underline; }
+QFrame#carouselFrame {
+    background: $card; border: 1px solid $cardBorder; border-radius: 8px;
+}
+QLabel#carouselImage { background: transparent; }
+QPushButton#carouselArrow {
+    background: rgba(20, 20, 20, 170); color: $text;
+    border: 1px solid $border; border-radius: 15px; padding: 0;
+    font-size: 15pt; font-weight: bold;
+}
+QPushButton#carouselArrow:hover { background: rgba(60, 60, 60, 220); }
+QPushButton#linkBtn {
+    background: transparent; color: $link; border: none; border-radius: 4px;
+    padding: 0 4px; min-height: 0; font-size: 8pt;
+}
+QPushButton#linkBtn:hover { background: $surfaceHover; }
+QListWidget#optionList {
+    background: $surface; border: 1px solid $border; border-radius: 8px;
+    padding: 4px;
+}
+QListWidget#optionList::item { border-radius: 4px; }
+QListWidget#optionList::item:selected { background: $surfaceHover; }
+QLabel#optionRole { background: transparent; font-weight: bold; }
+QLabel#optionRole[disabled="true"] { color: $textDisabled; font-weight: normal; }
+QLabel#optionFile { color: $textMuted; background: transparent; }
+QLabel#optionSize { color: $textMuted; background: transparent; }
+QLabel#optionHeader {
+    color: $textMuted; background: transparent; font-weight: bold;
+}
+QLabel#dividerRule { background: $divider; }
+QScrollBar:vertical {
+    background: transparent; width: 8px; margin: 0px;
+}
+QScrollBar::handle:vertical {
+    background: $scrollHandle; border-radius: 4px; min-height: 24px;
+}
+QScrollBar::handle:vertical:hover { background: $scrollHover; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+QSplitter::handle { background: transparent; }
+QSplitter::handle:hover { background: transparent; }
+""")
+
+
+def format_size(value):
+    try:
+        size = int(value or 0)
+    except (TypeError, ValueError):
+        return ""
+    if size <= 0:
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return "%.1f %s" % (size, unit)
+        size /= 1024
+    return ""
+
+
+def _meta_slot(prefix, value, suffix=""):
+    # one fixed metadata slot: n/a keeps the line shape when a field is missing
+    text = str(value or "").strip()
+    if not text:
+        return "%sn/a" % prefix
+    return "%s%s%s" % (prefix, text, suffix)
+
+
+def read_view_prefs():
+    data = read_config().get("download_view")
+    merged = dict(VIEW_DEFAULTS)
+    if isinstance(data, dict):
+        merged.update({key: data[key] for key in VIEW_DEFAULTS if key in data})
+    return merged
+
+
+def write_view_prefs(prefs):
+    config = read_config()
+    config["download_view"] = dict(prefs)
+    write_config(config)
+
+
+def read_github_sources():
+    custom = []
+    for item in read_config().get("github_sources") or []:
+        if isinstance(item, dict) and item.get("owner") and item.get("repo"):
+            custom.append({
+                "owner": str(item["owner"]),
+                "repo": str(item["repo"]),
+                "name": str(item.get("name") or item["repo"]),
+                "kind": "mod",
+                "builtin": False,
+            })
+    return [dict(source) for source in github_catalog.BUILTIN_SOURCES] + custom
+
+
+def write_custom_sources(sources):
+    custom = [{"owner": source["owner"], "repo": source["repo"],
+               "name": source.get("name") or source["repo"]}
+              for source in sources if not source.get("builtin")]
+    config = read_config()
+    config["github_sources"] = custom
+    write_config(config)
+
+
+def _repolish(widget):
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
+
+
+def _clear_card_rows(layout):
+    while layout.count():
+        entry = layout.takeAt(0)
+        widget = entry.widget()
+        if widget is not None:
+            widget.setParent(None)
+            widget.deleteLater()
+
+
+def _fill_card_rows(layout, host_widget, cards, columns, spacing,
+                    viewport_width, empty_text=""):
+    # one row widget per grid row; a partial last row splits the full width
+    old = []
+    while layout.count():
+        entry = layout.takeAt(0)
+        widget = entry.widget()
+        if widget is not None:
+            widget.setParent(None)
+            old.append(widget)
+    layout.setSpacing(spacing)
+    host = viewport_width if viewport_width >= 80 else 680
+    avail = host - 4 - SCROLLBAR_SPACE
+    full_width = max(120, (avail - spacing * (columns - 1)) // columns)
+    if not cards and empty_text:
+        label = QLabel(empty_text, host_widget)
+        label.setObjectName("mutedLabel")
+        label.setAlignment(Qt.AlignCenter)
+        label.setMinimumHeight(140)
+        layout.addWidget(label)
+    for start in range(0, len(cards), columns):
+        row_cards = cards[start:start + columns]
+        row = QWidget(host_widget)
+        row_box = QHBoxLayout(row)
+        row_box.setContentsMargins(0, 0, 0, 0)
+        row_box.setSpacing(spacing)
+        width = (full_width if len(row_cards) == columns else
+                 max(120, (avail - spacing * (len(row_cards) - 1))
+                     // len(row_cards)))
+        for card in row_cards:
+            card.setParent(row)
+            card.set_card_width(width)
+            row_box.addWidget(card, 1, Qt.AlignTop)
+        layout.addWidget(row)
+    layout.addStretch(1)
+    for widget in old:
+        widget.deleteLater()
+
+
+class _ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class _ImageWorker(Worker):
+    def __init__(self, client, keys):
+        super().__init__(None)
+        self.client = client
+        self.keys = keys
+
+    def work(self):
+        def download(key):
+            url, limit = key
+            try:
+                data = self.client.fetch_image(url, max_bytes=limit)
+                _image_from_bytes(data, QSize(64, 64))
+                return key, data, ""
+            except (GBError, ValueError) as exc:
+                return key, None, str(exc)
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(download, key) for key in self.keys]
+                for future in as_completed(futures):
+                    self.progress.emit(future.result())
+        except Exception as exc:
+            self.fail(exc)
+            return
+        self.finished.emit(None)
+
+
+def _image_from_bytes(data, max_size):
+    buffer = QBuffer()
+    buffer.setData(QByteArray(data))
+    if not buffer.open(QIODevice.ReadOnly):
+        raise ValueError("The image could not be opened.")
+    reader = QImageReader(buffer)
+    reader.setAutoTransform(True)
+    image_size = reader.size()
+    if image_size.isValid():
+        reader.setScaledSize(image_size.scaled(max_size, Qt.KeepAspectRatio))
+    image = reader.read()
+    if image.isNull():
+        raise ValueError(reader.errorString() or "The image format is invalid.")
+    return image
+
+
+def _blur_image(image):
+    return image.scaled(5, 3, Qt.IgnoreAspectRatio,
+                        Qt.SmoothTransformation).scaled(
+                            image.size(), Qt.IgnoreAspectRatio,
+                            Qt.SmoothTransformation)
+
+
+def _cover_pixmap(image, width, height, radius=6):
+    if image is None or image.isNull() or width <= 0 or height <= 0:
+        return QPixmap()
+    scaled = image.scaled(width, height, Qt.KeepAspectRatioByExpanding,
+                          Qt.SmoothTransformation)
+    x = max(0, (scaled.width() - width) // 2)
+    y = max(0, (scaled.height() - height) // 2)
+    cropped = scaled.copy(x, y, width, height)
+    out = QPixmap(width, height)
+    out.fill(Qt.transparent)
+    from PySide6.QtGui import QPainter, QPainterPath
+    from PySide6.QtCore import QRectF
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
+    painter.setClipPath(path)
+    painter.drawImage(0, 0, cropped)
+    painter.end()
+    return out
+
+
+class _ModCard(QFrame):
+    clicked = Signal(str)
+
+    def __init__(self, mod_id, title, parent=None):
+        super().__init__(parent)
+        self.mod_id = str(mod_id)
+        self._title_text = str(title or "")
+        self._image = None
+        self._loading = False
+        self._card_width = 240
+        self.setObjectName("downloadCard")
+        self.setProperty("selected", "false")
+        self.setCursor(Qt.PointingHandCursor)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        self.image = QLabel(self)
+        self.image.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.image)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.title = QLabel(self)
+        self.title.setObjectName("cardTitle")
+        font = self.title.font()
+        font.setBold(True)
+        self.title.setFont(font)
+        row.addWidget(self.title, 1)
+        self.version = QLabel(self)
+        self.version.setObjectName("versionBadge")
+        self.version.setVisible(False)
+        row.addWidget(self.version, 0, Qt.AlignVCenter)
+        layout.addLayout(row)
+        self.set_card_width(240)
+
+    def set_card_width(self, width):
+        width = max(120, int(width))
+        image_height = max(48, round((width - 16) * 9 / 16))
+        self._card_width = width
+        self.setFixedSize(width, image_height + 46)
+        self.image.setFixedSize(width - 16, image_height)
+        metrics = QFontMetrics(self.title.font())
+        self.title.setText(metrics.elidedText(
+            self._title_text, Qt.ElideRight, max(width - 16 - 62, 24)))
+        self._apply_image()
+
+    def set_version(self, version):
+        text = str(version or "").strip()
+        if text:
+            badge = text if text[:1].lower() == "v" else "v" + text
+        else:
+            badge = "n/a"
+        self.version.setText(badge)
+        self.version.setVisible(True)
+
+    def set_image(self, image):
+        self._image = image
+        self._loading = False
+        self._apply_image()
+
+    def set_loading(self, loading):
+        self._loading = bool(loading)
+        self._apply_image()
+
+    def _apply_image(self):
+        if self._image is not None and not self._image.isNull():
+            self.image.setText("")
+            self.image.setPixmap(_cover_pixmap(
+                self._image, self.image.width(), self.image.height()))
+            return
+        self.image.setPixmap(QPixmap())
+        self.image.setText("Loading…" if self._loading else "—")
+
+    def set_selected(self, selected):
+        value = "true" if selected else "false"
+        if self.property("selected") != value:
+            self.setProperty("selected", value)
+            _repolish(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit(self.mod_id)
+        super().mousePressEvent(event)
+
+
+class ImageCarousel(QFrame):
+    image_clicked = Signal(int)
+    index_changed = Signal(int, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("carouselFrame")
+        self.setFixedHeight(CAROUSEL_HEIGHT + 2)
+        self._pixmaps = []
+        self._index = 0
+        self._image = _ClickableLabel(self)
+        self._image.setObjectName("carouselImage")
+        self._image.setAlignment(Qt.AlignCenter)
+        self._image.clicked.connect(
+            lambda: self.image_clicked.emit(self._index))
+        self._prev = QPushButton("‹", self)
+        self._prev.setObjectName("carouselArrow")
+        self._next = QPushButton("›", self)
+        self._next.setObjectName("carouselArrow")
+        for button in (self._prev, self._next):
+            button.setFixedSize(30, 30)
+            button.setCursor(Qt.PointingHandCursor)
+        self._prev.clicked.connect(lambda: self._step(-1))
+        self._next.clicked.connect(lambda: self._step(1))
+        self._timer = QTimer(self)
+        self._timer.setInterval(CAROUSEL_INTERVAL_MS)
+        self._timer.timeout.connect(lambda: self._step(1))
+        self._update_nav()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._layout_children()
+        self._render()
+
+    def _layout_children(self):
+        width, height = self.width(), self.height()
+        self._image.setGeometry(1, 1, max(width - 2, 10),
+                                max(height - 2, 10))
+        middle = (height - 30) // 2
+        self._prev.move(8, middle)
+        self._next.move(max(width - 38, 8), middle)
+
+    def set_pixmaps(self, pixmaps):
+        self._pixmaps = [pixmap for pixmap in pixmaps
+                         if pixmap is not None and not pixmap.isNull()]
+        self._index = 0
+        self._update_nav()
+        self._render()
+        self.index_changed.emit(self._index, len(self._pixmaps))
+        self._restart_timer()
+
+    def count(self):
+        return len(self._pixmaps)
+
+    def current_index(self):
+        return self._index
+
+    def _step(self, delta):
+        if len(self._pixmaps) < 2:
+            return
+        self._index = (self._index + delta) % len(self._pixmaps)
+        self._render()
+        self.index_changed.emit(self._index, len(self._pixmaps))
+        self._restart_timer()
+
+    def _render(self):
+        size = self._image.size()
+        if not self._pixmaps or size.width() < 10 or size.height() < 10:
+            self._image.setPixmap(QPixmap())
+            return
+        self._image.setPixmap(self._pixmaps[self._index].scaled(
+            size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _update_nav(self):
+        many = len(self._pixmaps) > 1
+        self._prev.setVisible(many)
+        self._next.setVisible(many)
+
+    def _restart_timer(self):
+        if len(self._pixmaps) > 1 and self.isVisible():
+            self._timer.start()
+        else:
+            self._timer.stop()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._restart_timer()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._timer.stop()
+
+
+class _ResizeWatcher(QObject):
+    def __init__(self, callback, parent=None):
+        super().__init__(parent)
+        self._callback = callback
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize:
+            self._callback()
+        return False
+
+
+class _PanelDivider(QSplitterHandle):
+    # short tinted grip, so the splitter never reads as a scrollbar thumb
+    GRIP_WIDTH = 3
+    GRIP_LENGTH = 44
+
+    def __init__(self, orientation, parent):
+        super().__init__(orientation, parent)
+        self.setAttribute(Qt.WA_Hover, True)
+        self._hover = False
+
+    def enterEvent(self, event):
+        self._hover = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event):
+        if theme.high_contrast():
+            color = QColor(theme.token("splitterHover"))
+        else:
+            color = QColor(theme.token("textMuted"))
+            color.setAlpha(210 if self._hover else 95)
+        length = min(self.GRIP_LENGTH, max(16, self.height() - 24))
+        rect = QRectF((self.width() - self.GRIP_WIDTH) / 2.0,
+                      (self.height() - length) / 2.0,
+                      self.GRIP_WIDTH, length)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        radius = self.GRIP_WIDTH / 2.0
+        painter.drawRoundedRect(rect, radius, radius)
+
+
+class _PanelSplitter(QSplitter):
+    def createHandle(self):
+        return _PanelDivider(self.orientation(), self)
+
+
+class GameBananaPane(QWidget):
+    add_requested = Signal(str, list)
+    tool_requested = Signal(str, list)
+    status_changed = Signal(str)
+    options_changed = Signal()
+
+    def __init__(self, parent, client, prefs, save_prefs):
+        super().__init__(parent)
+        self.client = client
+        self.prefs = prefs
+        self._save_prefs = save_prefs
+        self.kind = "tools" if prefs.get("gb_kind") == "tools" else "mods"
+        self._profile = None
+        self._profile_loading = False
+        self._selected_mod_id = ""
+        self._search_generation = 0
+        self._gallery_images = {}
+        self._gallery_urls = {}
+        self._gallery_keys = []
+        self._preview_urls = {}
+        self._image_cache = {}
+        self._image_pending = set()
+        self._size_cache = {}
+        self._all_categories = set()
+        self._items = []
+        self._filtered_items = []
+        self._page = 0
+        self._restricted = False
+        self._queued_count = 0
+        self._status_text = ""
+        self._active_threads = []
+        self._desc_collapsed = bool(prefs.get("desc_minimised", False))
+        self.layout_mode = self._normalised_layout(prefs.get("layout"))
+        self.cards = {}
+        self.results = None
+        self.description = None
+        self.files = None
+        self.title = None
+        self.meta_label = None
+        self.carousel = None
+        self.gallery_scroll = None
+        self.gallery = None
+        self.gallery_layout = None
+        self.gallery_hint = None
+        self.file_hint = None
+        self.desc_toggle = None
+        self.dot_labels = []
+        self.previous_btn = None
+        self.page_label = None
+        self.next_btn = None
+        self._scroll = None
+        self._grid = None
+        self._rail_box = None
+        self._resize_watcher = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        self.kind_group = QButtonGroup(self)
+        self.kind_group.setExclusive(True)
+        self.kind_buttons = {}
+        for index, (label, kind) in enumerate((("Mods", "mods"),
+                                               ("Tools", "tools"))):
+            button = QPushButton(label, self)
+            button.setObjectName("segBtn")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            self.kind_group.addButton(button, index)
+            self.kind_buttons[kind] = button
+            toolbar.addWidget(button)
+        self.kind_buttons[self.kind].setChecked(True)
+        self.kind_group.idClicked.connect(self._kind_selected)
+        self.search_edit = QLineEdit(self)
+        self.search_edit.setPlaceholderText(self._search_placeholder())
+        self.search_edit.returnPressed.connect(self.search)
+        toolbar.addWidget(self.search_edit, 1)
+        self.search_btn = QPushButton("Search", self)
+        self.search_btn.clicked.connect(self.search)
+        toolbar.addWidget(self.search_btn)
+        toolbar.addSpacing(10)
+        toolbar.addWidget(QLabel("Category:", self))
+        self.category = QComboBox(self)
+        self.category.addItem("All categories")
+        self.category.currentIndexChanged.connect(self._apply_filters)
+        toolbar.addWidget(self.category)
+        toolbar.addWidget(QLabel("Order by:", self))
+        self.sort = QComboBox(self)
+        self.sort.addItems(["Recently updated", "Newest", "A–Z", "Z–A",
+                            "File size"])
+        self.sort.currentIndexChanged.connect(self._apply_filters)
+        toolbar.addWidget(self.sort)
+        self.blur_nsfw = QCheckBox("Blur sensitive images", self)
+        self.blur_nsfw.setChecked(True)
+        self.blur_nsfw.toggled.connect(self._refresh_images)
+        toolbar.addWidget(self.blur_nsfw)
+        toolbar.addStretch(1)
+        root.addLayout(toolbar)
+        self._body_holder = QVBoxLayout()
+        self._body_holder.setContentsMargins(0, 0, 0, 0)
+        root.addLayout(self._body_holder, 1)
+        self.body = None
+        self._rebuild_body()
+
+    @staticmethod
+    def _normalised_layout(value):
+        return value if value in LAYOUTS else "cards2"
+
+    def _search_placeholder(self):
+        if self.kind == "tools":
+            return "Search MHGU tools on GameBanana"
+        return "Search MHGU mods on GameBanana"
+
+    def _kind_selected(self, index):
+        kind = "tools" if index == 1 else "mods"
+        if kind == self.kind:
+            return
+        self.kind = kind
+        self.prefs["gb_kind"] = kind
+        if self._save_prefs is not None:
+            self._save_prefs(dict(self.prefs))
+        self.search_edit.setPlaceholderText(self._search_placeholder())
+        # mod and tool ids are separate spaces; never reuse a cached size
+        self._size_cache = {}
+        self.search()
+
+    # layout shell
+
+    def _clear_body(self):
+        if self.body is not None:
+            self._body_holder.removeWidget(self.body)
+            self.body.setParent(None)
+            self.body.deleteLater()
+            self.body = None
+        for name in ("cards",):
+            self.cards = {}
+        self.results = None
+        self.description = None
+        self.files = None
+        self.title = None
+        self.meta_label = None
+        self.carousel = None
+        self.gallery_scroll = None
+        self.gallery = None
+        self.gallery_layout = None
+        self.gallery_hint = None
+        self.file_hint = None
+        self.desc_toggle = None
+        self.dot_labels = []
+        self.previous_btn = None
+        self.page_label = None
+        self.next_btn = None
+        self._scroll = None
+        self._grid = None
+        self._rail_box = None
+
+    def _rebuild_body(self):
+        self._clear_body()
+        self.body = QWidget(self)
+        splitter = _PanelSplitter(Qt.Horizontal, self.body)
+        splitter.setHandleWidth(6)
+        splitter.setChildrenCollapsible(False)
+        if self.layout_mode == "list":
+            self._build_list_body(splitter)
+        else:
+            self._build_cards_body(splitter)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes([760, 520])
+        body_layout = QVBoxLayout(self.body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(splitter)
+        self._body_holder.addWidget(self.body)
+        if self._items:
+            self._render_page(select_mod_id=self._selected_mod_id or None)
+        else:
+            self._update_download_state()
+
+    def _build_pager(self, parent_layout):
+        pager = QHBoxLayout()
+        pager.setSpacing(10)
+        pager.addStretch(1)
+        self.previous_btn = QPushButton("Previous", self.body)
+        self.previous_btn.clicked.connect(lambda: self._change_page(-1))
+        self.previous_btn.setEnabled(False)
+        pager.addWidget(self.previous_btn)
+        self.page_label = QLabel("Page 1 of 1", self.body)
+        pager.addWidget(self.page_label)
+        self.next_btn = QPushButton("Next", self.body)
+        self.next_btn.clicked.connect(lambda: self._change_page(1))
+        self.next_btn.setEnabled(False)
+        pager.addWidget(self.next_btn)
+        pager.addStretch(1)
+        parent_layout.addLayout(pager)
+
+    def _build_cards_body(self, splitter):
+        left = QWidget(splitter)
+        left_box = QVBoxLayout(left)
+        left_box.setContentsMargins(0, 0, 0, 0)
+        left_box.setSpacing(8)
+        self._scroll = QScrollArea(left)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._grid_host = QWidget(self._scroll)
+        self._grid = QVBoxLayout(self._grid_host)
+        self._grid.setContentsMargins(2, 2, 6, 2)
+        self._scroll.setWidget(self._grid_host)
+        left_box.addWidget(self._scroll, 1)
+        self._build_pager(left_box)
+        splitter.addWidget(left)
+        self._resize_watcher = _ResizeWatcher(self._relayout_cards, self)
+        self._scroll.viewport().installEventFilter(self._resize_watcher)
+
+        rail = QWidget(splitter)
+        rail_box = QVBoxLayout(rail)
+        rail_box.setContentsMargins(10, 0, 0, 3)
+        rail_box.setSpacing(8)
+        self._rail_box = rail_box
+        self.carousel = ImageCarousel(rail)
+        self.carousel.image_clicked.connect(self._open_full_at)
+        self.carousel.index_changed.connect(self._carousel_index_changed)
+        rail_box.addWidget(self.carousel)
+
+        dots_row = QHBoxLayout()
+        dots_row.setSpacing(3)
+        self.dot_labels = []
+        for _index in range(12):
+            dot = QLabel("●", rail)
+            dot.setStyleSheet("background: transparent; color: %s;"
+                              % theme.token("divider"))
+            dot.setVisible(False)
+            dots_row.addWidget(dot)
+            self.dot_labels.append(dot)
+        self.gallery_hint = QLabel("", rail)
+        self.gallery_hint.setObjectName("mutedLabel")
+        dots_row.addWidget(self.gallery_hint)
+        dots_row.addStretch(1)
+        rail_box.addLayout(dots_row)
+
+        title_card = QFrame(rail)
+        title_card.setObjectName("railCard")
+        title_box = QVBoxLayout(title_card)
+        title_box.setContentsMargins(12, 8, 12, 8)
+        title_box.setSpacing(2)
+        self.title = _ClickableLabel(title_card)
+        self.title.setObjectName("railTitle")
+        self.title.setProperty("link", "false")
+        self.title.setWordWrap(True)
+        self.title.clicked.connect(self._open_mod_link)
+        title_box.addWidget(self.title)
+        self.meta_label = QLabel("", title_card)
+        self.meta_label.setObjectName("mutedLabel")
+        self.meta_label.setWordWrap(True)
+        title_box.addWidget(self.meta_label)
+        rail_box.addWidget(title_card)
+
+        self._build_description_block(rail, rail_box, with_header=True)
+        rail_box.addLayout(self._options_heading(rail))
+        self.file_hint = QLabel("", rail)
+        self.file_hint.setObjectName("mutedLabel")
+        self.file_hint.setWordWrap(True)
+        rail_box.addWidget(self.file_hint)
+        rail_box.addWidget(self._build_files(rail), 0)
+        self._apply_description_state()
+
+    def _build_description_block(self, rail, rail_box, with_header):
+        if with_header:
+            head = QHBoxLayout()
+            head.setContentsMargins(2, 0, 2, 0)
+            head.addWidget(self._small_caption("Description", rail))
+            head.addStretch(1)
+            self.desc_toggle = QPushButton(rail)
+            self.desc_toggle.setObjectName("linkBtn")
+            self.desc_toggle.setCursor(Qt.PointingHandCursor)
+            self.desc_toggle.clicked.connect(self._toggle_description)
+            head.addWidget(self.desc_toggle)
+            rail_box.addLayout(head)
+        self.description = QTextBrowser(rail)
+        self.description.setOpenLinks(False)
+        self.description.setOpenExternalLinks(False)
+        self.description.setSizePolicy(QSizePolicy.Expanding,
+                                       QSizePolicy.Expanding)
+        rail_box.addWidget(self.description, 0)
+        rail_box.setStretchFactor(self.description, 1)
+
+    def _build_files(self, parent):
+        self.files = QListWidget(parent)
+        self.files.setSelectionMode(QAbstractItemView.NoSelection)
+        self.files.itemChanged.connect(self._update_download_state)
+        self.files.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        return self.files
+
+    def _small_caption(self, text, parent):
+        label = QLabel(text, parent)
+        label.setObjectName("optionHeader")
+        return label
+
+    def _options_heading(self, parent):
+        head = QHBoxLayout()
+        head.setContentsMargins(2, 0, 2, 0)
+        heading = QLabel("Download options", parent)
+        heading.setObjectName("sectionHeading")
+        head.addWidget(heading)
+        head.addStretch(1)
+        return head
+
+    def _build_list_body(self, splitter):
+        self.results = QTableWidget(0, 5, splitter)
+        self.results.setHorizontalHeaderLabels(
+            ("Preview", "Mod", "File size", "Category", "Updated"))
+        self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.results.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.results.verticalHeader().hide()
+        self.results.setIconSize(PREVIEW_SIZE)
+        self.results.verticalHeader().setDefaultSectionSize(
+            PREVIEW_SIZE.height() + PREVIEW_ROW_MARGIN)
+        self.results.verticalHeader().setMinimumSectionSize(
+            PREVIEW_SIZE.height() + PREVIEW_ROW_MARGIN)
+        header = self.results.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(80)
+        for column, width in enumerate(DEFAULT_COLUMN_WIDTHS):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.Interactive)
+            self.results.setColumnWidth(column, width)
+        self.results.itemSelectionChanged.connect(self._selection_changed)
+        left = QWidget(splitter)
+        left_box = QVBoxLayout(left)
+        left_box.setContentsMargins(0, 0, 0, 0)
+        left_box.setSpacing(8)
+        self.results.setParent(left)
+        left_box.addWidget(self.results, 1)
+        self._build_pager(left_box)
+        splitter.addWidget(left)
+
+        details = QWidget(splitter)
+        detail_layout = QVBoxLayout(details)
+        detail_layout.setContentsMargins(10, 0, 0, 3)
+        detail_layout.setSpacing(6)
+        self.title = _ClickableLabel(details)
+        self.title.setTextFormat(Qt.PlainText)
+        self.title.setWordWrap(True)
+        font = self.title.font()
+        font.setBold(True)
+        font.setPointSize(font.pointSize() + 1)
+        self.title.setFont(font)
+        self.title.clicked.connect(self._open_mod_link)
+        detail_layout.addWidget(self.title)
+        self.gallery = QWidget(details)
+        self.gallery_layout = QHBoxLayout(self.gallery)
+        self.gallery_layout.setContentsMargins(2, 2, 2, 2)
+        self.gallery_layout.setSpacing(8)
+        self.gallery_scroll = QScrollArea(details)
+        self.gallery_scroll.setWidgetResizable(True)
+        self.gallery_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded)
+        self.gallery_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.gallery_scroll.setFixedHeight(112)
+        self.gallery_scroll.setWidget(self.gallery)
+        detail_layout.addWidget(self.gallery_scroll)
+        self.gallery_hint = QLabel(
+            "Select a mod to view its images.", details)
+        detail_layout.addWidget(self.gallery_hint)
+        self.description = QTextBrowser(details)
+        self.description.setOpenLinks(False)
+        self.description.setOpenExternalLinks(False)
+        self.description.setMaximumHeight(240)
+        detail_layout.addWidget(self.description, 1)
+        self.file_hint = QLabel("Available downloads", details)
+        detail_layout.addWidget(self.file_hint)
+        detail_layout.addWidget(self._build_files(details), 2)
+        splitter.addWidget(details)
+
+    def set_queued_count(self, count):
+        self._queued_count = count
+        self._update_download_state()
+
+    # status
+
+    def set_status(self, text):
+        self._status_text = str(text or "")
+        self.status_changed.emit(self._status_text)
+
+    def status_text(self):
+        return self._status_text
+
+    def can_add(self):
+        return bool(self._checked_file_ids())
+
+    # search / filter
+
+    def search(self):
+        if not self.search_btn.isEnabled():
+            return
+        self._search_generation += 1
+        self.search_btn.setEnabled(False)
+        self.category.setEnabled(False)
+        self.sort.setEnabled(False)
+        self.blur_nsfw.setEnabled(False)
+        if self.previous_btn is not None:
+            self.previous_btn.setEnabled(False)
+        if self.next_btn is not None:
+            self.next_btn.setEnabled(False)
+        self.set_status("Searching GameBanana…")
+        self._items = []
+        self._filtered_items = []
+        self._clear_cards()
+        if self.results is not None:
+            self.results.setRowCount(0)
+        self._profile = None
+        self._selected_mod_id = ""
+        self.files.clear()
+        self._update_download_state()
+        self._clear_gallery("Select a mod to view its images.")
+        self._gallery_urls = {}
+        search = (self.client.search_tools if self.kind == "tools"
+                  else self.client.search_mods)
+        run_in_thread(self, search, "",
+                      on_done=self._show_results,
+                      on_error=self._show_error)
+
+    def _show_results(self, items):
+        self.search_btn.setEnabled(True)
+        self.category.setEnabled(True)
+        self.sort.setEnabled(True)
+        self.blur_nsfw.setEnabled(True)
+        self._items = items
+        self._all_categories.update(item.get("category") for item in items
+                                    if item.get("category"))
+        selected_category = self.category.currentText()
+        self.category.blockSignals(True)
+        self.category.clear()
+        self.category.addItem("All categories")
+        self.category.addItems(sorted(self._all_categories, key=str.casefold))
+        self.category.setCurrentText(selected_category)
+        self.category.blockSignals(False)
+        self._apply_filters()
+
+    def _apply_filters(self, *_args):
+        category = self.category.currentText()
+        query = self.search_edit.text().strip().casefold()
+        self._filtered_items = [item for item in self._items
+                                if (category == "All categories"
+                                    or item.get("category") == category)
+                                and (not query or query in item.get(
+                                    "searchable", item.get("name", "")).casefold())]
+        order = self.sort.currentText()
+        if order == "Newest":
+            self._filtered_items.sort(
+                key=lambda item: item.get("created_at") or 0, reverse=True)
+        elif order in ("A–Z", "Z–A"):
+            self._filtered_items.sort(
+                key=lambda item: item.get("name", "").casefold(),
+                reverse=order == "Z–A")
+        elif order == "File size":
+            missing = [str(item["mod_id"]) for item in self._filtered_items
+                       if str(item["mod_id"]) not in self._size_cache]
+            if missing:
+                self.search_btn.setEnabled(False)
+                self.category.setEnabled(False)
+                self.sort.setEnabled(False)
+                self.set_status("Loading file sizes for sorting…")
+                run_in_thread(self, self._load_sizes, missing,
+                              on_done=self._finish_size_sort,
+                              on_error=self._show_error)
+                return
+            self._filtered_items.sort(
+                key=lambda item: self._size_cache[str(item["mod_id"])]["size"],
+                reverse=True)
+        else:
+            self._filtered_items.sort(
+                key=lambda item: item.get("modified_at") or 0, reverse=True)
+        self._page = 0
+        self._render_page()
+
+    def _finish_size_sort(self, sizes):
+        self._store_sizes(sizes)
+        self.search_btn.setEnabled(True)
+        self.category.setEnabled(True)
+        self.sort.setEnabled(True)
+        self._apply_filters()
+
+    def _change_page(self, delta):
+        self._page += delta
+        self._render_page()
+
+    # page rendering
+
+    def _render_page(self, select_mod_id=None):
+        count = len(self._filtered_items)
+        pages = max(1, (count + RESULTS_PER_PAGE - 1) // RESULTS_PER_PAGE)
+        self._page = max(0, min(self._page, pages - 1))
+        if self.previous_btn is not None:
+            self.previous_btn.setEnabled(self._page > 0)
+        if self.next_btn is not None:
+            self.next_btn.setEnabled(self._page + 1 < pages)
+        if self.page_label is not None:
+            self.page_label.setText(
+                "Page %d of %d" % (self._page + 1, pages))
+        items = self._filtered_items[
+            self._page * RESULTS_PER_PAGE:(self._page + 1) * RESULTS_PER_PAGE]
+        self._search_generation += 1
+        generation = self._search_generation
+        wanted = str(select_mod_id or "")
+        self._selected_mod_id = ""
+        self._profile = None
+        self.files.clear()
+        self._update_download_state()
+        self._clear_gallery("Select a mod to view its images.")
+        self._gallery_urls = {}
+        self._set_title_state("Select a mod to view its details.", linked=False)
+        if self.meta_label is not None:
+            self.meta_label.setText("")
+        self.description.clear()
+        self._preview_urls = {}
+        if self.layout_mode == "list":
+            self._render_table(items)
+        else:
+            self._render_cards(items)
+        self.set_status("%d results" % count)
+        missing_sizes = [str(item["mod_id"]) for item in items
+                         if str(item["mod_id"]) not in self._size_cache]
+        if missing_sizes:
+            run_in_thread(self, self._load_sizes, missing_sizes,
+                          on_done=lambda result, request_generation=generation:
+                          self._show_sizes(result, request_generation),
+                          on_error=lambda message, request_generation=generation:
+                          self._show_result_error(message, request_generation))
+        self._request_images(self._preview_urls.values(),
+                             MAX_PREVIEW_IMAGE_BYTES)
+        self._refresh_images()
+        if items:
+            target = wanted if any(
+                str(item.get("mod_id")) == wanted for item in items) else str(
+                    items[0].get("mod_id") or "")
+            if target:
+                self._select_mod(target)
+                if self.results is not None:
+                    row = self._find_result_row(target)
+                    if row is not None:
+                        self.results.blockSignals(True)
+                        self.results.selectRow(row)
+                        self.results.blockSignals(False)
+
+    def _render_table(self, items):
+        self.results.setSortingEnabled(False)
+        self.results.setRowCount(len(items))
+        for row, item in enumerate(items):
+            mod_id = str(item.get("mod_id") or "")
+            preview_url = str(item.get("preview_image_url") or "")
+            preview = QTableWidgetItem("Loading…" if preview_url else "—")
+            preview.setData(Qt.UserRole, mod_id)
+            self.results.setItem(row, 0, preview)
+            title = QTableWidgetItem(item.get("name") or "")
+            title.setData(Qt.UserRole, mod_id)
+            self.results.setItem(row, 1, title)
+            cached = self._size_cache.get(mod_id)
+            self.results.setItem(row, 2, QTableWidgetItem(
+                (format_size(cached.get("size")) or "n/a")
+                if cached else "Loading…"))
+            if cached:
+                self.results.item(row, 2).setToolTip(
+                    cached.get("error") or
+                    "Total size of available current-version files")
+            category = QTableWidgetItem(item.get("category") or "n/a")
+            category.setToolTip(str(item.get("category") or ""))
+            self.results.setItem(row, 3, category)
+            self.results.setItem(row, 4,
+                                 QTableWidgetItem(item.get("updated_at") or "n/a"))
+            if mod_id and preview_url:
+                self._preview_urls[mod_id] = preview_url
+        self.results.resizeRowsToContents()
+        for row in range(self.results.rowCount()):
+            self.results.setRowHeight(
+                row, PREVIEW_SIZE.height() + PREVIEW_ROW_MARGIN)
+
+    def _render_cards(self, items):
+        self._clear_cards()
+        cards = []
+        for item in items:
+            mod_id = str(item.get("mod_id") or "")
+            if not mod_id:
+                continue
+            card = _ModCard(mod_id, item.get("name") or "", self._grid_host)
+            card.clicked.connect(self._select_mod)
+            cached = self._size_cache.get(mod_id)
+            if cached:
+                card.set_version(cached.get("version"))
+            preview_url = str(item.get("preview_image_url") or "")
+            if preview_url:
+                self._preview_urls[mod_id] = preview_url
+                card.set_loading(True)
+            self.cards[mod_id] = card
+            cards.append(card)
+        self._card_items = cards
+        self._layout_card_grid()
+
+    def _card_columns(self):
+        return 2 if self.layout_mode == "cards2" else 3
+
+    def _layout_card_grid(self, viewport_width=None):
+        if self._grid is None:
+            return
+        cards = list(self.cards.values())
+        columns = self._card_columns()
+        spacing = 14 if columns == 2 else 12
+        if viewport_width is None:
+            host = self._scroll.viewport().width() if self._scroll else 0
+        else:
+            host = viewport_width
+        _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
+                        host, empty_text="No mods found.")
+
+    def _relayout_cards(self):
+        if self.layout_mode != "list" and self.cards:
+            self._layout_card_grid()
+
+    def _clear_cards(self):
+        self.cards = {}
+        if self._grid is not None:
+            _clear_card_rows(self._grid)
+
+    def _load_sizes(self, mod_ids):
+        fetch = (self.client.fetch_tool_profile if self.kind == "tools"
+                 else self.client.fetch_profile)
+
+        def load(mod_id):
+            try:
+                profile = fetch(mod_id)
+                files = (current_tool_files(profile) if self.kind == "tools"
+                         else current_files(profile))
+                sizes = [int(file.get("size") or 0) for file in files]
+                total = sum(sizes) if sizes and all(sizes) else 0
+                return mod_id, total, str(profile.get("version") or ""), ""
+            except (GBError, TypeError, ValueError) as exc:
+                return mod_id, 0, "", str(exc)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(load, mod_ids))
+
+    def _store_sizes(self, sizes):
+        for entry in sizes:
+            mod_id, size, version, error = entry
+            self._size_cache[mod_id] = {
+                "size": int(size or 0), "version": version, "error": error}
+
+    def _show_sizes(self, sizes, generation):
+        self._store_sizes(sizes)
+        if generation != self._search_generation:
+            return
+        errors = 0
+        for mod_id, size, version, error in sizes:
+            errors += bool(error)
+            if self.results is not None:
+                row = self._find_result_row(mod_id)
+                if row is not None:
+                    self.results.item(row, 2).setText(
+                        format_size(size) or "n/a")
+                    self.results.item(row, 2).setToolTip(
+                        error or
+                        "Total size of available current-version files")
+            card = self.cards.get(mod_id)
+            if card is not None:
+                card.set_version(version)
+        if errors:
+            self.set_status("%d file size(s) could not be loaded." % errors)
+
+    def _find_result_row(self, mod_id):
+        if self.results is None:
+            return None
+        for row in range(self.results.rowCount()):
+            item = self.results.item(row, 1)
+            if item is not None and item.data(Qt.UserRole) == mod_id:
+                return row
+        return None
+
+    # selection and details
+
+    def _selection_changed(self, *_args):
+        if self.results is None:
+            return
+        rows = self.results.selectionModel().selectedRows()
+        if not rows:
+            return
+        mod_id = self.results.item(rows[0].row(), 0).data(Qt.UserRole)
+        if mod_id:
+            self._select_mod(str(mod_id))
+
+    def _select_mod(self, mod_id):
+        mod_id = str(mod_id or "")
+        if not mod_id:
+            return
+        if mod_id == self._selected_mod_id and (
+                self._profile is not None or self._profile_loading):
+            return
+        self._selected_mod_id = mod_id
+        self._profile_loading = True
+        for card in self.cards.values():
+            card.set_selected(card.mod_id == mod_id)
+        self._restricted = next(
+            (item.get("restricted", True) for item in self._filtered_items
+             if str(item.get("mod_id")) == mod_id), True)
+        self.files.clear()
+        self._profile = None
+        self._update_download_state()
+        self._clear_gallery("Loading images…")
+        self._gallery_urls = {}
+        self._set_title_state("Loading mod details…", linked=False)
+        if self.meta_label is not None:
+            self.meta_label.setText("")
+        self.description.clear()
+        fetch = (self.client.fetch_tool_profile if self.kind == "tools"
+                 else self.client.fetch_profile)
+        run_in_thread(self, fetch, mod_id,
+                      on_done=lambda profile, selected_id=mod_id:
+                      self._show_profile(profile, selected_id),
+                      on_error=lambda message,
+                      request_generation=self._search_generation:
+                      self._show_result_error(message, request_generation))
+
+    def _set_title_state(self, text, linked):
+        self.title.setText(text)
+        self.title.setProperty("link", "true" if linked else "false")
+        _repolish(self.title)
+        if linked:
+            self.title.setCursor(Qt.PointingHandCursor)
+            self.title.setToolTip("Open on GameBanana")
+        else:
+            self.title.unsetCursor()
+            self.title.setToolTip("")
+
+    def _open_mod_link(self):
+        if not self._profile or not self._selected_mod_id.isdigit():
+            return
+        host = ("https://gamebanana.com/tools/%s"
+                if self._profile.get("kind") == "tool"
+                else "https://gamebanana.com/mods/%s")
+        QDesktopServices.openUrl(QUrl(host % self._selected_mod_id))
+
+    def _show_profile(self, profile, selected_id):
+        if selected_id != self._selected_mod_id:
+            return
+        self._profile = profile
+        self._profile_loading = False
+        self._restricted = self._restricted or profile.get("restricted", True)
+        self._set_title_state(profile.get("name") or "Unknown mod", linked=True)
+        is_tool = profile.get("kind") == "tool"
+        if self.meta_label is not None:
+            files = (current_tool_files(profile) if is_tool
+                     else current_files(profile))
+            sizes = [int(file.get("size") or 0) for file in files]
+            total = sum(sizes) if sizes and all(sizes) else 0
+            version = profile.get("version") or ""
+            bits = [
+                _meta_slot("by ", profile.get("author")),
+                _meta_slot("", github_catalog_version(version) if version else ""),
+                _meta_slot("", format_size(total) if total else ""),
+                _meta_slot("", profile.get("category")),
+                _meta_slot("Updated ", profile.get("updated_at")),
+            ]
+            self.meta_label.setText(" · ".join(bits))
+        description_html = (
+            profile.get("text") or profile.get("description") or
+            "No description provided.")
+        self.description.setHtml(_safe_html(strip_marker(description_html)))
+        image_urls = profile.get("screenshot_urls") or []
+        if image_urls:
+            self._gallery_urls = {"image-%d" % index: url
+                                  for index, url in enumerate(image_urls)}
+            self._request_images(image_urls, MAX_IMAGE_BYTES)
+            self._refresh_images()
+        else:
+            self._clear_gallery("No images available.")
+        reason = check_tool_profile(profile) if is_tool else check_profile(profile)
+        if reason:
+            self.file_hint.setText(reason)
+            self.set_status(reason)
+            return
+        usable = current_tool_files(profile) if is_tool else current_files(profile)
+        prompt = ("Select one or more files to import:"
+                  if is_tool else "Select one or more files to install:")
+        if self.layout_mode == "list":
+            self.file_hint.setText(prompt)
+        else:
+            self.file_hint.setText(
+                prompt if usable
+                else "No supported archive files are available.")
+        for index, file in enumerate(usable):
+            size = format_size(file.get("size"))
+            label = (file.get("name") or "Unnamed file") + "  ·  " + (size or "n/a")
+            item = QListWidgetItem(label, self.files)
+            item.setData(Qt.UserRole, str(file.get("id") or ""))
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if index == 0 else Qt.Unchecked)
+        if not usable and self.layout_mode == "list":
+            self.file_hint.setText(
+                "No supported archive files are available.")
+        self.set_status("%d results" % len(self._filtered_items))
+        self._update_download_state()
+
+    def _checked_file_ids(self):
+        if self._profile is None or self.files is None:
+            return []
+        return [self.files.item(i).data(Qt.UserRole)
+                for i in range(self.files.count())
+                if self.files.item(i).checkState() == Qt.Checked]
+
+    def _update_download_state(self, *_args):
+        self.options_changed.emit()
+
+    def add_to_queue(self):
+        file_ids = self._checked_file_ids()
+        if not file_ids:
+            return
+        for index in range(self.files.count()):
+            self.files.item(index).setCheckState(Qt.Unchecked)
+        is_tool = (self.kind == "tools"
+                   or (self._profile or {}).get("kind") == "tool")
+        if is_tool:
+            self.tool_requested.emit(self._selected_mod_id, file_ids)
+        else:
+            self.add_requested.emit(self._selected_mod_id, file_ids)
+        self._update_download_state()
+
+    def _show_error(self, message):
+        self.search_btn.setEnabled(True)
+        self.category.setEnabled(True)
+        self.sort.setEnabled(True)
+        self.blur_nsfw.setEnabled(True)
+        self.set_status(str(message))
+
+    def _show_result_error(self, message, generation):
+        if generation == self._search_generation:
+            self._profile_loading = False
+            self.set_status(str(message))
+
+    # images
+
+    def _request_images(self, urls, limit):
+        keys = {(url, limit) for url in urls if url}
+        keys -= self._image_cache.keys()
+        keys -= self._image_pending
+        if not keys:
+            return
+        self._image_pending.update(keys)
+        worker = _ImageWorker(self.client, keys)
+
+        def failed(message):
+            self._image_pending.difference_update(keys)
+            self.set_status(str(message))
+
+        run_worker(self, worker, on_progress=self._image_loaded,
+                   on_error=failed)
+
+    def _image_loaded(self, result):
+        key, data, error = result
+        self._image_pending.discard(key)
+        self._image_cache[key] = (data, error)
+        self._refresh_images()
+        if error and (key[0] in self._preview_urls.values()
+                      or key[0] in self._gallery_urls.values()):
+            self.set_status("An image could not be loaded: %s" % error)
+
+    def _refresh_images(self, *_args):
+        # previews in the grid/table
+        if self.layout_mode == "list" and self.results is not None:
+            for mod_id, url in self._preview_urls.items():
+                data, _error = self._image_cache.get(
+                    (url, MAX_PREVIEW_IMAGE_BYTES), (None, ""))
+                if not data:
+                    continue
+                row = self._find_result_row(mod_id)
+                if row is None:
+                    continue
+                try:
+                    image = _image_from_bytes(data, PREVIEW_SIZE)
+                except ValueError:
+                    continue
+                restricted = next(
+                    (item.get("restricted", True)
+                     for item in self._filtered_items
+                     if str(item.get("mod_id")) == mod_id), True)
+                if restricted and self.blur_nsfw.isChecked():
+                    image = _blur_image(image)
+                preview = self.results.item(row, 0)
+                preview.setText("")
+                preview.setIcon(QIcon(QPixmap.fromImage(image)))
+                preview.setToolTip("Click the mod to view its image gallery.")
+        elif self.cards:
+            for mod_id, card in self.cards.items():
+                url = self._preview_urls.get(mod_id)
+                if not url:
+                    continue
+                data, _error = self._image_cache.get(
+                    (url, MAX_PREVIEW_IMAGE_BYTES), (None, ""))
+                if not data:
+                    continue
+                try:
+                    image = _image_from_bytes(data, QSize(720, 420))
+                except ValueError:
+                    continue
+                restricted = next(
+                    (item.get("restricted", True)
+                     for item in self._filtered_items
+                     if str(item.get("mod_id")) == mod_id), True)
+                if restricted and self.blur_nsfw.isChecked():
+                    image = _blur_image(image)
+                card.set_image(image)
+        self._refresh_gallery()
+
+    def _refresh_gallery(self):
+        if not self._gallery_urls:
+            return
+        images = {}
+        missing = False
+        for key, url in self._gallery_urls.items():
+            cached = self._image_cache.get((url, MAX_IMAGE_BYTES))
+            if cached is None:
+                missing = True
+                continue
+            if cached[0]:
+                images[key] = cached[0]
+        if not images and missing:
+            return
+        if not images:
+            self._clear_gallery("Images could not be loaded.")
+            return
+        self._gallery_images = images
+        self._apply_gallery_images()
+
+    def _apply_gallery_images(self):
+        keys = [key for key in self._gallery_urls if key in self._gallery_images]
+        self._gallery_keys = keys
+        if not keys:
+            return
+        if self.layout_mode == "list":
+            self._build_gallery_thumbnails(keys)
+            return
+        pixmaps = []
+        for key in keys:
+            try:
+                image = _image_from_bytes(self._gallery_images[key],
+                                          _IMAGE_CACHE_LIMIT)
+            except ValueError:
+                continue
+            if self._restricted and self.blur_nsfw.isChecked():
+                image = _blur_image(image)
+            pixmaps.append(QPixmap.fromImage(image))
+        self.carousel.set_pixmaps(pixmaps)
+        if not pixmaps:
+            self._clear_gallery("Images could not be loaded.")
+        else:
+            self.gallery_hint.setText("")
+
+    def _build_gallery_thumbnails(self, keys):
+        while self.gallery_layout.count():
+            entry = self.gallery_layout.takeAt(0)
+            widget = entry.widget()
+            if widget is not None:
+                widget.deleteLater()
+        added = 0
+        for key in keys:
+            try:
+                image = _image_from_bytes(self._gallery_images[key],
+                                          QSize(144, 80))
+            except ValueError:
+                continue
+            if self._restricted and self.blur_nsfw.isChecked():
+                image = _blur_image(image)
+            thumbnail = _ClickableLabel(self.gallery)
+            thumbnail.setPixmap(QPixmap.fromImage(image))
+            thumbnail.setFixedSize(148, 88)
+            thumbnail.setAlignment(Qt.AlignCenter)
+            thumbnail.setCursor(Qt.PointingHandCursor)
+            thumbnail.setToolTip("Click to view the full-size image.")
+            thumbnail.clicked.connect(
+                lambda image_key=key:
+                self._show_full_image(image_key, self._selected_mod_id))
+            self.gallery_layout.addWidget(thumbnail)
+            added += 1
+        self.gallery_layout.addStretch(1)
+        self.gallery_hint.setText(
+            "Click an image to view it larger." if added else
+            "No images available.")
+
+    def _carousel_index_changed(self, index, count):
+        for position, dot in enumerate(self.dot_labels):
+            visible = position < min(count, len(self.dot_labels))
+            dot.setVisible(visible)
+            if visible:
+                colour = (theme.token("accent") if position == index
+                          else theme.token("divider"))
+                dot.setStyleSheet(
+                    "background: transparent; color: %s;" % colour)
+
+    def _clear_gallery(self, hint):
+        self._gallery_images = {}
+        self._gallery_keys = []
+        if self.carousel is not None:
+            self.carousel.set_pixmaps([])
+        if self.gallery_layout is not None:
+            while self.gallery_layout.count():
+                entry = self.gallery_layout.takeAt(0)
+                widget = entry.widget()
+                if widget is not None:
+                    widget.deleteLater()
+        if self.gallery_hint is not None:
+            self.gallery_hint.setText(hint)
+
+    def _open_full_at(self, index):
+        if 0 <= index < len(self._gallery_keys):
+            self._show_full_image(self._gallery_keys[index],
+                                  self._selected_mod_id)
+
+    def _show_full_image(self, image_key, selected_id):
+        if selected_id != self._selected_mod_id:
+            return
+        if self._restricted and self.blur_nsfw.isChecked():
+            self.set_status(
+                "Disable sensitive image blur to view this image.")
+            return
+        data = self._gallery_images.get(image_key)
+        if not data:
+            return
+        try:
+            image = _image_from_bytes(data, QSize(1020, 660))
+        except ValueError as exc:
+            self.set_status(str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self._profile.get("name", "")
+                              if self._profile else "")
+        dialog.resize(1100, 760)
+        layout = QVBoxLayout(dialog)
+        label = QLabel(dialog)
+        label.setAlignment(Qt.AlignCenter)
+        label.setPixmap(QPixmap.fromImage(image))
+        layout.addWidget(label, 1)
+        close = QPushButton("Close", dialog)
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close, 0, Qt.AlignRight)
+        dialog.exec()
+
+    # description minimise
+
+    def _toggle_description(self):
+        self._desc_collapsed = not self._desc_collapsed
+        self.prefs["desc_minimised"] = self._desc_collapsed
+        if self._save_prefs is not None:
+            self._save_prefs(self.prefs)
+        self._apply_description_state()
+
+    def _apply_description_state(self):
+        if self.layout_mode == "list" or self.description is None:
+            return
+        if self._desc_collapsed:
+            metrics = QFontMetrics(self.description.font())
+            self.description.setFixedHeight(
+                metrics.lineSpacing() * DESC_COLLAPSED_LINES + 14)
+            self.desc_toggle.setText("Expand")
+            self._rail_box.setStretchFactor(self.description, 0)
+            self.files.setMinimumHeight(0)
+            self.files.setMaximumHeight(16777215)
+            self._rail_box.setStretchFactor(self.files, 1)
+        else:
+            self.description.setMinimumHeight(60)
+            self.description.setMaximumHeight(16777215)
+            self.desc_toggle.setText("Minimise")
+            self._rail_box.setStretchFactor(self.description, 1)
+            self.files.setFixedHeight(OPTIONS_HEIGHT)
+            self._rail_box.setStretchFactor(self.files, 0)
+
+    def cancel(self):
+        self._search_generation += 1
+        self._selected_mod_id = ""
+        if self.carousel is not None:
+            self.carousel.hide()
+
+
+def github_catalog_version(version):
+    text = str(version or "").strip()
+    if not text:
+        return ""
+    return text if text[:1].lower() == "v" else "v" + text
+
+
+def _inline_markdown(text):
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+    return text
+
+
+def release_notes_html(markdown):
+    # small markdown subset, then the same safe-HTML filter GameBanana uses
+    text = str(markdown or "").replace("\r\n", "\n").replace("\r", "\n")
+    if not text.strip():
+        return ""
+    lines = []
+    in_code = False
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            lines.append("<pre>%s</pre>" % escape(raw))
+            continue
+        if not stripped:
+            continue
+        if re.match(r"^</?(details|summary)\b", stripped):
+            continue
+        heading = re.match(r"^#{1,6}\s+(.*)$", stripped)
+        if heading:
+            lines.append("<h4>%s</h4>" % _inline_markdown(
+                escape(heading.group(1))))
+            continue
+        if stripped.startswith(("- ", "* ")):
+            lines.append("<p>• %s</p>" % _inline_markdown(
+                escape(stripped[2:].strip())))
+            continue
+        if stripped.startswith(">"):
+            stripped = stripped.lstrip("> ").strip()
+        lines.append("<p>%s</p>" % _inline_markdown(escape(stripped)))
+    return _safe_html("\n".join(lines))
+
+
+class GitHubPane(QWidget):
+    github_requested = Signal(object)
+    status_changed = Signal(str)
+    options_changed = Signal()
+
+    def __init__(self, parent, token, sources, save_sources, prefs,
+                 save_prefs):
+        super().__init__(parent)
+        self.token = str(token or "")
+        self.client = GitHubClient(self.token)
+        self.sources = list(sources or [])
+        self._save_sources = save_sources
+        self.prefs = prefs
+        self._save_prefs = save_prefs
+        self._releases = []
+        self._all_releases = []
+        self._source = None
+        self._cover = b""
+        self._selected_tag = ""
+        self._generation = 0
+        self._loading = False
+        self._status_text = ""
+        self._options_preferred_height = OPTIONS_HEIGHT
+        self._option_rows = []
+        self._active_threads = []
+        self._desc_collapsed = bool(prefs.get("desc_minimised", False))
+        self.layout_mode = GameBananaPane._normalised_layout(
+            prefs.get("layout"))
+        self.cards = {}
+        self.results = None
+        self.description = None
+        self.title = None
+        self.meta_label = None
+        self.carousel = None
+        self.file_hint = None
+        self.desc_toggle = None
+        self.desc_head_widgets = []
+        self.notes_box = None
+        self.options = None
+        self.footer = None
+        self.dot_labels = []
+        self.gallery_hint = None
+        self._scroll = None
+        self._grid = None
+        self._grid_host = None
+        self._rail_box = None
+        self._resize_watcher = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
+        toolbar.addWidget(QLabel("Repository:", self))
+        self.repo_combo = QComboBox(self)
+        self.repo_combo.setMinimumWidth(360)
+        toolbar.addWidget(self.repo_combo)
+        self.add_btn = QPushButton("Add repository…", self)
+        self.add_btn.clicked.connect(self._add_repository)
+        toolbar.addWidget(self.add_btn)
+        self.pre_releases = QCheckBox("Include prereleases", self)
+        self.pre_releases.toggled.connect(self._render_releases)
+        toolbar.addWidget(self.pre_releases)
+        toolbar.addStretch(1)
+        root.addLayout(toolbar)
+        self._body_holder = QVBoxLayout()
+        self._body_holder.setContentsMargins(0, 0, 0, 0)
+        root.addLayout(self._body_holder, 1)
+        self.body = None
+        self._fill_source_combo()
+        self._rebuild_body()
+        self._refresh_source_choice()
+
+    # sources
+
+    def _fill_source_combo(self):
+        self.repo_combo.blockSignals(True)
+        self.repo_combo.clear()
+        for source in self.sources:
+            self.repo_combo.addItem("%s — %s/%s" % (
+                source.get("name") or source["repo"],
+                source["owner"], source["repo"]))
+        wanted = str(self.prefs.get("gh_source") or "")
+        index = 0
+        for position, source in enumerate(self.sources):
+            key = "%s/%s" % (source["owner"], source["repo"])
+            if key.lower() == wanted.lower():
+                index = position
+                break
+        if self.sources:
+            self.repo_combo.setCurrentIndex(index)
+        self.repo_combo.blockSignals(False)
+        self._refresh_source_choice()
+
+    def _refresh_source_choice(self):
+        # the checkbox blurb is only useful where prereleases exist
+        source = self.current_source()
+        if source:
+            self.pre_releases.setVisible(True)
+
+    def current_source(self):
+        index = self.repo_combo.currentIndex()
+        if 0 <= index < len(self.sources):
+            return self.sources[index]
+        return None
+
+    def _add_repository(self):
+        url = dialogs.ask_text(
+            self, "Add GitHub Repository",
+            "Paste the repository link (github.com/owner/repo):")
+        if not url:
+            return
+        parsed = parse_repo(url)
+        if not parsed:
+            dialogs.error(self, "Add Repository",
+                          "That does not look like a GitHub repository link.")
+            return
+        for source in self.sources:
+            if (source["owner"].lower() == parsed["owner"].lower()
+                    and source["repo"].lower() == parsed["repo"].lower()):
+                self.repo_combo.setCurrentIndex(self.sources.index(source))
+                return
+        source = {"owner": parsed["owner"], "repo": parsed["repo"],
+                  "name": parsed["repo"], "kind": "mod", "builtin": False}
+        self.sources.append(source)
+        if self._save_sources is not None:
+            self._save_sources(self.sources)
+        self._fill_source_combo()
+        self.repo_combo.setCurrentIndex(len(self.sources) - 1)
+
+    def _on_source_changed(self, _index):
+        source = self.current_source()
+        if source is None:
+            return
+        self.prefs["gh_source"] = "%s/%s" % (source["owner"], source["repo"])
+        if self._save_prefs is not None:
+            self._save_prefs(self.prefs)
+        self.load_repo()
+
+    def start(self):
+        if self.repo_combo.count() and not self._all_releases and \
+                not self._loading:
+            self.load_repo()
+
+    def load_repo(self):
+        source = self.current_source()
+        if source is None:
+            return
+        self._generation += 1
+        self._loading = True
+        generation = self._generation
+        self.set_status("Loading releases…")
+        self._all_releases = []
+        self._releases = []
+        self._clear_cards()
+        if self.results is not None:
+            self.results.setRowCount(0)
+        run_in_thread(
+            self, self._fetch_repo, dict(source),
+            on_done=lambda payload, request_generation=generation:
+            self._show_repo(payload, request_generation),
+            on_error=lambda message, request_generation=generation:
+            self._show_repo_error(message, request_generation))
+
+    def _fetch_repo(self, source):
+        releases = self.client.list_releases(source["owner"], source["repo"])
+        cover = b""
+        try:
+            cover = self._fetch_cover(source["owner"], source["repo"])
+        except Exception:
+            cover = b""
+        return {"source": source, "releases": releases, "cover": cover}
+
+    @staticmethod
+    def _fetch_cover(owner, repo):
+        import urllib.request
+        from ..network import https_context
+        url = "https://opengraph.githubassets.com/1/%s/%s" % (owner, repo)
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "dreamSort (mod manager)"})
+        with urllib.request.urlopen(request, timeout=15,
+                                    context=https_context()) as response:
+            return response.read(2 * 1024 * 1024)
+
+    def _show_repo(self, payload, generation):
+        if generation != self._generation:
+            return
+        self._loading = False
+        self._source = payload["source"]
+        self._all_releases = payload["releases"]
+        self._cover = payload["cover"]
+        self._render_releases()
+
+    def _show_repo_error(self, message, generation):
+        if generation != self._generation:
+            return
+        self._loading = False
+        self.set_status(str(message))
+
+    def _render_releases(self, *_args):
+        include_pre = self.pre_releases.isChecked()
+        self._releases = [release for release in self._all_releases
+                          if include_pre or not release.get("prerelease")]
+        self._releases.sort(key=lambda release: release.get("published_at") or "",
+                            reverse=True)
+        self._selected_tag = ""
+        self._clear_cards()
+        self._render_release_view()
+        self.set_status("%d releases" % len(self._releases))
+        if self._releases:
+            self._select_release(self._releases[0]["tag"])
+        else:
+            self.title.setText("No releases found.")
+            self.meta_label.setText("")
+            self._populate_options(None)
+
+    def _render_release_view(self):
+        source = self._source or {}
+        name = source.get("name") or source.get("repo") or ""
+        if self.layout_mode == "list":
+            self.results.setRowCount(len(self._releases))
+            for row, release in enumerate(self._releases):
+                title = QTableWidgetItem(
+                    release.get("name") or release.get("tag") or "")
+                title.setData(Qt.UserRole, release.get("tag") or "")
+                self.results.setItem(row, 0, title)
+                self.results.setItem(row, 1, QTableWidgetItem(
+                    release.get("tag") or ""))
+                self.results.setItem(row, 2, QTableWidgetItem(
+                    release.get("published_at") or ""))
+                self.results.setItem(row, 3, QTableWidgetItem(
+                    "%d" % len(release.get("assets") or [])))
+            self.results.resizeRowsToContents()
+            return
+        for release in self._releases:
+            tag = release.get("tag") or ""
+            badge = tag + (" · pre" if release.get("prerelease") else "")
+            card = _ModCard(tag, name, self._grid_host)
+            card.set_version(badge)
+            if self._cover:
+                try:
+                    image = _image_from_bytes(self._cover, QSize(720, 420))
+                    card.set_image(image)
+                except ValueError:
+                    pass
+            card.clicked.connect(self._select_release)
+            self.cards[tag] = card
+        self._layout_release_grid()
+
+    def _layout_release_grid(self):
+        if self._grid is None:
+            return
+        cards = list(self.cards.values())
+        columns = 2 if self.layout_mode == "cards2" else 3
+        spacing = 14 if columns == 2 else 12
+        host = self._scroll.viewport().width() if self._scroll else 0
+        _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
+                        host)
+
+    def _relayout_cards(self):
+        if self.layout_mode != "list" and self.cards:
+            self._layout_release_grid()
+
+    def _clear_cards(self):
+        self.cards = {}
+        if self._grid is not None:
+            _clear_card_rows(self._grid)
+
+    # layout shell
+
+    def _clear_body(self):
+        if self.body is not None:
+            self._body_holder.removeWidget(self.body)
+            self.body.setParent(None)
+            self.body.deleteLater()
+            self.body = None
+        self.cards = {}
+        self.results = None
+        self.description = None
+        self.title = None
+        self.meta_label = None
+        self.carousel = None
+        self.file_hint = None
+        self.desc_toggle = None
+        self.notes_box = None
+        self.options = None
+        self.footer = None
+        self.dot_labels = []
+        self.gallery_hint = None
+        self._scroll = None
+        self._grid = None
+        self._grid_host = None
+        self._rail_box = None
+        self._option_rows = []
+
+    def _rebuild_body(self):
+        self._clear_body()
+        self.body = QWidget(self)
+        splitter = _PanelSplitter(Qt.Horizontal, self.body)
+        splitter.setHandleWidth(6)
+        splitter.setChildrenCollapsible(False)
+        if self.layout_mode == "list":
+            left = QWidget(splitter)
+            left_box = QVBoxLayout(left)
+            left_box.setContentsMargins(0, 0, 0, 0)
+            self.results = QTableWidget(0, 4, left)
+            self.results.setHorizontalHeaderLabels(
+                ("Release", "Tag", "Published", "Assets"))
+            self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
+            self.results.setSelectionMode(QAbstractItemView.SingleSelection)
+            self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            self.results.verticalHeader().hide()
+            self.results.horizontalHeader().setStretchLastSection(False)
+            self.results.setColumnWidth(0, 260)
+            self.results.setColumnWidth(1, 110)
+            self.results.setColumnWidth(2, 120)
+            self.results.itemSelectionChanged.connect(
+                self._table_selection_changed)
+            left_box.addWidget(self.results, 1)
+            splitter.addWidget(left)
+        else:
+            left = QWidget(splitter)
+            left_box = QVBoxLayout(left)
+            left_box.setContentsMargins(0, 0, 0, 0)
+            self._scroll = QScrollArea(left)
+            self._scroll.setWidgetResizable(True)
+            self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            host = QWidget(self._scroll)
+            self._grid_host = host
+            self._grid = QVBoxLayout(host)
+            self._grid.setContentsMargins(2, 2, 6, 2)
+            self._scroll.setWidget(host)
+            left_box.addWidget(self._scroll, 1)
+            splitter.addWidget(left)
+            self._resize_watcher = _ResizeWatcher(self._relayout_cards, self)
+            self._scroll.viewport().installEventFilter(self._resize_watcher)
+
+        rail = QWidget(splitter)
+        rail_box = QVBoxLayout(rail)
+        rail_box.setContentsMargins(10, 0, 0, 3)
+        rail_box.setSpacing(8)
+        self._rail_box = rail_box
+        self.carousel = ImageCarousel(rail)
+        self.carousel.image_clicked.connect(lambda _index: None)
+        rail_box.addWidget(self.carousel)
+        dots_row = QHBoxLayout()
+        dots_row.setSpacing(3)
+        self.dot_labels = []
+        for _index in range(12):
+            dot = QLabel("●", rail)
+            dot.setStyleSheet("background: transparent; color: %s;"
+                              % theme.token("divider"))
+            dot.setVisible(False)
+            dots_row.addWidget(dot)
+            self.dot_labels.append(dot)
+        self.gallery_hint = QLabel("", rail)
+        self.gallery_hint.setObjectName("mutedLabel")
+        dots_row.addWidget(self.gallery_hint)
+        dots_row.addStretch(1)
+        self._dots_row = dots_row
+        rail_box.addLayout(dots_row)
+
+        title_card = QFrame(rail)
+        title_card.setObjectName("railCard")
+        title_box = QVBoxLayout(title_card)
+        title_box.setContentsMargins(12, 8, 12, 8)
+        title_box.setSpacing(2)
+        self.title = _ClickableLabel(title_card)
+        self.title.setObjectName("railTitle")
+        self.title.setProperty("link", "true")
+        self.title.setWordWrap(True)
+        self.title.clicked.connect(self._open_release_page)
+        title_box.addWidget(self.title)
+        self.meta_label = QLabel("", title_card)
+        self.meta_label.setObjectName("mutedLabel")
+        self.meta_label.setWordWrap(True)
+        title_box.addWidget(self.meta_label)
+        rail_box.addWidget(title_card)
+
+        # description / release notes, same minimisable box as GameBanana
+        head = QHBoxLayout()
+        head.setContentsMargins(2, 0, 2, 0)
+        self._notes_caption = QLabel("Release notes", rail)
+        self._notes_caption.setObjectName("optionHeader")
+        head.addWidget(self._notes_caption)
+        head.addStretch(1)
+        self.desc_toggle = QPushButton(rail)
+        self.desc_toggle.setObjectName("linkBtn")
+        self.desc_toggle.setCursor(Qt.PointingHandCursor)
+        self.desc_toggle.clicked.connect(self._toggle_description)
+        head.addWidget(self.desc_toggle)
+        rail_box.addLayout(head)
+        self.notes_box = QTextBrowser(rail)
+        self.notes_box.setOpenLinks(False)
+        self.notes_box.setOpenExternalLinks(False)
+        self.notes_box.setSizePolicy(QSizePolicy.Expanding,
+                                     QSizePolicy.Expanding)
+        rail_box.addWidget(self.notes_box, 1)
+        rail_box.setStretchFactor(self.notes_box, 1)
+
+        heading = QLabel("Download options", rail)
+        heading.setObjectName("sectionHeading")
+        rail_box.addWidget(heading)
+        self.file_hint = QLabel("", rail)
+        self.file_hint.setObjectName("mutedLabel")
+        self.file_hint.setWordWrap(True)
+        rail_box.addWidget(self.file_hint)
+        self.options = QListWidget(rail)
+        self.options.setObjectName("optionList")
+        self.options.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.options.setFocusPolicy(Qt.NoFocus)
+        self.options.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        rail_box.addWidget(self.options, 0)
+        self.footer = QLabel("", rail)
+        self.footer.setObjectName("mutedLabel")
+        self.footer.setWordWrap(True)
+        rail_box.addWidget(self.footer)
+
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes([760, 520])
+        body_layout = QVBoxLayout(self.body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(splitter)
+        self._body_holder.addWidget(self.body)
+        self._apply_notes_state()
+        if self._releases:
+            self._render_release_view()
+            if self._selected_tag:
+                self._select_release(self._selected_tag)
+
+    def _toggle_description(self):
+        self._desc_collapsed = not self._desc_collapsed
+        self.prefs["desc_minimised"] = self._desc_collapsed
+        if self._save_prefs is not None:
+            self._save_prefs(self.prefs)
+        self._apply_notes_state()
+
+    def _apply_notes_state(self):
+        if self.layout_mode == "list" or self.notes_box is None:
+            return
+        self.desc_toggle.setText("Expand" if self._desc_collapsed
+                                 else "Minimise")
+        self._fit_rail()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_rail()
+
+    def _fit_rail(self):
+        # options take their natural height first, the notes box gets the rest
+        if self.layout_mode == "list" or self.options is None:
+            return
+        rail = self._rail_box.parentWidget() if self._rail_box else None
+        if rail is None:
+            return
+        available = rail.height()
+        if available <= 0:
+            return
+        other = 0
+        layout = self._rail_box
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget()
+            if widget is None:
+                other += max(item.sizeHint().height(), 0)
+                continue
+            if widget in (self.notes_box, self.options):
+                continue
+            if widget.isHidden():
+                continue
+            if (widget.minimumHeight() == widget.maximumHeight()
+                    and widget.minimumHeight() > 0):
+                other += widget.minimumHeight()
+                continue
+            hint = max(widget.sizeHint().height(),
+                       widget.minimumSizeHint().height(), 0)
+            live = widget.height()
+            if 0 < live < 16000000:
+                other += max(live, widget.minimumHeight())
+            else:
+                other += max(hint, widget.minimumHeight())
+        other += layout.spacing() * max(layout.count() - 1, 0) + 4
+        room = max(OPTIONS_HEIGHT, available - other)
+        metrics = QFontMetrics(self.notes_box.font())
+        collapsed_h = metrics.lineSpacing() * DESC_COLLAPSED_LINES + 14
+        notes_visible = not self.notes_box.isHidden()
+        if self._desc_collapsed:
+            if notes_visible:
+                self.notes_box.setFixedHeight(collapsed_h)
+                room_after = max(OPTIONS_HEIGHT, room - collapsed_h)
+            else:
+                room_after = room
+            self.options.setFixedHeight(room_after)
+        else:
+            notes_min = 46 if notes_visible else 0
+            options_h = min(self._options_preferred_height,
+                            max(OPTIONS_HEIGHT, room - notes_min))
+            self.options.setFixedHeight(options_h)
+            if notes_visible:
+                self.notes_box.setMinimumHeight(46)
+                self.notes_box.setMaximumHeight(16777215)
+
+    def _options_count(self):
+        return len([1 for _row, check in self._option_rows
+                    if check is not None])
+
+    # release selection
+
+    def _table_selection_changed(self):
+        if self.results is None:
+            return
+        rows = self.results.selectionModel().selectedRows()
+        if not rows:
+            return
+        item = self.results.item(rows[0].row(), 0)
+        if item is not None:
+            self._select_release(str(item.data(Qt.UserRole) or ""))
+
+    def _select_release(self, tag):
+        tag = str(tag or "")
+        release = next((item for item in self._releases
+                        if str(item.get("tag") or "") == tag), None)
+        if release is None:
+            return
+        self._selected_tag = tag
+        for card_tag, card in self.cards.items():
+            card.set_selected(card_tag == tag)
+        if self.results is not None:
+            for row in range(self.results.rowCount()):
+                item = self.results.item(row, 0)
+                if item is not None and str(item.data(Qt.UserRole)) == tag:
+                    self.results.blockSignals(True)
+                    self.results.selectRow(row)
+                    self.results.blockSignals(False)
+                    break
+        self._populate_rail(release)
+
+    def _populate_rail(self, release):
+        source = self._source or {}
+        owner, repo = source.get("owner") or "", source.get("repo") or ""
+        name = release.get("name") or ""
+        tag = release.get("tag") or ""
+        if not name or name == tag:
+            name = "%s %s" % (source.get("name") or repo, tag.lstrip("v"))
+        self.title.setText(name)
+        repo_name = "%s/%s" % (owner, repo) if (owner or repo) else ""
+        published = str(release.get("published_at") or "")[:10]
+        bits = [
+            _meta_slot("", repo_name),
+            _meta_slot("", tag),
+            _meta_slot("", published),
+        ]
+        self.meta_label.setText(" · ".join(bits))
+
+        # cover image
+        if self.carousel is not None:
+            if self._cover:
+                try:
+                    image = _image_from_bytes(self._cover, _IMAGE_CACHE_LIMIT)
+                    self.carousel.set_pixmaps([QPixmap.fromImage(image)])
+                    self.gallery_hint.setText("")
+                except ValueError:
+                    self.carousel.set_pixmaps([])
+            else:
+                self.carousel.set_pixmaps([])
+                self.gallery_hint.setText("")
+
+        notes = release_notes_html(release.get("body"))
+        self._notes_caption.setVisible(bool(notes))
+        self.desc_toggle.setVisible(bool(notes))
+        self.notes_box.setVisible(bool(notes))
+        if notes:
+            self.notes_box.setHtml(notes)
+        else:
+            self.notes_box.clear()
+        self._apply_notes_state()
+        QTimer.singleShot(0, self._fit_rail)
+        self._populate_options(release)
+
+    def _populate_options(self, release):
+        self.options.clear()
+        self._option_rows = []
+        if release is None:
+            self.file_hint.setText("")
+            self.file_hint.setVisible(False)
+            self.footer.setText("")
+            self.options_changed.emit()
+            return
+        source = self._source or {}
+        rows = github_catalog.release_options(release, source)
+        preferred = 12
+        for row in rows:
+            item = QListWidgetItem(self.options)
+            widget = QWidget(self.options)
+            widget.setStyleSheet("background: transparent;")
+            box = QHBoxLayout(widget)
+            box.setContentsMargins(6, 3, 8, 3)
+            box.setSpacing(8)
+            if row["role"] == "header":
+                label = QLabel(row["title"], widget)
+                label.setObjectName("optionHeader")
+                box.addWidget(label)
+                item.setSizeHint(QSize(10, 22))
+                preferred += 22
+                self.options.setItemWidget(item, widget)
+                self._option_rows.append((row, None))
+                continue
+            check = QCheckBox(widget)
+            enabled = row["role"] in ("install", "save", "portable")
+            check.setChecked(bool(row.get("checked")) and enabled)
+            check.setEnabled(enabled)
+            check.toggled.connect(self._options_changed)
+            box.addWidget(check, 0, Qt.AlignTop)
+            texts = QVBoxLayout()
+            texts.setSpacing(0)
+            top = QHBoxLayout()
+            top.setSpacing(8)
+            role_label = QLabel(row["title"], widget)
+            role_label.setObjectName("optionRole")
+            role_label.setProperty("disabled", "false" if enabled else "true")
+            top.addWidget(role_label)
+            top.addStretch(1)
+            size_text = format_size(row.get("size") or row.get("source_size"))
+            if row["role"] == "portable":
+                size_text = ("≈ " + size_text) if size_text else ""
+            if size_text:
+                size_label = QLabel(size_text, widget)
+                size_label.setObjectName("optionSize")
+                top.addWidget(size_label)
+            texts.addLayout(top)
+            if row.get("filename"):
+                file_label = QLabel(widget)
+                file_label.setObjectName("optionFile")
+                font = file_label.font()
+                font.setPointSize(max(font.pointSize() - 1, 7))
+                file_label.setFont(font)
+                file_label.setText(QFontMetrics(font).elidedText(
+                    row["filename"], Qt.ElideRight, 420))
+                texts.addWidget(file_label)
+            box.addLayout(texts, 1)
+            item.setSizeHint(QSize(10, 38 if row.get("filename") else 26))
+            preferred += 38 if row.get("filename") else 26
+            self.options.setItemWidget(item, widget)
+            self._option_rows.append((row, check))
+        self._options_preferred_height = max(OPTIONS_HEIGHT, min(preferred, 320))
+        if (source.get("kind") or "mod") == "app":
+            self.file_hint.setText("")
+            self.file_hint.setVisible(False)
+            self.footer.setText(
+                "Saved to dreamSort's downloads folder — nothing is installed. "
+                "Portable folders hold the app at the archive root next to "
+                "empty downloads/ and update_cache/ folders.")
+        else:
+            self.file_hint.setText(
+                "Mod archives install through dreamSort; installers are saved "
+                "only.")
+            self.file_hint.setVisible(True)
+            self.footer.setText(
+                "Installers are saved to dreamSort's downloads folder and "
+                "never run.")
+        self._apply_notes_state()
+        self.options_changed.emit()
+        QTimer.singleShot(0, self._fit_rail)
+
+    def _options_changed(self, *_args):
+        self.options_changed.emit()
+
+    def has_checked(self):
+        return bool(self.selected_requests())
+
+    def selected_requests(self):
+        if self._source is None or not self._selected_tag:
+            return []
+        release = next((item for item in self._releases
+                        if str(item.get("tag") or "") == self._selected_tag),
+                       None)
+        if release is None:
+            return []
+        requests = []
+        for row, check in self._option_rows:
+            if check is None or not check.isEnabled() or not check.isChecked():
+                continue
+            request = self._request_for(row, release, self._source)
+            if request:
+                requests.append(request)
+        return requests
+
+    def add_to_queue(self):
+        requests = self.selected_requests()
+        if not requests:
+            return
+        for _row, check in self._option_rows:
+            if check is None:
+                continue
+            check.blockSignals(True)
+            check.setChecked(False)
+            check.blockSignals(False)
+        self.github_requested.emit(requests)
+        self.options_changed.emit()
+
+    @staticmethod
+    def _request_for(row, release, source):
+        asset = row.get("asset") or {}
+        role = row.get("role")
+        owner = source.get("owner") or ""
+        repo = source.get("repo") or ""
+        tag = release.get("tag") or ""
+        page_url = release.get("html_url") or ""
+        sha256 = github_catalog.sha256_of(asset)
+        display = source.get("name") or repo
+        label = "%s %s — %s" % (display, tag, row.get("title") or "")
+        if role == "install":
+            profile = {
+                "name": display, "author": owner, "version": tag,
+                "page_url": page_url, "mod_id": "", "description": "",
+                "text": "",
+            }
+            record = {
+                "github": {"owner": owner, "repo": repo, "tag": tag,
+                           "asset": asset.get("name") or "",
+                           "linked_at": int(time.time())},
+                "filename": asset.get("name") or "",
+                "version": tag,
+                "page_url": page_url,
+                "installed_at": int(time.time()),
+            }
+            return {"kind": "install", "url": asset.get("url") or "",
+                    "name": asset.get("name") or "", "sha256": sha256,
+                    "size": int(asset.get("size") or 0),
+                    "label": "%s %s" % (display, tag),
+                    "profile": profile, "record": record}
+        if role == "portable":
+            return {"kind": "portable", "url": asset.get("url") or "",
+                    "name": row.get("source_name") or "",
+                    "portable": row.get("filename") or "",
+                    "sha256": sha256,
+                    "size": int(row.get("source_size") or 0),
+                    "label": label}
+        return {"kind": "save", "url": asset.get("url") or "",
+                "name": asset.get("name") or "", "sha256": sha256,
+                "size": int(asset.get("size") or 0), "label": label}
+
+    def _open_release_page(self):
+        release = next((item for item in self._releases
+                        if str(item.get("tag") or "") == self._selected_tag),
+                       None)
+        if release and release.get("html_url"):
+            QDesktopServices.openUrl(QUrl(release["html_url"]))
+
+    def set_status(self, text):
+        self._status_text = str(text or "")
+        self.status_changed.emit(self._status_text)
+
+    def status_text(self):
+        return self._status_text
+
+    def can_add(self):
+        return self.has_checked()
+
+    def cancel(self):
+        self._generation += 1
+        self._selected_tag = ""
+        if self.carousel is not None:
+            self.carousel.hide()
+
+
+class DownloadCenterDialog(QDialog):
+    add_requested = Signal(str, list)
+    tool_requested = Signal(str, list)
+    github_requested = Signal(object)
+
+    def __init__(self, parent, gb_client, github_token="", prefs=None,
+                 save_prefs=None, github_sources=None, save_sources=None):
+        super().__init__(parent)
+        self.prefs = dict(prefs or {})
+        self._save_prefs = save_prefs
+        self._layout = GameBananaPane._normalised_layout(
+            self.prefs.get("layout"))
+        self._queued_count = 0
+        self.setWindowTitle("Mod Downloader")
+        self.setModal(True)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinimizeButtonHint
+                            | Qt.WindowMaximizeButtonHint)
+        self.resize(1320, 840)
+        self.setMinimumSize(1080, 680)
+        self.setStyleSheet(DIALOG_QSS.substitute(**theme.tokens()))
+
+        sources = github_sources if github_sources is not None else [
+            dict(source) for source in github_catalog.BUILTIN_SOURCES]
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(10)
+
+        header = QHBoxLayout()
+        header.setSpacing(6)
+        self.source_group = QButtonGroup(self)
+        self.source_group.setExclusive(True)
+        self.gb_btn = QPushButton("GameBanana", self)
+        self.gh_btn = QPushButton("GitHub", self)
+        for index, button in enumerate((self.gb_btn, self.gh_btn)):
+            button.setObjectName("segBtn")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            self.source_group.addButton(button, index)
+            header.addWidget(button)
+        header.addSpacing(10)
+        header.addStretch(1)
+        layout_label = QLabel("Layout:", self)
+        layout_label.setObjectName("mutedLabel")
+        header.addWidget(layout_label)
+        self.layout_group = QButtonGroup(self)
+        self.layout_group.setExclusive(True)
+        self.layout_buttons = {}
+        for index, (label, mode) in enumerate(LAYOUT_LABELS):
+            button = QPushButton(label, self)
+            button.setObjectName("segBtn")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            self.layout_group.addButton(button, index)
+            self.layout_buttons[mode] = button
+            header.addWidget(button)
+        self.layout_buttons[self._layout].setChecked(True)
+        root.addLayout(header)
+
+        self.stack = QStackedWidget(self)
+        self.gb_pane = GameBananaPane(
+            self.stack, gb_client, self.prefs, self._persist_prefs)
+        self.gh_pane = GitHubPane(
+            self.stack, github_token, sources, save_sources, self.prefs,
+            self._persist_prefs)
+        self.gh_pane.repo_combo.currentIndexChanged.connect(
+            self.gh_pane._on_source_changed)
+        self.stack.addWidget(self.gb_pane)
+        self.stack.addWidget(self.gh_pane)
+        root.addWidget(self.stack, 1)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(12)
+        self.count_label = QLabel("", self)
+        self.count_label.setObjectName("statusLabel")
+        bottom.addWidget(self.count_label)
+        rule = QFrame(self)
+        rule.setObjectName("dividerRule")
+        rule.setFixedSize(1, 16)
+        bottom.addSpacing(4)
+        bottom.addWidget(rule)
+        bottom.addSpacing(4)
+        self.queue_label = QLabel("", self)
+        self.queue_label.setObjectName("mutedLabel")
+        bottom.addWidget(self.queue_label)
+        bottom.addStretch(1)
+        self.queue_btn = QPushButton("Add to queue", self)
+        self.queue_btn.setEnabled(False)
+        self.queue_btn.clicked.connect(self._add_to_queue)
+        bottom.addWidget(self.queue_btn)
+        self.download_btn = QPushButton("Start download queue", self)
+        self.download_btn.setObjectName("primaryBtn")
+        self.download_btn.setEnabled(False)
+        self.download_btn.clicked.connect(self.accept)
+        bottom.addWidget(self.download_btn)
+        close = QPushButton("Close", self)
+        close.clicked.connect(self.reject)
+        bottom.addWidget(close)
+        root.addLayout(bottom)
+
+        self.gb_btn.setChecked(True)
+        self.source_group.idClicked.connect(self._source_selected)
+        self.layout_group.idClicked.connect(self._layout_selected)
+        for pane in (self.gb_pane, self.gh_pane):
+            pane.status_changed.connect(self._pane_status_changed)
+            pane.options_changed.connect(self._refresh_add_button)
+        self.gb_pane.add_requested.connect(self.add_requested.emit)
+        self.gb_pane.tool_requested.connect(self.tool_requested.emit)
+        self.gh_pane.github_requested.connect(self.github_requested.emit)
+        self.gb_pane.set_queued_count(0)
+        self._refresh_add_button()
+
+    def _persist_prefs(self, prefs):
+        data = dict(prefs)
+        self.prefs.clear()
+        self.prefs.update(data)
+        if self._save_prefs is not None:
+            self._save_prefs(data)
+
+    def active_pane(self):
+        return self.gb_pane if self.stack.currentIndex() == 0 else self.gh_pane
+
+    def _source_selected(self, index):
+        self.stack.setCurrentIndex(index)
+        self._pane_status_changed(self.active_pane().status_text())
+        if index == 1:
+            self.gh_pane.start()
+        self._refresh_add_button()
+
+    def _layout_selected(self, index):
+        mode = LAYOUT_LABELS[index][1]
+        if mode == self._layout:
+            return
+        self._layout = mode
+        self.prefs["layout"] = mode
+        if self._save_prefs is not None:
+            self._save_prefs(dict(self.prefs))
+        for pane in (self.gb_pane, self.gh_pane):
+            pane.layout_mode = mode
+            pane._rebuild_body()
+        self._refresh_add_button()
+
+    def _pane_status_changed(self, text):
+        if self.sender() is self.active_pane() or self.sender() is None:
+            self.count_label.setText(str(text or ""))
+
+    def _refresh_add_button(self, *_args):
+        self.queue_btn.setEnabled(bool(self.active_pane().can_add()))
+
+    def _add_to_queue(self):
+        self.active_pane().add_to_queue()
+        self._refresh_add_button()
+
+    def set_queued_count(self, count):
+        # files waiting in the app's downloads queue, fed by the main window
+        self._queued_count = int(count or 0)
+        self.queue_label.setText(
+            "Waiting in downloads queue: %d" % self._queued_count
+            if self._queued_count else "")
+        self.download_btn.setEnabled(self._queued_count > 0)
+        self.gb_pane.set_queued_count(self._queued_count)
+
+    def start(self):
+        self.gb_pane.search()
+        self.gh_pane.start()
+
+    def dispose(self):
+        # Close/reject never reach closeEvent, and deleting the dialog while a
+        # request is in flight destroys its QThread children mid-run (abort).
+        self._cancel_panes()
+        self.hide()
+        if not self._all_threads():
+            self.deleteLater()
+            return
+        for thread, _worker in self._all_threads():
+            thread.finished.connect(self._delete_when_idle)
+
+    def _cancel_panes(self):
+        for pane in (self.gb_pane, self.gh_pane):
+            pane.cancel()
+
+    def _all_threads(self):
+        threads = list(getattr(self, "_active_threads", []))
+        for pane in (self.gb_pane, self.gh_pane):
+            threads.extend(getattr(pane, "_active_threads", []))
+        return threads
+
+    def _delete_when_idle(self):
+        if not self._all_threads():
+            self.deleteLater()
+
+    def closeEvent(self, event):
+        if any(thread.isRunning() for thread, _worker in self._all_threads()):
+            self.count_label.setText("Waiting for the request to finish…")
+            event.ignore()
+            return
+        super().closeEvent(event)
+

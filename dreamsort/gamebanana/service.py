@@ -8,8 +8,11 @@ from PySide6.QtCore import QObject, Signal
 from .. import app_logging
 from ..gamebanana.client import GameBananaClient
 from ..gamebanana.links import build_record
-from ..gamebanana.policy import check_profile
-from ..gamebanana.updates import current_files, known_ids_for, pick_installable_file
+from ..gamebanana.policy import check_profile, check_tool_profile
+from ..gamebanana.updates import (
+    current_files, current_tool_files, known_ids_for, pick_installable_file,
+    pick_tool_file,
+)
 from ..gamebanana.urls import parse_link
 from ..helpers.layout import sanitize_name
 from ..storage import config_path
@@ -50,6 +53,13 @@ class GameBananaService(QObject):
             return
         app_logging.debug("GameBanana link parsed: %s", parsed)
         file_id = parsed.get("file_id")
+        if parsed.get("kind") == "tool" and parsed.get("mod_id"):
+            run_in_thread(self, self.client.fetch_tool_profile,
+                          parsed["mod_id"],
+                          on_done=lambda profile: self._on_tool_profile(
+                              profile, file_id, context),
+                          on_error=self._on_error)
+            return
         if not parsed.get("mod_id"):
             # bare download link, the cdn name is all we get
             run_in_thread(self, self._probe_file, file_id,
@@ -61,6 +71,47 @@ class GameBananaService(QObject):
                       on_done=lambda profile: self._on_profile(
                           profile, file_id, context),
                       on_error=self._on_error)
+
+    def _on_tool_profile(self, profile, file_id=None, context=None):
+        reason = check_tool_profile(profile)
+        if reason:
+            self.failed.emit(reason)
+            return
+        file = pick_tool_file(profile, want_id=file_id)
+        if not file:
+            self.failed.emit("No installable file found on that page.")
+            return
+        pending = {"profile": profile, "file": file,
+                   "context": dict(context or {}, kind="tool")}
+        self._pending = pending
+        self.profile_ready.emit(
+            {"profile": profile, "file": file, "pending": pending})
+
+    def queue_tool_files(self, tool_id, file_ids):
+        # a tool's files: queued like a mod batch, imported by the window
+        run_in_thread(self, self.client.fetch_tool_profile, str(tool_id),
+                      on_done=lambda profile: self._on_tool_catalog_profile(
+                          profile, list(file_ids)),
+                      on_error=self._on_error)
+
+    def _on_tool_catalog_profile(self, profile, file_ids):
+        reason = check_tool_profile(profile)
+        if reason:
+            self.failed.emit(reason)
+            return
+        offered = {str(item.get("id")): item
+                   for item in current_tool_files(profile)}
+        if any(str(value) not in offered for value in file_ids):
+            self.failed.emit("A selected GameBanana file is no longer available.")
+            return
+        files = [offered[str(value)] for value in file_ids]
+        if any(not file.get("url") for file in files):
+            self.failed.emit("A selected file has no direct download link.")
+            return
+        self.proceed_download({
+            "profile": profile, "file": files[0], "files": files,
+            "context": {"hold": True, "catalog": True, "kind": "tool"},
+        })
 
     def _fetch_profile(self, mod_id):
         return self.client.fetch_profile(mod_id)
@@ -212,7 +263,7 @@ class GameBananaService(QObject):
         self._pump()
 
     def install_archive(self, url, name, size=0, context=None, record=None,
-                        profile=None):
+                        profile=None, sha256=""):
         # a direct file from a source that is not gamebanana
         if not url:
             self.failed.emit("That release has no downloadable file.")
@@ -222,27 +273,47 @@ class GameBananaService(QObject):
                                    "mod_id": "", "version": "",
                                    "page_url": "", "files": []},
             "file": {"id": "", "name": name or "download.zip", "url": url,
-                     "size": int(size or 0), "md5": "", "date": ""},
+                     "size": int(size or 0), "md5": "",
+                     "sha256": str(sha256 or ""), "date": ""},
             "context": context,
             "record": record,
         }
         self._start_download(pending)
 
+    def save_asset(self, url, name, size=0, sha256="", label="",
+                   portable="", context=None):
+        # app builds, installers and portable archives: downloaded, never installed
+        if not url:
+            self.failed.emit("That release has no downloadable file.")
+            return
+        if portable:
+            context = dict(context or {}, portable=portable)
+        pending = {
+            "profile": {"name": label or os.path.splitext(name or "")[0],
+                        "mod_id": "", "version": "", "page_url": "",
+                        "files": []},
+            "file": {"id": "", "name": name or "download.bin", "url": url,
+                     "size": int(size or 0), "md5": "",
+                     "sha256": str(sha256 or ""), "date": ""},
+            "context": dict(context or {}, save_only=True),
+        }
+        self._start_download(pending)
+
     def _start_download(self, pending):
-        context = pending.pop("context", None)
-        hold = bool((context or {}).get("hold"))
+        context = pending.pop("context", None) or {}
+        hold = bool(context.get("hold"))
         profile, file = pending["profile"], pending["file"]
         record = pending.get("record")
         if not file.get("url"):
             self.failed.emit("That file has no direct download link.")
             return
         dest_dir = os.path.join(os.path.dirname(config_path()), "downloads")
-        if (context or {}).get("batch_dir"):
+        if context.get("batch_dir"):
             dest_dir = context["batch_dir"]
         try:
             os.makedirs(dest_dir, exist_ok=True)
-            if ((context or {}).get("update_mod_id")
-                    and not (context or {}).get("batch_dir")):
+            if (context.get("update_mod_id")
+                    and not context.get("batch_dir")):
                 dest_dir = tempfile.mkdtemp(prefix="update-", dir=dest_dir)
         except OSError as exc:
             self._fail_batch({"context": context})
@@ -251,7 +322,12 @@ class GameBananaService(QObject):
         safe_name = sanitize_name(file["name"] or ("file-%s" % file["id"]),
                                   fallback="file-%s" % file["id"])
         dest = os.path.join(dest_dir, safe_name)
-        if (context or {}).get("catalog"):
+        portable_path = ""
+        if context.get("portable"):
+            portable_path = os.path.join(
+                dest_dir, sanitize_name(context["portable"],
+                                        fallback="portable.7z"))
+        if context.get("catalog"):
             # keep the GameBanana file name visible among sibling files
             label = "%s - %s" % (profile.get("name") or safe_name,
                                  file.get("name") or safe_name)
@@ -272,6 +348,8 @@ class GameBananaService(QObject):
             "record": record,
             "error": "",
         }
+        if portable_path:
+            entry["portable_dest"] = portable_path
         self._next_id += 1
         self._queue.append(entry)
         app_logging.info(
@@ -292,8 +370,11 @@ class GameBananaService(QObject):
         job = {
             "url": entry["file"]["url"],
             "dest": entry["dest"],
-            "file_id": entry["file"]["id"],
+            "file_id": entry["file"].get("id"),
             "expected_md5": entry["file"].get("md5", ""),
+            "expected_sha256": entry["file"].get("sha256", ""),
+            "name": entry["file"].get("name") or "",
+            "portable": entry.get("portable_dest") or "",
             "label": entry["label"],
             "profile": entry["profile"],
             "file": entry["file"],
@@ -354,13 +435,37 @@ class GameBananaService(QObject):
             self.queue_changed.emit()
             self._pump()
             return
+        context = job.get("context") or {}
+        if context.get("save_only"):
+            # app builds and installers: downloaded only, nothing to install
+            bundle_error = str(payload.get("bundle_error") or "")
+            if entry is not None:
+                entry["status"] = "ready"
+                entry["dest"] = payload["dest"]
+                entry["filename"] = os.path.basename(payload["dest"])
+                entry["text"] = bundle_error
+            if bundle_error:
+                self.failed.emit(
+                    "The portable archive could not be built (%s). "
+                    "The release file was kept instead." % bundle_error)
+            self.queue_changed.emit()
+            self._pump()
+            return
         profile, file = job["profile"], job["file"]
         # a non-gamebanana source brings its own record
-        record = job.get("record") or build_record(
-            profile.get("mod_id"), file.get("id"), file.get("name"),
-            file.get("md5", ""), file.get("date", ""),
-            file.get("version") or profile.get("version", ""),
-            known_ids_for(profile))
+        if context.get("kind") == "tool":
+            record = job.get("record") or {
+                "kind": "tool",
+                "gb_tool_id": str(profile.get("tool_id")
+                                  or profile.get("mod_id") or ""),
+                "page_url": profile.get("page_url") or "",
+            }
+        else:
+            record = job.get("record") or build_record(
+                profile.get("mod_id"), file.get("id"), file.get("name"),
+                file.get("md5", ""), file.get("date", ""),
+                file.get("version") or profile.get("version", ""),
+                known_ids_for(profile))
         if entry is not None:
             entry["status"] = "ready"
             entry["dest"] = payload["dest"]

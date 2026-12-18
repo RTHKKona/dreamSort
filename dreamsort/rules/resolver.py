@@ -1,5 +1,7 @@
 # dependency and conflict resolver, pure python
 
+import heapq
+
 from .model import Plan, Violation
 from .versions import satisfies
 
@@ -166,6 +168,66 @@ def _find_cycles(rules, aliases=None):
     return cycles
 
 
+def order_with_load_rules(order, enabled, rules, aliases=None):
+    # stable topo sort over enabled mods; other slots stay where they are
+    aliases = aliases or {}
+    resolved = [_resolve(node, aliases) for node in order]
+    enabled_nodes = {_resolve(node, aliases) for node in enabled}
+    active = []
+    seen = set()
+    for node in resolved:
+        if node in enabled_nodes and node not in seen:
+            seen.add(node)
+            active.append(node)
+    if len(active) < 2:
+        return resolved
+    if sum(1 for node in resolved if node in enabled_nodes) != len(active):
+        # duplicate canonical ids keep their existing slots
+        return resolved
+
+    active_set = set(active)
+    position = {node: index for index, node in enumerate(active)}
+    edges = {node: set() for node in active}
+    indegree = {node: 0 for node in active}
+
+    def add_edge(before, after):
+        if (before not in active_set or after not in active_set
+                or before == after or after in edges[before]):
+            return
+        edges[before].add(after)
+        indegree[after] += 1
+
+    for node in active:
+        rule = rules.get(node)
+        if not rule:
+            continue
+        for ref in rule.load_after:
+            add_edge(_resolve(ref, aliases), node)
+        for ref in rule.load_before:
+            add_edge(node, _resolve(ref, aliases))
+
+    ready = [(position[node], node) for node in active
+             if indegree[node] == 0]
+    heapq.heapify(ready)
+    topo = []
+    while ready:
+        _index, node = heapq.heappop(ready)
+        topo.append(node)
+        for other in edges[node]:
+            indegree[other] -= 1
+            if indegree[other] == 0:
+                heapq.heappush(ready, (position[other], other))
+    if len(topo) < len(active):
+        placed = set(topo)
+        topo.extend(node for node in active if node not in placed)
+
+    reordered = iter(topo)
+    out = []
+    for node in resolved:
+        out.append(next(reordered) if node in active_set else node)
+    return out
+
+
 def validate(installed, enabled, rules, aliases=None, order=None):
     aliases = aliases or {}
     violations = []
@@ -230,7 +292,9 @@ def validate(installed, enabled, rules, aliases=None, order=None):
             "requires cycle: %s" % " -> ".join(cycle)))
 
     if order:
-        index = {mod: i for i, mod in enumerate(order)}
+        index = {}
+        for position, mod in enumerate(order):
+            index.setdefault(_resolve(mod, aliases), position)
         for node in enabled:
             rule = rules.get(node)
             if not rule or node not in index:

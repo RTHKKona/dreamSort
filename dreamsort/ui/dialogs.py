@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import update_overview
 from ..constants import Colors, VERSION
 from ..helpers.files import open_in_file_explorer
 from ..redact import redact_path
@@ -421,6 +422,7 @@ class UpdatesDialog(QDialog):
         self._check = check
         self._rows = []
         self._shown = []
+        self._counts = {}
         self._closed = False
         self.request = None          # (source, folder_id, file_id)
         self.requests = []
@@ -476,14 +478,22 @@ class UpdatesDialog(QDialog):
         self.refresh()
 
     def refresh(self, *_args):
-        # rebuild from both services, they own the state
+        # rebuild from both services, one logical row per mod
         if self._closed:
             return
-        self._rows = [self._gb_row(item)
-                      for item in (self.updater.items or {}).values()]
-        if self.github is not None:
-            self._rows.extend(self._gh_row(item)
-                              for item in (self.github.items or {}).values())
+        gb_items = (self.updater.items if self.updater is not None else {}) or {}
+        gh_items = (self.github.items if self.github is not None else {}) or {}
+        merged = update_overview.rows(gb_items, gh_items)
+        self._counts = update_overview.counts(gb_items, gh_items, merged)
+        self._rows = []
+        for group in merged:
+            if group["source"] == "gamebanana":
+                self._rows.append(
+                    self._gb_row(group["item"], group["folder_ids"]))
+            else:
+                self._rows.append(
+                    self._gh_row(group["item"], group["folder_ids"]))
+        self._decorate_rows()
         self._shown = sorted(self._rows,
                              key=lambda row: (ORDER.get(row["status"], 9),
                                               (row["name"] or "").lower()))
@@ -497,6 +507,23 @@ class UpdatesDialog(QDialog):
         self.head.setText(self._head_text())
         self.check_btn.setEnabled(bool(self._check))
         self.update_all_btn.setEnabled(bool(self._update_all_rows()))
+
+    def _decorate_rows(self):
+        # explain multi-part rows and tell same-named targets apart
+        name_counts = {}
+        for row in self._rows:
+            name = row["name"]
+            name_counts[name] = name_counts.get(name, 0) + 1
+        for row in self._rows:
+            extras = []
+            if len(row["folder_ids"]) > 1:
+                parts = row["folder_ids"]
+                extras.append("%d parts: %s" % (len(parts),
+                                                _parts_summary(parts)))
+            if name_counts.get(row["name"], 0) > 1 and len(row["folder_ids"]) == 1:
+                extras.append(update_overview.target_label(row["folder_id"]))
+            if extras:
+                row["detail"] += "  \u00b7  " + "  \u00b7  ".join(extras)
 
     def _row_widget(self, row):
         widget = QWidget(self.list)
@@ -543,31 +570,71 @@ class UpdatesDialog(QDialog):
             button.clicked.connect(lambda _checked=False, r=row:
                                    self._on_ignore(r))
             layout.addWidget(button)
+        if row["source"] == "gamebanana" and row.get("ignored"):
+            button = QPushButton("Unignore", widget)
+            button.setAccessibleName("Unignore update for %s" % row["name"])
+            button.setToolTip("Offer this version again")
+            button.clicked.connect(lambda _checked=False, r=row:
+                                   self._on_unignore(r))
+            layout.addWidget(button)
         return widget
 
     def _head_text(self):
-        gb = (self.updater.summary if self.updater is not None else {}) or {}
-        gh = (self.github.summary if self.github is not None else {}) or {}
-        updates = gb.get("updates", 0) + gh.get("updates", 0)
-        choices = gb.get("choices", 0)
-        linked = gb.get("linked", 0) + gh.get("linked", 0)
-        if updates or choices:
-            head = ("%d update%s available, %d to choose from."
-                    % (updates, "" if updates == 1 else "s", choices))
-        elif any(row.get("status") == "unknown" for row in self._rows):
+        counts = self._counts or {}
+        updates = counts.get("updates", 0)
+        choices = counts.get("choices", 0)
+        redownloads = counts.get("redownloads", 0)
+        failed = counts.get("failed", 0)
+        if updates:
+            head = "%d update%s available" % (
+                updates, "" if updates == 1 else "s")
+            if choices:
+                head += ", %d to choose from" % choices
+            head += "."
+            if redownloads:
+                head += (" %d mod%s cannot be version-compared; redownload "
+                         "available." % (redownloads,
+                                         "" if redownloads == 1 else "s"))
+        elif redownloads:
+            head = ("%d mod%s cannot be version-compared; redownload "
+                    "available." % (redownloads,
+                                    "" if redownloads == 1 else "s"))
+        elif failed:
             head = "Some linked mods could not be checked."
-        elif linked:
-            head = "Nothing to update: %d linked mod%s checked." % (
-                linked, "" if linked == 1 else "s")
         else:
-            head = ("No mods are linked to a GameBanana page or GitHub "
-                    "release yet.")
+            linked = counts.get("linked", 0)
+            if linked:
+                notes = []
+                gone = counts.get("gone", 0)
+                if gone:
+                    notes.append("%d page%s gone"
+                                 % (gone, "" if gone == 1 else "s"))
+                no_asset = counts.get("no_asset", 0)
+                if no_asset:
+                    notes.append("%d release%s without an installable archive"
+                                 % (no_asset, "" if no_asset == 1 else "s"))
+                unknown = counts.get("unknown", 0)
+                if unknown:
+                    notes.append("%d unknown version%s"
+                                 % (unknown, "" if unknown == 1 else "s"))
+                ignored = counts.get("ignored", 0)
+                if ignored:
+                    notes.append("%d ignored" % ignored)
+                head = ("Nothing to update: %d linked mod%s checked"
+                        % (linked, "" if linked == 1 else "s"))
+                head += " (%s)." % ", ".join(notes) if notes else "."
+            else:
+                head = ("No mods are linked to a GameBanana page or GitHub "
+                        "release yet.")
+        if failed and (updates or redownloads):
+            head += " %d check%s failed." % (failed,
+                                             "" if failed == 1 else "s")
         errors = [text for text in (getattr(self.updater, "error", ""),
                                     getattr(self.github, "error", "")) if text]
         return head + ("  (%s)" % "; ".join(errors) if errors else "")
 
     @staticmethod
-    def _gb_row(item):
+    def _gb_row(item, folder_ids=None):
         status = item.get("status") or ""
         file = item.get("file") or {}
         options = item.get("options") or []
@@ -577,20 +644,31 @@ class UpdatesDialog(QDialog):
         actionable = bool(options) or (
             status in ("update_available", "installed_gone", "unknown")
             and bool(file.get("id")))
-        return {"source": "gamebanana", "folder_id": item.get("folder_id"),
+        folder_id = item.get("folder_id") or (
+            folder_ids[0] if folder_ids else None)
+        targets = list(folder_ids) if folder_ids else (
+            [folder_id] if folder_id else [])
+        return {"source": "gamebanana", "folder_id": folder_id,
+                "folder_ids": targets, "page_id": item.get("page_id") or "",
                 "status": status, "name": item.get("name") or
-                item.get("folder_id") or "", "detail": _gb_detail(item),
+                folder_id or "", "detail": _gb_detail(item),
                 "file_id": "" if options else str(file.get("id") or ""),
                 "options": options, "actionable": actionable,
-                "redownload": redownload}
+                "redownload": redownload,
+                "ignored": bool(item.get("ignored"))}
 
     @staticmethod
-    def _gh_row(item):
+    def _gh_row(item, folder_ids=None):
         status = item.get("status") or ""
         asset = item.get("asset") or {}
-        return {"source": "github", "folder_id": item.get("folder_id"),
+        folder_id = item.get("folder_id") or (
+            folder_ids[0] if folder_ids else None)
+        targets = list(folder_ids) if folder_ids else (
+            [folder_id] if folder_id else [])
+        return {"source": "github", "folder_id": folder_id,
+                "folder_ids": targets,
                 "status": status, "name": item.get("name") or
-                item.get("repo") or item.get("folder_id") or "",
+                item.get("repo") or folder_id or "",
                 "detail": _gh_detail(item), "file_id": "", "options": [],
                 "actionable": status == "update_available"
                               and bool(asset.get("url"))}
@@ -600,15 +678,15 @@ class UpdatesDialog(QDialog):
             self._check()
             self.refresh()
 
-    def _request_for_row(self, row):
+    def _requests_for_row(self, row):
         if not row or not row.get("actionable"):
-            return None
+            return []
         if row.get("redownload") and not confirm(
                 self, "Redownload mod",
                 "The installed and GameBanana versions cannot be compared. "
                 "Redownload and replace this mod anyway? If GameBanana "
                 "provides a version, it will be recorded after installation."):
-            return None
+            return []
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
         if options:
@@ -619,45 +697,43 @@ class UpdatesDialog(QDialog):
             selected = picker.selected_ids
             picker.deleteLater()
             if not accepted:
-                return None
+                return []
             file_id = selected[0] if len(selected) == 1 else selected
-        return (row["source"], row["folder_id"], file_id)
+        targets = row.get("folder_ids") or [row["folder_id"]]
+        return [(row["source"], folder_id, file_id) for folder_id in targets]
 
     def _on_update_clicked(self, row):
-        self.request = self._request_for_row(row)
-        if not self.request:
+        requests = self._requests_for_row(row)
+        if not requests:
             return
-        self.requests = [self.request]
+        self.request = requests[0]
+        self.requests = requests
         self.accept()
 
     def _update_all_rows(self):
         rows = [row for row in self._shown if row["actionable"]
                 and row["status"] in
                 ("update_available", "installed_gone", "needs_choice")]
-        # A folder linked to both sources must only be replaced once.
         rows.sort(key=lambda row: row["source"] != "gamebanana")
-        seen = set()
-        result = []
-        for row in rows:
-            folder_id = row["folder_id"]
-            if folder_id not in seen:
-                seen.add(folder_id)
-                result.append(row)
-        return result
+        return rows
 
     def _on_update_all(self):
         requests = []
         for row in self._update_all_rows():
-            request = self._request_for_row(row)
-            if not request:
+            row_requests = self._requests_for_row(row)
+            if not row_requests:
                 return
-            requests.append(request)
+            requests.extend(row_requests)
         if requests:
             self.requests = requests
             self.accept()
 
     def _on_ignore(self, row):
         if row and self.updater.ignore(row.get("folder_id")):
+            self.refresh()
+
+    def _on_unignore(self, row):
+        if row and self.updater.unignore(row.get("page_id")):
             self.refresh()
 
     def _on_replace_toggled(self, on):
@@ -673,6 +749,20 @@ class UpdatesDialog(QDialog):
         super().done(result)
 
 
+def _parts_summary(folder_ids):
+    modules = sum(1 for folder_id in folder_ids if str(folder_id).startswith(
+        update_overview.ENGINE_MODULE_PREFIX))
+    mods = len(folder_ids) - modules
+    if mods == 1 and modules == 1:
+        return "mod + engine module"
+    parts = []
+    if mods:
+        parts.append("%d mod folder%s" % (mods, "" if mods == 1 else "s"))
+    if modules:
+        parts.append("%d engine module%s" % (modules, "" if modules == 1 else "s"))
+    return " + ".join(parts)
+
+
 def _gb_detail(item):
     status = item.get("status")
     file = item.get("file") or {}
@@ -681,14 +771,17 @@ def _gb_detail(item):
     if status == "needs_choice":
         return "choose from %d files" % len(item.get("options") or [])
     if status == "installed_gone":
-        return "new file: %s" % (
-            file.get("name") or "?")
+        if file.get("name"):
+            return "new file: %s" % file["name"]
+        return "GameBanana page not found"
     if status == "unknown":
         if item.get("knowledge") == "failed":
             return "last check failed"
         return ("cannot compare versions; redownload available"
                 if item.get("options") else "cannot compare versions")
     if status == "up_to_date":
+        if item.get("ignored"):
+            return "ignored (version skipped)"
         return "up to date"
     return "not linked"
 

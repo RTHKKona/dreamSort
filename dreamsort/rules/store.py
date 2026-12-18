@@ -148,12 +148,6 @@ def with_partial_arc(rules):
     return replace(rules, requires=requires)
 
 
-# built-in library seed, replaces the old hardcoded list
-SEED_RULES = {
-    "katlib": ModRules(mod_id="katlib", name="KatLib"),
-}
-
-
 def merge_overrides(rules, overrides, mode=None):
     # user config wins over manifests and seeds, malformed entries skipped
     target = target_for_mode(mode)

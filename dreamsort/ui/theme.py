@@ -132,7 +132,7 @@ QFrame#listPanel, QFrame#detailsPanel, QFrame#modContainer {
 }
 QFrame#detailsPanelInner { background: $window; }
 
-/* holder stays clear so the strip's shadow shows through */
+/* download strip sits on the page background */
 QWidget#downloadStripHolder { background: transparent; }
 
 /* ---- column headings ---- */
@@ -184,6 +184,21 @@ QFrame#modRow[variant="child"][selected="true"] QLabel#modName {
     color: #d1b66b;
     font-weight: bold;
 }
+
+/* user folders: a header row over a nested stack */
+QFrame#folderRow {
+    background: $sectionRowBg;
+    border: 2px solid $sectionRowBorder;
+    border-radius: 8px;
+}
+QFrame#folderRow:hover { background: #424242; }
+QFrame#folderRow[dropTarget="true"] {
+    background: $selectedRow;
+    border-color: $selectedBorder;
+}
+QLabel#folderName { background: transparent; font-weight: bold; }
+QLabel#folderCount, QLabel#folderArrow { background: transparent; color: $textMuted; }
+QLineEdit#folderRename { padding: 1px 4px; }
 
 QFrame#fileRow {
     background: transparent;
@@ -484,6 +499,9 @@ QFrame#fileRow[missing="true"] QLabel#fileName,
 QFrame#modRow[conflictState="disabled"] QLabel#modName { color: #c8c8c8; }
 QLabel#modIndex, QLabel#dragHandle, QLabel#fieldLabel,
 QFrame#modRow[variant="section"] QLabel#modName { color: #ffffff; }
+QFrame#folderRow { background: #2a2a2a; border-color: #bdbdbd; }
+QFrame#folderRow[dropTarget="true"] { background: $selectedRow; border-color: #ffffff; }
+QLabel#folderName, QLabel#folderCount, QLabel#folderArrow { color: #ffffff; }
 QLabel#chip[kind="muted"] { background: #c8c8c8; color: #000000; }
 
 QFrame#detailsCard, QFrame#detailsSheet { border: 2px solid $cardBorder; }

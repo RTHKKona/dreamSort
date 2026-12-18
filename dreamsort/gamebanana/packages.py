@@ -15,6 +15,32 @@ MODULE_MARKERS = {
 MODULE_EXTENSIONS = {".dll", ".so"}
 SKIP_ROOTS = {"__macosx", ".ds_store", "thumbs.db"}
 
+ROOT_GROUP_NAME = "Mod"            # stored fallback; the UI shows the mod name
+LEGACY_ROOT_NAME = "Mod principal"
+
+
+def is_root_group(group):
+    # the group that owns the whole archive, judged by id not by label
+    group = group or {}
+    group_id = str(group.get("id") or "")
+    if group_id:
+        return group_id.rsplit(":", 1)[-1] == "__root__"
+    return str(group.get("name") or "") in ("", LEGACY_ROOT_NAME)
+
+
+def root_group_label(profile, group):
+    # what the picker and records call a group: root group = the mod's name
+    group = group or {}
+    if not is_root_group(group):
+        return str(group.get("name") or ROOT_GROUP_NAME)
+    name = str((profile or {}).get("name") or "").strip()
+    if name:
+        return name
+    stored = str(group.get("name") or "").strip()
+    if stored and stored != LEGACY_ROOT_NAME:
+        return stored
+    return ROOT_GROUP_NAME
+
 
 def _normalize_member(name):
     normalized = name.replace("\\", "/").strip("/")
@@ -113,7 +139,7 @@ def _fallback_groups(names, category_hint):
     return [{
         "id": "%s:%s" % (kind, prefix or "__root__"),
         "name": (module_name if kind == "module" and module_name else
-                 prefix.replace("/", " / ") if prefix else "Mod principal"),
+                 prefix.replace("/", " / ") if prefix else ROOT_GROUP_NAME),
         "member_prefix": prefix,
         "member_paths": [
             name for name in names
@@ -315,7 +341,7 @@ def _groups_from_names(names, profile=None):
         key = (kind, root)
         group = groups.setdefault(key, {
             "id": "%s:%s" % (kind, "/".join(root) or "__root__"),
-            "name": (module_name or (root[-1] if root else "Mod principal")),
+            "name": (module_name or (root[-1] if root else ROOT_GROUP_NAME)),
             "member_prefix": "/".join(root),
             "member_paths": [],
             "default_enabled": True,

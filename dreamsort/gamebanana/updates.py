@@ -4,7 +4,7 @@ import os
 import re
 
 from ..rules.versions import compare_versions, parse_version
-from .policy import archive_usable
+from .policy import archive_usable, tool_file_usable
 
 # statuses a page can give for one installed record
 UNLINKED = "unlinked"
@@ -25,11 +25,12 @@ def _file_id(file):
         return 0
 
 
-def current_files(page):
+def current_files(page, check=None):
     # files from the current GameBanana release that we can install
+    check = check or archive_usable
     files = page.get("files") if isinstance(page, dict) else None
     usable = [file for file in (files or [])
-              if archive_usable(file.get("name"))]
+              if check(file.get("name"))]
     if len(usable) < 2:
         return usable
 
@@ -56,6 +57,23 @@ def current_files(page):
         # Without versions, active files cannot be grouped by upload time.
         current = [file for file in usable if not _norm(file.get("version"))]
     return _newest_first(current)
+
+
+def current_tool_files(page):
+    return current_files(page, tool_file_usable)
+
+
+def pick_tool_file(page, want_id=None):
+    # newest usable tool file, pinned to the requested one when given
+    files = _newest_first(current_tool_files(page))
+    if not files:
+        return None
+    if want_id:
+        match = next((file for file in files
+                      if _norm(file.get("id")) == _norm(want_id)), None)
+        if match:
+            return match
+    return files[0]
 
 
 def _newest_first(files):
@@ -136,7 +154,8 @@ def evaluate(record, page):
     if installed and _norm(installed) not in ids:
         if len(usable) > 1:
             return CHOICE, None, _newest_first(usable)
-        return GONE, usable[0], []
+        # the old upload was replaced by a new file id: that is an update
+        return UPDATE, usable[0], []
 
     known = _known_ids(record)
     if known:

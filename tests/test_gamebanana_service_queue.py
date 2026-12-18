@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 
 from dreamsort.gamebanana.service import GameBananaService
 
@@ -14,7 +14,7 @@ class QueueTestBase(unittest.TestCase):
     # shared fixture only, so subclasses do not rerun each other's tests
 
     def setUp(self):
-        self.app = QCoreApplication.instance() or QCoreApplication([])
+        self.app = QApplication.instance() or QApplication([])
         self.service = GameBananaService()
         self.service._pump = Mock()
 
@@ -85,7 +85,7 @@ class CatalogBatchTests(unittest.TestCase):
     # several files of one mod must not install as separate mods
 
     def setUp(self):
-        self.app = QCoreApplication.instance() or QCoreApplication([])
+        self.app = QApplication.instance() or QApplication([])
         self.service = GameBananaService()
         self.service._pump = Mock()
         self.pumped = []
@@ -122,6 +122,78 @@ class CatalogBatchTests(unittest.TestCase):
                     "context": entry["context"], "entry_id": entry["id"]}})
         self.assertEqual(len(self.emitted), 1)
         self.assertEqual(len(self.emitted[0]["batch_payloads"]), 3)
+
+
+class SaveAssetTests(unittest.TestCase):
+    # GitHub app builds and installers are downloaded only
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.service = GameBananaService()
+        self.service._pump = Mock()
+        self.emitted = []
+        self.failed = []
+        self.service.archive_ready.connect(self.emitted.append)
+        self.service.failed.connect(self.failed.append)
+
+    def test_portable_save_entry_waits_and_never_reaches_the_installer(self):
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=os.path.join(tempfile.gettempdir(),
+                                             "ds-config.json")):
+            self.service.save_asset(
+                "https://example.invalid/dreamSort.exe",
+                "dreamSort-v7.4.9-windows-x64.exe", 54_000_000,
+                sha256="a" * 64, label="dreamSort v7.4.9 — Portable folder (.7z)",
+                portable="dreamSort-v7.4.9-windows-x64-portable.7z",
+                context={"hold": True})
+        entry = self.service.entries()[0]
+        self.assertEqual(entry["status"], "waiting")
+        self.assertTrue(entry["context"]["save_only"])
+        self.assertEqual(entry["file"]["sha256"], "a" * 64)
+        self.assertTrue(entry["portable_dest"].endswith("-portable.7z"))
+
+        dest = os.path.join(tempfile.gettempdir(), "ds-portable-test.7z")
+        self.service._on_download_done({"dest": dest, "job": {
+            "profile": entry["profile"], "file": entry["file"],
+            "context": entry["context"], "entry_id": entry["id"]}})
+        entry = self.service.entries()[0]
+        self.assertEqual(entry["status"], "ready")
+        self.assertEqual(entry["dest"], dest)
+        self.assertEqual(self.emitted, [])
+        self.assertEqual(self.failed, [])
+
+    def test_portable_failure_keeps_the_release_file(self):
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=os.path.join(tempfile.gettempdir(),
+                                             "ds-config.json")):
+            self.service.save_asset(
+                "https://example.invalid/dreamSort.exe", "dreamSort.exe",
+                10, label="dreamSort portable", portable="dreamSort-portable.7z")
+        entry = self.service.entries()[0]
+        raw = os.path.join(tempfile.gettempdir(), "dreamSort.exe")
+        self.service._on_download_done({
+            "dest": raw, "bundle_error": "disk full", "job": {
+                "profile": entry["profile"], "file": entry["file"],
+                "context": entry["context"], "entry_id": entry["id"]}})
+        entry = self.service.entries()[0]
+        self.assertEqual(entry["status"], "ready")
+        self.assertEqual(entry["dest"], raw)
+        self.assertTrue(any("portable archive" in message.lower()
+                            for message in self.failed))
+
+    def test_install_archive_keeps_sha256_and_record(self):
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=os.path.join(tempfile.gettempdir(),
+                                             "ds-config.json")):
+            self.service.install_archive(
+                "https://example.invalid/all-in-one.zip", "all-in-one.zip",
+                123, sha256="b" * 64, context={"hold": True}, record={"github": {
+                    "owner": "Scrimas", "repo": "MHGU-Definitive-Edition"}},
+                profile={"name": "MHGU Definitive Edition", "version": "v6.0.0"})
+        entry = self.service.entries()[0]
+        self.assertEqual(entry["status"], "waiting")
+        self.assertEqual(entry["file"]["sha256"], "b" * 64)
+        self.assertEqual(entry["record"]["github"]["owner"], "Scrimas")
 
 
 if __name__ == "__main__":

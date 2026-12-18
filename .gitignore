@@ -243,6 +243,7 @@ $RECYCLE.BIN/
 /config.json.bak
 /update_cache/
 /downloads/
+/tools/
 *.log
 *.log.beat
 *.old

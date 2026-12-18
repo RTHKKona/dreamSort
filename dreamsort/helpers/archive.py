@@ -41,8 +41,10 @@ SKIP_TOP = {"__macosx", ".ds_store", "thumbs.db"}
 SCRATCH_DIR = ".ds_pull"
 
 
-def _blocked(ext, allow_scripts, allow_module=False):
+def _blocked(ext, allow_scripts, allow_module=False, allow_executables=False):
     # scripts only go through once the risk prompt was accepted
+    if allow_executables:
+        return False  # tool imports list binaries in their own confirm dialog
     return ext in EXECUTABLE_EXTS and not (
         (allow_scripts and ext in SCRIPT_EXTS)
         or (allow_module and ext in {".dll", ".so"}))
@@ -212,7 +214,7 @@ def _is_symlink_attr(external_attr):
 
 
 def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False,
-                             allow_module=False):
+                             allow_module=False, allow_executables=False):
     # walk what came out and check it again
     total = 0
     count = 0
@@ -240,7 +242,7 @@ def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False,
             if total > MAX_TOTAL_BYTES:
                 raise ArchiveSafetyError("Archive unpacks to too much data.")
             ext = os.path.splitext(name)[1].lower()
-            if _blocked(ext, allow_scripts, allow_module):
+            if _blocked(ext, allow_scripts, allow_module, allow_executables):
                 offenders.append(name)
     if offenders:
         raise ArchiveSafetyError(
@@ -252,7 +254,8 @@ def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False,
 
 
 def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
-                 member_prefix=None, member_paths=None, allow_module=False):
+                 member_prefix=None, member_paths=None, allow_module=False,
+                 allow_executables=False):
     try:
         archive = zipfile.ZipFile(path, "r")
     except (zipfile.BadZipFile, OSError):
@@ -288,7 +291,8 @@ def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
                 raise ArchiveSafetyError("Archive contains a link entry.")
             ext = os.path.splitext(info.filename)[1].lower()
             if (info.filename in selected_names
-                    and _blocked(ext, allow_scripts, allow_module)):
+                    and _blocked(ext, allow_scripts, allow_module,
+                                 allow_executables)):
                 raise ArchiveSafetyError(
                     "Archive contains an executable: %s" % info.filename)
             declared += info.file_size
@@ -312,7 +316,8 @@ def _extract_zip(path, dest_dir, allow_scripts=False, progress=None,
 
 
 def _extract_7z(path, dest_dir, allow_scripts=False, progress=None,
-                member_prefix=None, member_paths=None, allow_module=False):
+                member_prefix=None, member_paths=None, allow_module=False,
+                allow_executables=False):
     if py7zr is None:
         raise ArchiveSafetyError("Install 'py7zr' to open .7z archives.")
     try:
@@ -344,7 +349,8 @@ def _extract_7z(path, dest_dir, allow_scripts=False, progress=None,
                 if getattr(info, "is_symlink", False):
                     raise ArchiveSafetyError("Archive contains a link entry.")
                 ext = os.path.splitext(info.filename)[1].lower()
-                if _blocked(ext, allow_scripts, allow_module):
+                if _blocked(ext, allow_scripts, allow_module,
+                            allow_executables):
                     raise ArchiveSafetyError(
                         "Archive contains an executable: %s" % info.filename)
                 declared += int(getattr(info, "uncompressed", 0) or 0)
@@ -456,8 +462,10 @@ def _extract_rar(path, dest_dir, progress=None):
 
 
 def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
-                 member_prefix=None, member_paths=None, allow_module=False):
-    # unpack into dest_dir with the safety checks on
+                 member_prefix=None, member_paths=None, allow_module=False,
+                 allow_executables=False):
+    # unpack into dest_dir with the safety checks on; executables only for
+    # the tool importer after its own confirmation
     kind = archive_kind(path)
     os.makedirs(dest_dir, exist_ok=True)
     try:
@@ -466,12 +474,13 @@ def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
         packed = 0
     if kind == "zip":
         _extract_zip(path, dest_dir, allow_scripts, progress, member_prefix,
-                     member_paths, allow_module)
+                     member_paths, allow_module, allow_executables)
     elif kind == "7z":
         _extract_7z(path, dest_dir, allow_scripts, progress, member_prefix,
-                    member_paths, allow_module)
+                    member_paths, allow_module, allow_executables)
     elif kind == "rar":
         _extract_rar(path, dest_dir, progress)
     else:
         raise ArchiveSafetyError("Unsupported archive type: %s" % path)
-    _validate_extracted_tree(dest_dir, packed, allow_scripts, allow_module)
+    _validate_extracted_tree(dest_dir, packed, allow_scripts, allow_module,
+                             allow_executables)

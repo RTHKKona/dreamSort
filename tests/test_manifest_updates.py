@@ -396,6 +396,25 @@ class ManifestUpdateTests(unittest.TestCase):
         self.assertEqual(len(dialog.selected_groups), 1)
         dialog.close()
 
+    def test_replaced_single_file_is_a_normal_update(self):
+        record = {"gb_mod_id": "123", "gb_file_id": "1", "filename": "old.zip"}
+        page = {"files": [{"id": "10", "name": "new.zip"}]}
+        status, file, options = evaluate(record, page)
+        self.assertEqual(status, UPDATE)
+        self.assertEqual(file["id"], "10")
+        self.assertEqual(options, [])
+        plan = build({"folder": record}, {"123": {
+            "fetched_at": 100, "profile": page}}, {}, now=100)
+        self.assertEqual(plan["summary"]["updates"], 1)
+        self.assertEqual(plan["items"]["folder"]["status"], UPDATE)
+
+    def test_row_badges_never_show_choice_or_missing_file_wording(self):
+        from dreamsort.gamebanana.updater.model import badge
+        self.assertEqual(badge(CHOICE, "fresh"), ("update", "update"))
+        self.assertEqual(badge(UPDATE, "fresh"), ("update", "update"))
+        self.assertEqual(badge("installed_gone", "fresh"),
+                         ("page gone", "muted"))
+
     def test_removed_old_file_offers_all_current_files(self):
         status, _, options = evaluate(
             {"gb_file_id": "1"}, {"files": [

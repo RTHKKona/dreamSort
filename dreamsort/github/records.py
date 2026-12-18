@@ -2,7 +2,7 @@
 
 import time
 
-from ..gamebanana.links import read_record, write_record
+from ..gamebanana.links import read_record, update_record, write_record
 
 
 def source(record):
@@ -36,9 +36,11 @@ def unlink(mod_dir):
 
 
 def keep_gamebanana(mod_dir, record):
-    # the install rewrites the sidecar, so carry the gamebanana link over
-    old = read_record(mod_dir) or {}
-    for key in ("gb_mod_id", "gb_file_id", "gb_known_file_ids"):
-        if old.get(key) and not record.get(key):
-            record[key] = old[key]
+    # the install rewrites the sidecar, so carry every gb field over
+    old = update_record(mod_dir) or {}
+    for key, value in old.items():
+        if key.startswith("gb_") and key not in record:
+            record[key] = value
+    if old.get("trimmed") and not record.get("trimmed"):
+        record["trimmed"] = old["trimmed"]
     return record

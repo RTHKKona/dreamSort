@@ -7,6 +7,7 @@ import re
 from ..helpers.archive import archive_kind, rar_backend
 from ..manifest_files import is_manifest_name
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
+from .packages import is_root_group
 
 RECOMP_ONLY_SECTIONS = {"recompplugins"}
 MODULE_SECTIONS = {"recompmodule"}
@@ -24,6 +25,9 @@ def _norm(text):
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
 
 
+TOOL_FILE_EXTS = {".exe", ".bat", ".cmd"}
+
+
 def archive_usable(filename):
     # rar needs an external tool, no point queuing what we cannot open
     kind = archive_kind(filename)
@@ -32,6 +36,23 @@ def archive_usable(filename):
     if kind == "rar" and not rar_backend():
         return False
     return True
+
+
+def tool_file_usable(filename):
+    # tool pages also ship single executables, not only archives
+    if archive_usable(filename):
+        return True
+    return os.path.splitext(str(filename or ""))[1].lower() in TOOL_FILE_EXTS
+
+
+def check_tool_files(profile):
+    files = profile.get("files") or []
+    if not files:
+        return "No files are attached to that GameBanana page."
+    if any(tool_file_usable(file.get("name")) for file in files):
+        return None
+    return ("That tool's files are not zip, 7z, rar or exe, so they cannot "
+            "be imported.")
 
 
 def _section_names(profile):
@@ -136,7 +157,7 @@ def generated_manifest_metadata(profile, group, file_id=""):
     name = str(profile.get("name") or group.get("name")
                or "GameBanana Mod")
     group_name = str(group.get("name") or "")
-    if group_name and group_name != "Mod principal":
+    if group_name and not is_root_group(group):
         name = "%s - %s" % (name, group_name)
     authors = profile.get("author")
     if isinstance(authors, str):
@@ -180,3 +201,10 @@ def check_profile(profile, mode=None):
         return "GameBanana did not return a usable page."
     return (check_game(profile) or check_section(profile, mode)
             or check_construction(profile) or check_files(profile))
+
+
+def check_tool_profile(profile):
+    # tools skip the mod-only section and construction gates
+    if not isinstance(profile, dict):
+        return "GameBanana did not return a usable page."
+    return check_game(profile) or check_tool_files(profile)

@@ -2,6 +2,8 @@
 # starts Build, which builds every platform and publishes the GitHub Release
 # with the matching artifacts. Pushes to main do this automatically (see
 # build.yml); use this workflow to release on demand, or to pin a version.
+# Whether the release is a prerelease or a normal release still follows
+# RELEASE_CHANNEL in build.yml.
 name: Release
 on:
   workflow_dispatch:

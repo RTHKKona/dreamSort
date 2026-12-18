@@ -35,11 +35,8 @@ def save_settings(settings):
 
 
 def app_dir():
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    # repo root when run from source
-    return os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
+    from ..storage import app_root
+    return app_root()
 
 
 def state_dir():

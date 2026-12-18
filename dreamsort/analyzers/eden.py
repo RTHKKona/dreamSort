@@ -145,6 +145,7 @@ class EdenAnalyzer(RyujinxAnalyzer):
             return
         self.mod_files = {}
         self.mod_stats = {}
+        self.mod_labels = {}
         self.conflicts = {}
         self.load_order = []
         self.cheat_only_mods.clear()
@@ -195,6 +196,8 @@ class EdenAnalyzer(RyujinxAnalyzer):
             # file list and sizes
             file_count = 0
             total_size = 0
+            labels = {"romfs": False, "exefs": False, "forge": False,
+                      "arc": False}
             stack = [(mod_path, "")]
             while stack:
                 directory, prefix = stack.pop()
@@ -207,6 +210,8 @@ class EdenAnalyzer(RyujinxAnalyzer):
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             if entry.name.lower() != self.CHEATS_FOLDER:
+                                if "nativenx/plugins" in rel.lower():
+                                    labels["forge"] = True
                                 stack.append((entry.path, rel + "/"))
                             continue
                         if not entry.is_file(follow_symlinks=False):
@@ -215,12 +220,26 @@ class EdenAnalyzer(RyujinxAnalyzer):
                         total_size += entry.stat(follow_symlinks=False).st_size
                     except OSError:
                         continue
-                    if rel.split("/", 1)[0].lower() not in ("romfs", "exefs"):
+                    head = rel.split("/", 1)[0].lower()
+                    if head == "exefs":
+                        labels["exefs"] = True
+                    elif head in ("romfs", "romfslite", "romfs_ext"):
+                        if "nativenx/plugins" in rel.lower():
+                            labels["forge"] = True
+                        else:
+                            if rel.lower().endswith(".arc"):
+                                labels["arc"] = True
+                            labels["romfs"] = True
+                    if head not in ("romfs", "exefs"):
                         # only what the loader reads can clash
                         continue
                     self.mod_files[mod_name].add(rel)
                     file_to_mods.setdefault(rel, []).append(mod_name)
             self.mod_stats[mod_name] = (file_count, total_size)
+            self.mod_labels[mod_name] = labels
+        for mod_name in disabled_mods:
+            self.mod_labels[mod_name] = self._mod_labels(
+                os.path.join(self.disabled_mods_path, mod_name))
 
         for rel_path, mods in file_to_mods.items():
             if len(mods) > 1:
@@ -228,6 +247,45 @@ class EdenAnalyzer(RyujinxAnalyzer):
                     self.conflicts.setdefault(mod_name, {})[rel_path] = [
                         other for other in mods if other != mod_name
                     ]
+
+    def _mod_labels(self, mod_path):
+        # same content chips as the Ryujinx view, for parked mods too
+        labels = {"romfs": False, "exefs": False, "forge": False,
+                  "arc": False}
+        if not mod_path or not os.path.isdir(mod_path):
+            return labels
+        stack = [(mod_path, "")]
+        while stack:
+            directory, prefix = stack.pop()
+            try:
+                entries = list(os.scandir(directory))
+            except OSError:
+                continue
+            for entry in entries:
+                rel = prefix + entry.name
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name.lower() == self.CHEATS_FOLDER:
+                            continue
+                        if "nativenx/plugins" in rel.lower():
+                            labels["forge"] = True
+                        stack.append((entry.path, rel + "/"))
+                        continue
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                head = rel.split("/", 1)[0].lower()
+                if head == "exefs":
+                    labels["exefs"] = True
+                elif head in ("romfs", "romfslite", "romfs_ext"):
+                    if "nativenx/plugins" in rel.lower():
+                        labels["forge"] = True
+                    else:
+                        if rel.lower().endswith(".arc"):
+                            labels["arc"] = True
+                        labels["romfs"] = True
+        return labels
 
     def is_mod_enabled(self, mod_name):
         return bool(self.mod_enabled.get(mod_name, True))

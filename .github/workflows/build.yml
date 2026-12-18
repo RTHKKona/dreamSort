@@ -1,9 +1,13 @@
 # Builds the PySide6 release of dreamSort on Windows, Linux and macOS (Intel).
 # Push / pull request: build, smoke-test and upload artifacts.
 # Push to main: VERSION is bumped by one patch step (0.0.1) before the build, so
-# the artifact, the tag and the release all carry the new number.
-# "[version: X.Y.Z]" in the commit message pins the number instead, and
-# "[skip version]" skips both the bump and the release.
+# the artifact, the tag and the release all carry the new number. RELEASE_CHANNEL
+# below is the one text that decides whether releases are published as
+# pre-releases or as normal releases - edit it, no workflow dispatch needed.
+# VERSION_OVERRIDE below pins the next main build to an exact version once (it
+# clears itself in the bump commit); "[version: X.Y.Z]" in the commit message
+# does the same for one push, and "[skip version]" skips both the bump and the
+# release.
 # Tag v*: builds are attached to that tag's release.
 name: Build
 on:
@@ -28,6 +32,15 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.12"
+  # Edit this one value to pick how releases publish. Values are
+  # case-insensitive: "prerelease" -> GitHub Pre-release, skipped by the
+  # in-app updater; "release candidate" / "release" / "rc" -> normal release,
+  # becomes Latest and is offered by the updater.
+  RELEASE_CHANNEL: release candidate
+  # Manual version override for the next push to main: set an exact version
+  # (e.g. "v7.5.0") to pin it instead of the automatic patch bump. It is
+  # one-shot: the version bump commit resets it to "" afterwards.
+  VERSION_OVERRIDE: "v7.5.0"
 
 jobs:
   # main only: advance VERSION (patch = 0.0.1) and tag it before anything is
@@ -71,6 +84,7 @@ jobs:
         env:
           PIN: ${{ inputs.version }}
           KIND: ${{ inputs.bump }}
+          OVERRIDE: ${{ env.VERSION_OVERRIDE }}
           HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           pin="$PIN"
@@ -78,6 +92,8 @@ jobs:
           if [ -z "$pin" ]; then
             pin=$(grep -oiE '\[version[: =]*v?[0-9]+\.[0-9]+\.[0-9]+\]' <<<"$HEAD_MSG" | head -1 | tr -dc '0-9.' || true)
           fi
+          # VERSION_OVERRIDE at the top of this file pins the next release too
+          if [ -z "$pin" ] && [ -n "$OVERRIDE" ]; then pin="$OVERRIDE"; fi
           args=(--bump "${KIND:-patch}")
           if [ -n "$pin" ]; then args=(--version "$pin"); fi
           python scripts/bump_version.py "${args[@]}"
@@ -95,6 +111,11 @@ jobs:
             echo "version unchanged ($VERSION)"
             echo "bumped=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          # one-shot: a manual VERSION_OVERRIDE is used up by this bump commit
+          if [ -n "$VERSION_OVERRIDE" ] && [ "${VERSION_OVERRIDE#[vV]}" = "${VERSION#[vV]}" ]; then
+            sed -i 's/^  VERSION_OVERRIDE:.*/  VERSION_OVERRIDE: ""/' .github/workflows/build.yml
+            git add .github/workflows/build.yml
           fi
           git commit -m "Version $VERSION"
           git push origin HEAD
@@ -455,14 +476,16 @@ jobs:
       - name: Resolve release channel
         shell: bash
         run: |
-          # auto builds from main stay in the prerelease channel; tag and
-          # dispatched releases are the stable channel the updater follows
-          if [ "${GITHUB_EVENT_NAME}" = "push" ] \
-             && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
-          else
-            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
-          fi
+          # RELEASE_CHANNEL in the top-level env is the only switch
+          case "${RELEASE_CHANNEL,,}" in
+            prerelease|pre-release)
+              echo "IS_PRERELEASE=true" >> "$GITHUB_ENV" ;;
+            release|"release candidate"|rc)
+              echo "IS_PRERELEASE=false" >> "$GITHUB_ENV" ;;
+            *)
+              echo "unknown RELEASE_CHANNEL '$RELEASE_CHANNEL' (use prerelease or release)" >&2
+              exit 1 ;;
+          esac
 
       - name: Publish
         uses: softprops/action-gh-release@v2

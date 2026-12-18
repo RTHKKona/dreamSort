@@ -4,8 +4,8 @@ from ..updates import CHOICE, CURRENT, GONE, UNKNOWN, UPDATE
 
 LABELS = {
     UPDATE: ("update", "update"),
-    CHOICE: ("pick a file", "choice"),
-    GONE: ("file gone", "muted"),
+    CHOICE: ("update", "update"),
+    GONE: ("page gone", "muted"),
 }
 
 BUSY = ("queued", "waiting_for_disk", "downloading", "staging", "committing")

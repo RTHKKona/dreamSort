@@ -3,6 +3,7 @@
 from PySide6.QtCore import QMimeData
 
 MOD_ROW_MIME = "application/x-dreamsort-modrow"
+FOLDER_MIME = "application/x-dreamsort-folder"
 
 
 def has_local_urls(mime: QMimeData) -> bool:
@@ -25,6 +26,20 @@ def has_mod_row(mime: QMimeData) -> bool:
 
 def mod_id_from_mime(mime: QMimeData) -> str:
     raw = mime.data(MOD_ROW_MIME)
+    if raw is None:
+        return ""
+    try:
+        return bytes(raw.data()).decode("utf-8")
+    except (UnicodeDecodeError, AttributeError):
+        return ""
+
+
+def has_folder(mime: QMimeData) -> bool:
+    return mime.hasFormat(FOLDER_MIME)
+
+
+def folder_id_from_mime(mime: QMimeData) -> str:
+    raw = mime.data(FOLDER_MIME)
     if raw is None:
         return ""
     try:

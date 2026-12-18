@@ -10,12 +10,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .urls import page_url
+from .urls import page_url, tool_page_url
 from .. import app_logging
 from ..network import https_context
 
 API_BASE = "https://gamebanana.com/apiv11/Mod/%s/ProfilePage"
 SEARCH_BASE = "https://gamebanana.com/apiv11/Mod/Index"
+TOOL_API_BASE = "https://gamebanana.com/apiv11/Tool/%s/ProfilePage"
+TOOL_SEARCH_BASE = "https://gamebanana.com/apiv11/Tool/Index"
 FILE_URL = "https://gamebanana.com/dl/%s"
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_PREVIEW_IMAGE_BYTES = 2 * 1024 * 1024
@@ -159,6 +161,137 @@ class GameBananaClient:
         meta["fetched_at"] = int(time.time())
         self._cache[mod_id] = (time.time() + self.cache_ttl, profile, meta)
         return profile, meta
+
+    # tools: the GameBanana Tool section, same MHGU game filter
+
+    def search_tools(self, query="", limit=None):
+        query = str(query or "").strip().casefold()
+        matches = []
+        seen = set()
+        page = 1
+        while True:
+            params = urllib.parse.urlencode({
+                "_aFilters[Generic_Game]": MHGU_GAME_ID,
+                "_nPage": page,
+                "_nPerpage": SEARCH_PAGE_SIZE,
+            })
+            data, _meta = self._request_json(
+                "%s?%s" % (TOOL_SEARCH_BASE, params))
+            records = data.get("_aRecords") if isinstance(data, dict) else None
+            if not isinstance(records, list):
+                raise GBError("GameBanana returned an invalid tool list.")
+            for record in records:
+                if not isinstance(record, dict):
+                    continue
+                tool_id = _text(record.get("_idRow"))
+                name = _text(record.get("_sName"))
+                if not tool_id.isdigit() or not name or tool_id in seen:
+                    continue
+                tags = record.get("_aTags") or []
+                searchable = " ".join(
+                    [name] + [_text(tag) for tag in tags
+                              if isinstance(tag, (str, int, float))]
+                ).casefold()
+                if query and query not in searchable:
+                    continue
+                seen.add(tool_id)
+                preview, _screenshots = _preview_media(record, thumbnail=True)
+                matches.append({
+                    "mod_id": tool_id,
+                    "tool_id": tool_id,
+                    "kind": "tool",
+                    "name": name,
+                    "searchable": searchable,
+                    "updated_at": _format_timestamp(
+                        record.get("_tsDateModified")),
+                    "created_at": _timestamp(record.get("_tsDateAdded")),
+                    "modified_at": _timestamp(record.get("_tsDateModified")),
+                    "category": _name_of(record.get("_aRootCategory")),
+                    "restricted": record.get("_sInitialVisibility") != "show",
+                    "page_url": _text(record.get("_sProfileUrl"))
+                                or tool_page_url(tool_id),
+                    "preview_image_url": preview,
+                })
+                if limit is not None and len(matches) >= limit:
+                    return matches
+            metadata = data.get("_aMetadata") or {}
+            try:
+                page_size = int(metadata.get("_nPerpage") or SEARCH_PAGE_SIZE)
+            except (AttributeError, TypeError, ValueError):
+                page_size = SEARCH_PAGE_SIZE
+            if not records or len(records) < page_size:
+                break
+            page += 1
+        return matches
+
+    def fetch_tool_profile(self, tool_id, force=False):
+        tool_id = str(tool_id)
+        key = ("tool", tool_id)
+        cached = self._cache.get(key)
+        if cached and not force and cached[0] > time.time():
+            return cached[1]
+        raw, _meta = self._request_json(TOOL_API_BASE % tool_id)
+        profile = self.parse_tool_profile(raw, tool_id)
+        self._cache[key] = (time.time() + self.cache_ttl, profile)
+        return profile
+
+    @staticmethod
+    def parse_tool_profile(raw, tool_id):
+        if not isinstance(raw, dict):
+            raise GBError("Unexpected response from GameBanana.")
+        submitter = raw.get("_aSubmitter")
+        author = _text(submitter.get("_sName")) \
+            if isinstance(submitter, dict) else ""
+        files = []
+        for item in raw.get("_aFiles") or []:
+            if not isinstance(item, dict):
+                continue
+            file_id = _text(item.get("_idRow"))
+            files.append({
+                "id": file_id,
+                "name": _text(item.get("_sFile")),
+                "size": int(item.get("_nFilesize") or 0),
+                "date": _text(item.get("_tsDateAdded")),
+                "version": _text(item.get("_sVersion")),
+                "md5": _text(item.get("_sMd5Checksum")),
+                "url": _text(item.get("_sDownloadUrl"))
+                       or (FILE_URL % file_id if file_id else ""),
+                "integrations": [],
+            })
+        version = _text(raw.get("_sVersion")).strip()
+        if not version:
+            version = next((file["version"] for file in files
+                            if file["version"]), "")
+        game = raw.get("_aGame")
+        game = game if isinstance(game, dict) else {}
+        preview, screenshots = _preview_media(raw)
+        category = (_name_of(raw.get("_aRootCategory"))
+                    or _name_of(raw.get("_aCategory")))
+        return {
+            "mod_id": str(tool_id),
+            "tool_id": str(tool_id),
+            "kind": "tool",
+            "name": _text(raw.get("_sName"), "Unknown tool"),
+            "author": author,
+            "version": version,
+            "updated_at": _format_timestamp(raw.get("_tsDateModified")),
+            "page_url": _text(raw.get("_sProfileUrl"))
+                        or tool_page_url(tool_id),
+            "game": {
+                "id": _text(game.get("_idRow")),
+                "name": _text(game.get("_sName")),
+                "abbrev": _text(game.get("_sAbbreviation")),
+            },
+            "category": category,
+            "super_category": _name_of(raw.get("_aSuperCategory")),
+            "restricted": raw.get("_sInitialVisibility") != "show",
+            "description": _text(raw.get("_sDescription")),
+            "text": _text(raw.get("_sText")),
+            "preview_image_url": preview,
+            "screenshot_urls": screenshots,
+            "files": files,
+            "remote_install": False,
+        }
 
     def fetch_image(self, image_url, max_bytes=MAX_IMAGE_BYTES):
         _validate_image_url(image_url)

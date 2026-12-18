@@ -13,16 +13,18 @@ import webbrowser
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
-    QAction, QColor, QCursor, QDesktopServices, QGuiApplication, QIcon,
+    QAction, QCursor, QDesktopServices, QGuiApplication, QIcon,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QDialog, QFrame, QGraphicsDropShadowEffect,
+    QButtonGroup, QComboBox, QDialog, QFrame,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QSplitter, QStackedWidget, QVBoxLayout, QWidget, QApplication,
 )
 from .. import app_logging
+from .. import mod_folders
 from .. import packs
+from .. import update_overview
 from ..analyzers import eden_config
 from ..analyzers import game_version
 from ..analyzers import recomp_log
@@ -34,9 +36,12 @@ from ..gamebanana.links import (
     build_record, gamebanana_records, read_record, update_record, write_record,
 )
 from ..gamebanana import profiles as gb_profiles
-from ..gamebanana.packages import (batch_holds_separate_mods,
+from ..gamebanana.packages import (ROOT_GROUP_NAME,
+                                   batch_holds_separate_mods,
                                    groups_are_alternatives,
                                    inspect_package_groups,
+                                   is_root_group,
+                                   root_group_label,
                                    separate_mod_name)
 from ..gamebanana.service import GameBananaService
 from ..gamebanana.policy import (
@@ -86,6 +91,8 @@ def dep_key(text):
     return re.sub(r"[^a-z0-9]", "", value)
 from ..security import scan_paths
 from ..storage import atomic_write_text, config_path, read_config, write_config
+from ..toolbox import registry as tool_registry
+from ..toolbox.launch import launch_tool
 from ..workers import InstallWorker, PY7ZR_SUPPORT, QueueBridge, run_in_thread, run_worker
 from . import dialogs
 from .arcbarber_dialog import ArcBarberDialog
@@ -94,11 +101,14 @@ from .details_panel import (
     middle_ellipsis, page_link, wrap_path_text,
 )
 from .download_panel import DownloadsDialog, DownloadQueuePanel
-from .dnd import MOD_ROW_MIME
-from .gamebanana_catalog import (
-    GameBananaCatalogDialog, GameBananaPackageDialog, GameBananaFilesDialog,
+from .download_center import (
+    DownloadCenterDialog, read_github_sources, read_view_prefs,
+    write_custom_sources, write_view_prefs,
 )
+from .dnd import MOD_ROW_MIME
+from .gamebanana_catalog import GameBananaPackageDialog, GameBananaFilesDialog
 from .icons import action_icon, set_icon
+from .mod_folder import ModFolderItem
 from .mod_list import ModListWidget, ModScrollArea
 from .mod_row import CheckMark, ChildRow, FileRow, ModRow
 from .popup_button import PopupButton
@@ -115,7 +125,7 @@ FILE_TAG_PRIORITY = {"conflict": 0, "enable_conflict": 1, "override": 2, "safe":
 
 # a dependency chip's mark follows its status colour
 DEP_MARKS = {Colors.CONFLICT: "\u2715", Colors.DRAG_HIGHLIGHT: "\u26a0"}
-ENGINE_MODULE_UPDATE_PREFIX = "engine_module:"
+ENGINE_MODULE_UPDATE_PREFIX = update_overview.ENGINE_MODULE_PREFIX
 
 
 def dep_note(text):
@@ -187,6 +197,7 @@ class DreamSortView(QWidget):
         self.eden_exe_path = ""
         self.profiles = {}
         self.mod_profiles = {}
+        self.mod_folders = {}
         self.remember_mode = False
         self._splitter_sizes = None
         self._splitter_user_set = False
@@ -221,6 +232,8 @@ class DreamSortView(QWidget):
         self.high_contrast = bool(config.get("high_contrast", False))
         self.profiles = config.get("profiles", {}) or {}
         self.mod_profiles = config.get("mod_profiles", {}) or {}
+        stored_folders = config.get("mod_folders")
+        self.mod_folders = stored_folders if isinstance(stored_folders, dict) else {}
         self.rules_overrides = config.get("rules", {}) or {}
         self.pack_muted = set(config.get("pack_muted", []) or [])
         self._saved_paths = {
@@ -260,6 +273,11 @@ class DreamSortView(QWidget):
         config["profiles"] = self.profiles
         config["mod_profiles"] = self.mod_profiles
         config["rules"] = self.rules_overrides
+        # folders belong to a mode and path, keep the other views' trees too
+        stored_folders = read_config().get("mod_folders")
+        merged_folders = dict(stored_folders) if isinstance(stored_folders, dict) else {}
+        merged_folders.update(self.mod_folders)
+        config["mod_folders"] = merged_folders
         # other views share the file, so keep their mutes too
         muted = set(read_config().get("pack_muted", []) or [])
         config["pack_muted"] = sorted(muted | self.pack_muted)
@@ -267,6 +285,11 @@ class DreamSortView(QWidget):
         app_update_prefs = read_config().get("app_update")
         if app_update_prefs is not None:
             config["app_update"] = app_update_prefs
+        # download shelf prefs and custom GitHub repositories
+        for key in ("download_view", "github_sources"):
+            stored = read_config().get(key)
+            if stored is not None:
+                config[key] = stored
         # arcBarber's advanced modpack-root override lives in its own key
         arcbarber_prefs = read_config().get("arcbarber")
         if arcbarber_prefs is not None:
@@ -533,8 +556,7 @@ class DreamSortView(QWidget):
             return
         self._actions_wide = wide
         for button, text in ((self.import_mods_btn, "Import Mods"),
-                             (self.gamebanana_btn,
-                              "Download from GameBanana"),
+                             (self.gamebanana_btn, "Download"),
                              (self.refresh_btn, "Refresh"),
                              (self.more_btn, "More")):
             button.setText(text if wide else "")
@@ -625,10 +647,10 @@ class DreamSortView(QWidget):
         self.import_mods_btn.clicked.connect(self.import_mods_popup)
         actions.addWidget(self.import_mods_btn)
 
-        self.gamebanana_btn = QPushButton("Download from GameBanana", bar)
+        self.gamebanana_btn = QPushButton("Download", bar)
         set_icon(self.gamebanana_btn, "download")
         self.gamebanana_btn.setToolTip(
-            "Search GameBanana and install selected MHGU mod files")
+            "Browse GameBanana mods and GitHub releases to download or install")
         self.gamebanana_btn.clicked.connect(self.open_gamebanana_catalog)
         actions.addWidget(self.gamebanana_btn)
 
@@ -744,6 +766,22 @@ class DreamSortView(QWidget):
                  self.open_arcbarber)):
             menu.addAction(action_icon(icon), text, slot).setToolTip(tip)
         menu.addSeparator()
+        tools = self._imported_tools()
+        if tools:
+            tools_menu = menu.addMenu("Tools")
+            for record in tools:
+                action = tools_menu.addAction(
+                    record.get("name") or str(record.get("tool_id") or "Tool"),
+                    lambda _checked=False, item=record: self._launch_tool(item))
+                action.setToolTip("Launch %s" % (record.get("name") or "tool"))
+            tools_menu.addSeparator()
+            folder_menu = tools_menu.addMenu("Open tool folder")
+            for record in tools:
+                folder_menu.addAction(
+                    record.get("name") or str(record.get("tool_id") or "Tool"),
+                    lambda _checked=False, item=record:
+                    self._open_tool_folder(item))
+            menu.addSeparator()
         menu.addAction(action_icon("ban"), "Disable Mods",
                        self.clear_all_mods).setToolTip(
             "Switch every mod off, then Apply Changes to save")
@@ -770,7 +808,7 @@ class DreamSortView(QWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
-        header = QLabel("Mod load order  \u00b7  Drag files here to install", panel)
+        header = QLabel("Mod Load Order  \u00b7  Drag files here to install", panel)
         header.setObjectName("panelHeader")
         layout.addWidget(header, 0)
 
@@ -873,12 +911,12 @@ class DreamSortView(QWidget):
             window.resize(window.width(), window.height() + grow)
 
     def _build_download_strip(self):
-        # holder reserves only the top margin the shadow bleeds into
+        # the strip sits flush under the splitter handle
         holder = QWidget(self.main_page)
         holder.setObjectName("downloadStripHolder")
-        holder.setMinimumHeight(122)
+        holder.setMinimumHeight(104)
         box = QVBoxLayout(holder)
-        box.setContentsMargins(0, 18, 0, 0)
+        box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
 
         frame = QFrame(holder)
@@ -894,13 +932,6 @@ class DreamSortView(QWidget):
                 self._open_downloads_folder)
             service.queue_changed.connect(self._refresh_download_summary)
             layout.addWidget(self.download_panel)
-
-        # lifts the strip off the window background, top edge only
-        shadow = QGraphicsDropShadowEffect(frame)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, -6)
-        shadow.setColor(QColor(0, 0, 0, 250))
-        frame.setGraphicsEffect(shadow)
 
         box.addWidget(frame)
         holder.hide()
@@ -1203,7 +1234,10 @@ class DreamSortView(QWidget):
         self._clear_unapplied()
         self.pending_cheat_selections = pending_cheats
         self.populate_mod_list()
+        order_adjusted = self._apply_manifest_load_order()
         self.update_all_border_colors()
+        if order_adjusted:
+            self._renumber_mod_rows()
         if self.view_mode == "tree":
             self.populate_mod_tree()
         focus_cheat = self._pending_details_cheat
@@ -1233,7 +1267,11 @@ class DreamSortView(QWidget):
         self._check_pack()
         if self.game_info is not None and self.game_info.version:
             message += "  MHGU " + self.game_info.version
-        self._status(message)
+        if order_adjusted:
+            self._mark_unapplied(
+                message + "  Load order adjusted for manifest rules.")
+        else:
+            self._status(message)
         self.save_config()
         self._maybe_check_updates()
 
@@ -1343,13 +1381,26 @@ class DreamSortView(QWidget):
         self._scanning = False
         self._clear_unapplied()
         self.populate_recomp_list()
+        order_adjusted = self._apply_manifest_load_order()
+        if order_adjusted:
+            # rebuild so the read-only romFS section follows the new order
+            for index, clean in enumerate(self._recomp_order_ids()):
+                data = self.recomp.mods.get(clean)
+                if data is not None:
+                    data["order"] = index
+            self.populate_recomp_list()
         if self.view_mode == "tree":
             self.populate_recomp_tree()
-        self._status("Loaded %d mods, %d cheats, %d plugins, %d patches, "
-                     "%d engine modules."
-                     % (len(self.recomp.mods), len(self.recomp.cheats),
-                        len(self.recomp.plugins), len(self.recomp.patches),
-                        len(self.recomp.modules)))
+        status = ("Loaded %d mods, %d cheats, %d plugins, %d patches, "
+                  "%d engine modules."
+                  % (len(self.recomp.mods), len(self.recomp.cheats),
+                     len(self.recomp.plugins), len(self.recomp.patches),
+                     len(self.recomp.modules)))
+        if order_adjusted:
+            self._mark_unapplied(
+                status + "  Load order adjusted for manifest rules.")
+        else:
+            self._status(status)
         self._refresh_structure_sign()
         self._check_pack()
         self.save_config()
@@ -1408,6 +1459,12 @@ class DreamSortView(QWidget):
         mods_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
                 mod_id, index, mods_section.body))
+        mods_section.body.folderMoved.connect(
+            lambda folder_id, into, index, body=mods_section.body:
+            self._on_folder_moved(folder_id, into, index, body))
+        mods_section.body.modIntoFolder.connect(
+            lambda mod_id, folder_id, body=mods_section.body:
+            self._on_mod_dropped_into_folder(mod_id, folder_id, body))
         self.list_widget.add_item(mods_section)
         self.mod_section = mods_section
 
@@ -1435,6 +1492,8 @@ class DreamSortView(QWidget):
             self.mod_enabled[mod_name] = mod_is_on(mod_name)
         if not romfs_mods:
             mods_section.body.add_item(self._empty_label("(no mods installed)"))
+        else:
+            self._render_folder_tree(mods_section.body)
 
         if special:
             # the header and the folder it points at are one row
@@ -1658,11 +1717,19 @@ class DreamSortView(QWidget):
         return rows
 
     def _row_stack(self, mod_id):
-        # stack that owns a row
+        # stack that owns a row, nested folder bodies included
+        row = self.mod_rows.get(mod_id)
+        container = row.parentWidget() if row is not None else None
+        while container is not None:
+            if isinstance(container, ModListWidget):
+                return container
+            container = container.parentWidget()
         for widget in self.list_widget.items():
             body = getattr(widget, "body", None)
-            if isinstance(body, ModListWidget) and mod_id in body.rows:
-                return body
+            if isinstance(body, ModListWidget):
+                found = body.find_row(mod_id)
+                if found is not None:
+                    return found.parentWidget()
         return None
 
     def _order_ids(self):
@@ -1671,6 +1738,36 @@ class DreamSortView(QWidget):
     def _orderable_ids(self):
         return [row.mod_id for row in self._list_rows()
                 if row.checkbox is not None]
+
+    def _apply_manifest_load_order(self):
+        # load_after/load_before reorder enabled rows only, other rows stay put
+        container = self._reorder_container()
+        if container is None or self.current_state == "working":
+            return False
+        ids = container.order_ids()
+        if len(ids) < 2:
+            return False
+        _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
+        canon = [aliases.get(mod_id, mod_id) for mod_id in ids]
+        enabled = {canon[index] for index, mod_id in enumerate(ids)
+                   if self._is_mod_enabled(mod_id)}
+        ordered = rules_resolver.order_with_load_rules(
+            canon, enabled, rules, aliases)
+        by_id = {}
+        for mod_id, key in zip(ids, canon):
+            by_id.setdefault(key, []).append(mod_id)
+        new_ids = [by_id[key].pop(0) for key in ordered if by_id.get(key)]
+        if new_ids != ids:
+            state = self._folder_state()
+            if state["folders"]:
+                projected = mod_folders.project_flat_order(state, new_ids)
+                if projected is None:
+                    self._status("Load order rules cross the current folders; "
+                                 "move the affected mods into one folder.")
+                    return False
+                return self._apply_flat_order(container, projected)
+            return container.reorder_to(new_ids)
+        return False
 
     def _load_numbers(self):
         # numbers only for loadable mods
@@ -1699,6 +1796,360 @@ class DreamSortView(QWidget):
                 row.set_index(value, reserve=mod_row and row.checkbox is not None)
         self.refresh_update_badges()
 
+    # folders: view-only grouping over the same flat load order
+
+    def _folder_key(self):
+        if self.mode == "recomp":
+            base = getattr(self.recomp, "mods_path", "") or self.recomp.root_path
+        else:
+            base = getattr(self.emulator, "mods_path", "")
+        if not base:
+            return None
+        norm = os.path.normcase(os.path.abspath(base)).replace("\\", "/")
+        return "%s|%s" % (self.mode, norm)
+
+    def _folder_state(self):
+        key = self._folder_key()
+        if not key:
+            return mod_folders.new_state()
+        raw = self.mod_folders.get(key)
+        if raw is None:
+            return mod_folders.new_state()
+        state = mod_folders.clean_state(raw)
+        self.mod_folders[key] = state
+        return state
+
+    def _save_folder_state(self, state):
+        key = self._folder_key()
+        if key:
+            self.mod_folders[key] = state
+        self.save_config()
+
+    def _detach_folder_rows(self, container):
+        # empty a stack tree, keeping the ModRow objects and dropping shells
+        rows = []
+        for widget in list(container._items):
+            container._layout.removeWidget(widget)
+            if isinstance(widget, ModRow):
+                widget.setParent(None)
+                rows.append(widget)
+                continue
+            body = getattr(widget, "body", None)
+            if isinstance(body, ModListWidget):
+                rows.extend(self._detach_folder_rows(body))
+            widget.setParent(None)
+            widget.deleteLater()
+        container._items = []
+        container.rows = {}
+        return rows
+
+    def _render_folder_tree(self, container, flat_ids=None):
+        # rebuild folder widgets around the existing ModRow objects
+        if container is None:
+            return
+        rows = self._detach_folder_rows(container)
+        by_id = {}
+        for row in rows:
+            by_id.setdefault(row.mod_id, row)
+        if flat_ids is None:
+            flat_ids = [row.mod_id for row in rows]
+        keep = set(by_id)
+        flat_ids = [mod_id for mod_id in flat_ids if mod_id in keep]
+        state = self._folder_state()
+        # collapsed folders keep their rows in the body, just hidden
+        plan = mod_folders.flatten(state, flat_ids, visible=False)
+        stack = [container]
+        for entry in plan:
+            depth = entry["depth"]
+            stack = stack[:depth + 1]
+            if not stack:
+                stack = [container]
+            target = stack[-1]
+            if entry["kind"] == "folder":
+                item = ModFolderItem(entry["folder"], depth, entry["count"])
+                item.header.clicked.connect(self._on_folder_clicked)
+                item.header.renameRequested.connect(self._begin_folder_rename)
+                item.header.renameCommitted.connect(self._commit_folder_rename)
+                item.header.contextRequested.connect(self._on_folder_context_menu)
+                item.body.dropPaths.connect(self._on_paths_dropped)
+                item.body.reorderRequested.connect(
+                    lambda mod_id, index, body=item.body:
+                    self._on_reorder_requested(mod_id, index, body))
+                item.body.folderMoved.connect(
+                    lambda folder_id, into, index, body=item.body:
+                    self._on_folder_moved(folder_id, into, index, body))
+                item.body.modIntoFolder.connect(
+                    lambda mod_id, folder_id, body=item.body:
+                    self._on_mod_dropped_into_folder(mod_id, folder_id, body))
+                target.add_item(item)
+                stack.append(item.body)
+            else:
+                row = by_id.get(entry["mod_id"])
+                if row is not None:
+                    target.add_row(row)
+
+    def _folder_item(self, folder_id):
+        container = self._reorder_container()
+        if container is None:
+            return None
+        for item in container.findChildren(ModFolderItem):
+            if item.folder_id == folder_id:
+                return item
+        return None
+
+    def _on_folder_clicked(self, folder_id):
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        if folder is None:
+            return
+        mod_folders.set_collapsed(state, folder_id, not folder["collapsed"])
+        self._save_folder_state(state)
+        self._render_folder_tree(self._reorder_container())
+
+    def _begin_folder_rename(self, folder_id):
+        item = self._folder_item(folder_id)
+        if item is not None:
+            item.begin_rename()
+
+    def _commit_folder_rename(self, folder_id, name):
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        container = self._reorder_container()
+        if folder is None or container is None:
+            return
+        name = str(name or "").strip()
+        if not name or mod_folders.sibling_name_taken(
+                state, name, folder["parent"], exclude_id=folder_id):
+            self._status("A folder named '%s' already exists here." % name)
+            self._render_folder_tree(container)
+            return
+        mod_folders.rename_folder(state, folder_id, name)
+        self._save_folder_state(state)
+        self._render_folder_tree(container)
+        self._status("Folder renamed to '%s'." % name)
+
+    def _new_folder(self, parent_id=None, mod_ids=()):
+        container = self._reorder_container()
+        if container is None:
+            return
+        state = self._folder_state()
+        parent = mod_folders.find_folder(state, parent_id)
+        if parent is not None and (mod_folders.folder_depth(state, parent_id)
+                                   >= mod_folders.MAX_DEPTH):
+            self._status("Folders can only be nested %d levels deep." % mod_folders.MAX_DEPTH)
+            return
+        prompt = ("Subfolder name:" if parent is not None else "Folder name:")
+        name = dialogs.ask_text(self, "New Folder", prompt, "")
+        name = str(name or "").strip()
+        if not name:
+            return
+        parent_key = parent["id"] if parent is not None else None
+        if mod_folders.sibling_name_taken(state, name, parent_key):
+            self._status("A folder named '%s' already exists here." % name)
+            return
+        flat_ids = container.order_ids()
+        move_ids = [mod_id for mod_id in (mod_ids or ()) if mod_id in flat_ids]
+        mod_folders.create_folder(state, name, parent_key, move_ids)
+        new_ids = mod_folders.order_ids(state, flat_ids)
+        self._save_folder_state(state)
+        self._render_folder_tree(container, new_ids)
+        if move_ids:
+            self._after_order_change(
+                "Folder '%s' created. Click 'Apply Changes' to save." % name)
+        else:
+            self._status("Folder '%s' created." % name)
+
+    def _delete_folder(self, folder_id):
+        container = self._reorder_container()
+        if container is None:
+            return
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        if folder is None:
+            return
+        members = mod_folders.subtree_mod_ids(state, container.order_ids(),
+                                              folder_id)
+        if members and not dialogs.confirm(
+                self, "Delete Folder",
+                "Delete folder '%s'?\n\nIts %d mod%s stay installed and keep "
+                "their load order." % (folder["name"], len(members),
+                                       "" if len(members) == 1 else "s")):
+            return
+        mod_folders.delete_folder(state, folder_id)
+        self._save_folder_state(state)
+        self._render_folder_tree(container)
+        self._status("Folder '%s' deleted; its mods stay in place."
+                     % folder["name"])
+
+    def _move_folder_to_top(self, folder_id):
+        container = self._reorder_container()
+        if container is None:
+            return
+        state = self._folder_state()
+        flat_ids = container.order_ids()
+        new_ids = mod_folders.move_folder(state, flat_ids, folder_id, None)
+        if new_ids is None:
+            self._status("That folder cannot be moved there.")
+            return
+        after = mod_folders.order_ids(state, new_ids)
+        changed = after != flat_ids
+        self._save_folder_state(state)
+        self._render_folder_tree(container, after)
+        message = "Folder moved to top level."
+        if changed:
+            self._after_order_change(
+                message + " Click 'Apply Changes' to save.")
+        else:
+            self._status(message)
+
+    def _folder_choices(self, state, parent=None, prefix=""):
+        choices = []
+        for folder in state["folders"]:
+            if folder["parent"] != parent:
+                continue
+            label = ("%s / %s" % (prefix, folder["name"])
+                     if prefix else folder["name"])
+            choices.append((folder["id"], label))
+            choices.extend(self._folder_choices(
+                state, folder["id"], label))
+        return choices
+
+    def _move_mods_to_folder(self, mod_ids, folder_id):
+        container = self._reorder_container()
+        if container is None:
+            return
+        state = self._folder_state()
+        flat_ids = container.order_ids()
+        targets = [mod_id for mod_id in mod_ids if mod_id in flat_ids]
+        if not targets:
+            return
+        before_assign = {mod_id: state["assign"].get(mod_id) for mod_id in targets}
+        mod_folders.assign_mods(state, targets, folder_id)
+        new_ids = mod_folders.order_ids(state, flat_ids)
+        changed = new_ids != flat_ids or any(
+            before_assign[mod_id] != state["assign"].get(mod_id)
+            for mod_id in targets)
+        self._save_folder_state(state)
+        self._render_folder_tree(container, new_ids)
+        folder = mod_folders.find_folder(state, folder_id)
+        where = folder["name"] if folder is not None else "top level"
+        message = ("Moved %d mod%s to '%s'." % (
+            len(targets), "" if len(targets) == 1 else "s", where))
+        if changed:
+            self._after_order_change(
+                message + " Click 'Apply Changes' to save.")
+        else:
+            self._status(message)
+
+    def _on_folder_context_menu(self, folder_id, global_pos):
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        if folder is None:
+            return
+        menu = QMenu(self)
+        depth = mod_folders.folder_depth(state, folder_id)
+        if depth < mod_folders.MAX_DEPTH:
+            menu.addAction("New subfolder\u2026",
+                           lambda: self._new_folder(folder_id))
+        menu.addAction("Rename", lambda: self._begin_folder_rename(folder_id))
+        if folder.get("parent"):
+            menu.addAction("Move to top level",
+                           lambda: self._move_folder_to_top(folder_id))
+        menu.addSeparator()
+        menu.addAction("Delete folder", lambda: self._delete_folder(folder_id))
+        menu.exec(global_pos)
+
+    def _on_folder_moved(self, folder_id, into_folder_id, index, container):
+        root = self._reorder_container()
+        if root is None:
+            return
+        state = self._folder_state()
+        flat_ids = root.order_ids()
+        if into_folder_id:
+            new_ids = mod_folders.move_folder(state, flat_ids, folder_id,
+                                              into_folder_id)
+        else:
+            target_parent = getattr(container, "folder_id", None)
+            block = set(mod_folders.subtree_mod_ids(state, flat_ids, folder_id))
+            cid = [mod_id for mod_id in container.order_ids()
+                   if mod_id not in block]
+            index = max(0, min(int(index or 0), len(cid)))
+            anchor_id = anchor_after = prev_id = None
+            if index < len(cid):
+                anchor_id = cid[index]
+            elif cid:
+                anchor_id, anchor_after = cid[-1], True
+            else:
+                subs = (mod_folders.subtree_folder_ids(state, target_parent)
+                        if target_parent else None)
+                siblings = [mod_id for mod_id in flat_ids
+                            if mod_id not in block
+                            and (subs is None
+                                 or state["assign"].get(mod_id) in subs)]
+                prev_id = siblings[-1] if siblings else None
+            new_ids = mod_folders.move_folder(
+                state, flat_ids, folder_id, target_parent,
+                anchor_id=anchor_id, anchor_after=anchor_after,
+                prev_id=prev_id)
+        if new_ids is None:
+            self._status("That folder cannot be moved there.")
+            return
+        after = mod_folders.order_ids(state, new_ids)
+        changed = after != flat_ids
+        self._save_folder_state(state)
+        self._render_folder_tree(root, after)
+        message = "Folder moved."
+        if changed:
+            self._after_order_change(
+                message + " Click 'Apply Changes' to save.")
+        else:
+            self._status(message)
+
+    def _on_mod_dropped_into_folder(self, mod_id, folder_id, container):
+        root = self._reorder_container()
+        if root is None:
+            return
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        flat_ids = root.order_ids()
+        if folder is None or mod_id not in flat_ids:
+            return
+        old = state["assign"].get(mod_id)
+        others = [item for item in mod_folders.subtree_mod_ids(
+            state, flat_ids, folder_id) if item != mod_id]
+        if others:
+            moved = mod_folders.move_mod(
+                state, flat_ids, mod_id, folder_id,
+                anchor_id=others[-1], anchor_after=True)
+        else:
+            prev = mod_folders.prev_mod_before_folder(state, flat_ids,
+                                                      folder_id)
+            moved = mod_folders.move_mod(state, flat_ids, mod_id, folder_id,
+                                         prev_id=prev)
+        new_ids = mod_folders.order_ids(state, moved)
+        if new_ids == flat_ids and state["assign"].get(mod_id) == old:
+            return
+        self._save_folder_state(state)
+        self._render_folder_tree(root, new_ids)
+        self._after_order_change(
+            "Moved '%s' into folder '%s'. Click 'Apply Changes' to save."
+            % (mod_id, folder["name"]))
+
+    def _apply_flat_order(self, container, new_ids):
+        # flat order from rules/profiles projected onto the folder tree
+        state = self._folder_state()
+        current = container.order_ids()
+        if not state["folders"]:
+            return container.reorder_to(new_ids)
+        known = set(current)
+        wanted = ([mod_id for mod_id in new_ids if mod_id in known]
+                  + [mod_id for mod_id in current if mod_id not in set(new_ids)])
+        projected = mod_folders.project_flat_order(state, wanted)
+        if projected is None:
+            return False
+        self._render_folder_tree(container, projected)
+        return True
+
     # populate (recomp)
     def populate_recomp_list(self):
         self.list_widget.clear_items()
@@ -1726,10 +2177,18 @@ class DreamSortView(QWidget):
         order_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
                 mod_id, index, order_section.body))
+        order_section.body.folderMoved.connect(
+            lambda folder_id, into, index, body=order_section.body:
+            self._on_folder_moved(folder_id, into, index, body))
+        order_section.body.modIntoFolder.connect(
+            lambda mod_id, folder_id, body=order_section.body:
+            self._on_mod_dropped_into_folder(mod_id, folder_id, body))
         self._build_recomp_mod_rows(order_section.body, ordered, analyzer,
                                     draggable=True, primary=True)
         if not ordered:
             order_section.body.add_item(self._empty_label("(no mods)"))
+        else:
+            self._render_folder_tree(order_section.body)
         self.list_widget.add_item(order_section)
         self.recomp_mods_section = order_section
 
@@ -1861,9 +2320,7 @@ class DreamSortView(QWidget):
                 chips.append(("forge", "forge", False))
             if data.get("has_arc"):
                 chips.append(("arc", "arc", True))
-            display = self._display_recomp_name(clean_name)
-            row = ModRow(clean_name, display, checkbox=True, chips=chips,
-                         bold=clean_folder(clean_name) in rules_store.SEED_RULES,
+            row = ModRow(clean_name, clean_name, checkbox=True, chips=chips,
                          draggable=draggable)
             row.set_mod_enabled(bool(data.get("enabled", True)))
             if primary:
@@ -1878,12 +2335,6 @@ class DreamSortView(QWidget):
             self._register_row(row, primary=primary)
             if primary:
                 self.mod_enabled[clean_name] = bool(data.get("enabled", True))
-
-    def _display_recomp_name(self, clean_name):
-        seed = rules_store.SEED_RULES.get(clean_folder(clean_name))
-        if seed and seed.name:
-            return "%s  (%s)" % (clean_name, seed.name)
-        return clean_name
 
     @staticmethod
     def _version_pill(version):
@@ -1916,12 +2367,16 @@ class DreamSortView(QWidget):
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
+        order_adjusted = self._apply_manifest_load_order()
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         if self.view_mode == "tree":
             self.populate_recomp_tree()
-        self._mark_unapplied("'%s' %s. Click 'Apply Changes' to save."
-                             % (mod_id, "enabled" if checked else "disabled"))
+        message = ("'%s' %s. Click 'Apply Changes' to save."
+                   % (mod_id, "enabled" if checked else "disabled"))
+        if order_adjusted:
+            message += "  Load order adjusted for manifest rules."
+        self._mark_unapplied(message)
 
     def _module_drop_hint(self, _paths):
         # a module is a native library, not something mods/ can hold
@@ -2053,8 +2508,12 @@ class DreamSortView(QWidget):
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
-        self._after_order_change("'%s' %s. Click 'Apply Changes' to save."
-                                 % (mod_id, "enabled" if checked else "disabled"))
+        order_adjusted = self._apply_manifest_load_order()
+        message = ("'%s' %s. Click 'Apply Changes' to save."
+                   % (mod_id, "enabled" if checked else "disabled"))
+        if order_adjusted:
+            message += "  Load order adjusted for manifest rules."
+        self._after_order_change(message)
 
     def _set_mod_enabled(self, mod_id, enabled, *, emit=True):
         self.mod_enabled[mod_id] = bool(enabled)
@@ -2103,9 +2562,38 @@ class DreamSortView(QWidget):
             # dropped beside a stack: end of the row's own stack
             container = self._row_stack(mod_id) or container
             index = len(container.order_ids())
-        if container.move_row(mod_id, index):
-            self._after_order_change(
-                "Order changed. Click 'Apply Changes' to save.")
+        root = self._reorder_container()
+        state = self._folder_state()
+        if not state["folders"] or root is None:
+            if container.move_row(mod_id, index):
+                self._after_order_change(
+                    "Order changed. Click 'Apply Changes' to save.")
+            return
+        flat_ids = root.order_ids()
+        if mod_id not in flat_ids:
+            return
+        cid = [item for item in container.order_ids() if item != mod_id]
+        index = max(0, min(int(index or 0), len(cid)))
+        target = getattr(container, "folder_id", None)
+        anchor_id = anchor_after = prev_id = None
+        if index < len(cid):
+            anchor_id = cid[index]
+        elif cid:
+            anchor_id, anchor_after = cid[-1], True
+        elif target:
+            prev_id = mod_folders.prev_mod_before_folder(state, flat_ids,
+                                                          target)
+        old_assigned = state["assign"].get(mod_id)
+        moved_ids = mod_folders.move_mod(
+            state, flat_ids, mod_id, target, anchor_id=anchor_id,
+            anchor_after=anchor_after, prev_id=prev_id)
+        new_ids = mod_folders.order_ids(state, moved_ids)
+        if new_ids == flat_ids and state["assign"].get(mod_id) == old_assigned:
+            return
+        self._save_folder_state(state)
+        self._render_folder_tree(root, new_ids)
+        self._after_order_change(
+            "Moved '%s'. Click 'Apply Changes' to save." % mod_id)
 
     def _after_order_change(self, status_text=None):
         if self.mode == "recomp":
@@ -2311,6 +2799,28 @@ class DreamSortView(QWidget):
         self.selected_mods.discard(mod_id)
         self.cheat_rows.pop(mod_id, None)
         self._update_selection_bar()
+        if self.mod_section is not None or getattr(self, "recomp_mods_section", None) is not None:
+            if self._folder_state()["folders"]:
+                self._render_folder_tree(self._reorder_container())
+
+    def _add_folder_menu(self, menu, targets):
+        state = self._folder_state()
+        choices = self._folder_choices(state)
+        if choices:
+            submenu = menu.addMenu("Move to folder")
+            current = {state["assign"].get(mod_id) for mod_id in targets}
+            for folder_id, label in choices:
+                action = submenu.addAction(label)
+                action.triggered.connect(
+                    lambda _checked=False, fid=folder_id:
+                    self._move_mods_to_folder(targets, fid))
+            top = submenu.addAction("Top level")
+            top.setEnabled(bool(current - {None}))
+            top.triggered.connect(
+                lambda _checked=False: self._move_mods_to_folder(targets, None))
+            submenu.addSeparator()
+        menu.addAction("New folder\u2026",
+                       lambda: self._new_folder(None, targets))
 
     # context menus
     def _on_row_context_menu(self, mod_id, global_pos):
@@ -2359,6 +2869,11 @@ class DreamSortView(QWidget):
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
             menu.addSeparator()
 
+        if mod_id in self._orderable_ids():
+            targets = ([m for m in self._reorder_container().order_ids()
+                        if m in self.selected_mods] if multi else [mod_id])
+            self._add_folder_menu(menu, targets)
+
         if multi:
             menu.addAction("Delete Selected (%d)" % len(self.selected_mods),
                            self._bulk_delete)
@@ -2389,38 +2904,65 @@ class DreamSortView(QWidget):
         container = self._reorder_container()
         if container is None:
             return
-        ids = [i for i in container.order_ids() if i != mod_id]
-        index = 0 if side == "top" else len(ids)
-        if container.move_row(mod_id, index):
-            self._after_order_change(
-                "Order changed. Click 'Apply Changes' to save.")
+        state = self._folder_state()
+        if not state["folders"]:
+            ids = [i for i in container.order_ids() if i != mod_id]
+            index = 0 if side == "top" else len(ids)
+            if container.move_row(mod_id, index):
+                self._after_order_change(
+                    "Order changed. Click 'Apply Changes' to save.")
+            return
+        flat_ids = container.order_ids()
+        if mod_id not in flat_ids:
+            return
+        ids = [i for i in flat_ids if i != mod_id]
+        ids.insert(0 if side == "top" else len(ids), mod_id)
+        old = state["assign"].get(mod_id)
+        state["assign"].pop(mod_id, None)
+        after = mod_folders.order_ids(state, ids)
+        if after == flat_ids and old is None:
+            return
+        self._save_folder_state(state)
+        self._render_folder_tree(container, after)
+        self._after_order_change(
+            "Order changed. Click 'Apply Changes' to save.")
 
-    def _move_mod_above(self, mod_id, target_id):
+    def _move_mod_relative(self, mod_id, target_id, below):
+        # put mod right before/after target; joins target's folder when nested
         container = self._reorder_container()
         if container is None:
-            return
-        if target_id not in container.order_ids():
-            self._status("Cannot reorder: '%s' is not in the load order." % target_id)
-            return
-        ids = [i for i in container.order_ids() if i != mod_id]
-        index = ids.index(target_id)
-        if container.move_row(mod_id, index):
+            return False
+        flat_ids = container.order_ids()
+        if target_id not in flat_ids:
+            self._status("Cannot reorder: '%s' is not in the load order."
+                         % target_id)
+            return False
+        state = self._folder_state()
+        if not state["folders"]:
+            ids = [i for i in flat_ids if i != mod_id]
+            index = ids.index(target_id) + (1 if below else 0)
+            return container.move_row(mod_id, index)
+        target_folder = state["assign"].get(target_id)
+        old = state["assign"].get(mod_id)
+        moved_ids = mod_folders.move_mod(
+            state, flat_ids, mod_id, target_folder,
+            anchor_id=target_id, anchor_after=below)
+        new_ids = mod_folders.order_ids(state, moved_ids)
+        if new_ids == flat_ids and state["assign"].get(mod_id) == old:
+            return False
+        self._save_folder_state(state)
+        self._render_folder_tree(container, new_ids)
+        return True
+
+    def _move_mod_above(self, mod_id, target_id):
+        if self._move_mod_relative(mod_id, target_id, False):
             self._status("'%s' set to win over '%s'. Click 'Apply Changes'."
                          % (mod_id, target_id))
             self._after_order_change()
 
     def _move_mod_below(self, mod_id, target_id):
         # later mod wins
-        container = self._reorder_container()
-        if container is None:
-            return
-        if target_id not in container.order_ids():
-            self._status("Cannot reorder: '%s' is not in the load order."
-                         % target_id)
-            return
-        ids = [i for i in container.order_ids() if i != mod_id]
-        index = ids.index(target_id) + 1
-        if container.move_row(mod_id, index):
+        if self._move_mod_relative(mod_id, target_id, True):
             self._status("'%s' now loads after '%s' (later wins). "
                          "Click 'Apply Changes'." % (mod_id, target_id))
             self._after_order_change()
@@ -3678,7 +4220,7 @@ class DreamSortView(QWidget):
         meta = None
         if any(chosen_groups):
             meta = {"batch_groups": [
-                group or {"id": "__root__", "name": "Mod principal",
+                group or {"id": "__root__", "name": ROOT_GROUP_NAME,
                           "member_prefix": "", "install_kind": "mod"}
                 for group in chosen_groups]}
         self._install_mod_items(items, meta)
@@ -3925,7 +4467,7 @@ class DreamSortView(QWidget):
             batch_groups = gb_meta.get("batch_groups")
             groups = ([batch_groups[item_index]] if batch_groups else
                       gb_meta.get("selected_groups")) or [{
-                "id": "__root__", "name": "Mod principal",
+                "id": "__root__", "name": ROOT_GROUP_NAME,
                 "member_prefix": "",
                 "install_kind": "mod",
             }]
@@ -3945,7 +4487,7 @@ class DreamSortView(QWidget):
                     # sets it back when the new files are trimmed
                     group_record.pop("trimmed", None)
                 group_id = str(group.get("id") or "__root__")
-                group_name = str(group.get("name") or "Mod principal")
+                group_name = root_group_label(profile, group)
                 if group_record and group_record.get("gb_mod_id"):
                     group_record["gb_group_id"] = group_id
                     group_record["gb_group_name"] = group_name
@@ -3974,7 +4516,7 @@ class DreamSortView(QWidget):
                     commit_target = group_target
                     profile_name = profile.get("name") or dest_name
                     display_name = profile_name
-                    if group_name != "Mod principal" and not group.get("exclusive"):
+                    if not is_root_group(group) and not group.get("exclusive"):
                         display_name = "%s - %s" % (display_name, group_name)
                     if separate:
                         display_name = separate_mod_name(
@@ -4365,14 +4907,14 @@ class DreamSortView(QWidget):
             if force:
                 self._status("Select a mods folder first.")
             return
-        if updater.busy():
-            if force:
-                self._status("An update check is already running.")
-            return
+        busy = updater.busy()
         started = updater.check(self.mode, root, self._update_records(),
                                 force=force, only=only)
         if force and not started:
-            self._status("Nothing to check on GameBanana right now.")
+            if busy:
+                self._status("An update check is already running.")
+            else:
+                self._status("Nothing to check on GameBanana right now.")
         elif force:
             self._status("Checking GameBanana for updates...")
 
@@ -4389,14 +4931,14 @@ class DreamSortView(QWidget):
             if force:
                 self._status("Select a mods folder first.")
             return
-        if github.busy():
-            if force:
-                self._status("A GitHub check is already running.")
-            return
+        busy = github.busy()
         started = github.check(self.mode, root, self._github_records(),
                                force=force, only=only)
         if force and not started:
-            self._status("Nothing to check on GitHub right now.")
+            if busy:
+                self._status("A GitHub check is already running.")
+            else:
+                self._status("Nothing to check on GitHub right now.")
         elif force:
             self._status("Checking GitHub for updates...")
 
@@ -4431,14 +4973,12 @@ class DreamSortView(QWidget):
         return self.emulator.mods_path or ""
 
     def refresh_update_badges(self):
-        # every mode shows the same badges, gamebanana wins when both know
+        # every mode shows the same badges from the merged update view
         updater = getattr(self.window(), "updater", None)
         github = getattr(self.window(), "github", None)
-        states = dict(updater.badges()) if updater is not None else {}
-        if github is not None:
-            for mod_id, state in github.badges().items():
-                if not states.get(mod_id, ("", "none"))[0]:
-                    states[mod_id] = state
+        states = update_overview.badges(
+            (updater.items if updater is not None else {}) or {},
+            (github.items if github is not None else {}) or {})
         for mod_id, row in self.mod_rows.items():
             text, kind = states.get(mod_id, ("", "none"))
             if hasattr(row, "set_badge"):
@@ -4454,14 +4994,14 @@ class DreamSortView(QWidget):
         # the button opens the list, so both sources count here
         updater = getattr(self.window(), "updater", None)
         github = getattr(self.window(), "github", None)
-        summary = (updater.summary if updater is not None else {}) or {}
-        gh = (github.summary if github is not None else {}) or {}
-        pending = (summary.get("updates", 0) + summary.get("choices", 0)
-                   + gh.get("updates", 0))
+        counts = update_overview.counts(
+            (updater.items if updater is not None else {}) or {},
+            (github.items if github is not None else {}) or {})
+        pending = counts.get("updates", 0)
         self.updates_btn.setText(
             "%d update%s" % (pending, "" if pending == 1 else "s")
             if pending else "Check Updates")
-        linked = summary.get("linked", 0) + gh.get("linked", 0)
+        linked = counts.get("linked", 0)
         self.updates_btn.setToolTip(
             "%d linked mod%s" % (linked, "" if linked == 1 else "s"))
 
@@ -5570,13 +6110,20 @@ class DreamSortView(QWidget):
             return
         known = set(container.order_ids())
         order = [mod_id for mod_id in profile.keys() if mod_id in known]
+        applied = True
         if order:
-            container.reorder_to(order)
+            applied = self._apply_flat_order(container, order)
         for mod_id, enabled in profile.items():
             if mod_id in known:
                 self._set_mod_enabled(mod_id, bool(enabled), emit=False)
-        self._after_order_change("Layout profile '%s' loaded. Click 'Apply "
-                                 "Changes' to save." % name)
+        order_adjusted = self._apply_manifest_load_order()
+        message = ("Layout profile '%s' loaded. Click 'Apply "
+                   "Changes' to save." % name)
+        if not applied:
+            message += "  Folder grouping prevents the profile's full order."
+        if order_adjusted:
+            message += "  Load order adjusted for manifest rules."
+        self._after_order_change(message)
         if refresh_combo:
             index = self.profile_combo.findText(name)
             if index >= 0:
@@ -5667,7 +6214,7 @@ class DreamSortView(QWidget):
         # identities, not folder names: a manifest id usually differs from
         # the folder it sits in, and a dependency can be a forge plugin
         installed, enabled = set(), set()
-        rules = dict(rules_store.SEED_RULES)
+        rules = {}
         aliases = {}
         folders = {}
         for mod_id in self._order_ids():
@@ -5853,6 +6400,7 @@ class DreamSortView(QWidget):
             order = sorted(container.order_ids(),
                            key=lambda mid: order_map.get(mid, 1 << 30))
             container.reorder_to(order)
+        self._apply_manifest_load_order()
         service = getattr(self.window(), "gb_service", None)
         queued = 0
         for entry in report["missing"]:
@@ -6246,6 +6794,38 @@ class MainWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
+    def _imported_tools(self):
+        tools = []
+        try:
+            registry = tool_registry.read_registry()
+        except Exception:
+            registry = {}
+        for record in registry.values():
+            if not isinstance(record, dict) or record.get("bundled"):
+                continue
+            if not record.get("entry") or not tool_registry.tool_dir(record):
+                continue
+            tools.append(record)
+        return sorted(tools, key=lambda item: str(item.get("name") or "").casefold())
+
+    def _launch_tool(self, record):
+        if not launch_tool(record):
+            dialogs.warn(self, "Tool Missing",
+                         "'%s' could not be started; its entry point is "
+                         "missing. Import it again from the Mod Downloader."
+                         % (record.get("name") or "That tool"))
+            return
+        if self.view is not None:
+            self.view._status("Launched tool '%s'." % record.get("name", ""))
+
+    def _open_tool_folder(self, record):
+        folder = tool_registry.tool_dir(record)
+        if folder and os.path.isdir(folder):
+            open_in_file_explorer(folder)
+        else:
+            dialogs.warn(self, "Not Found", "Tool folder not found:\n%s"
+                         % redact_path(folder))
+
     def _toggle_file_logging(self, checked):
         app_logging.set_enabled(checked)
         if self.view is not None:
@@ -6394,22 +6974,71 @@ class MainWindow(QMainWindow):
     def open_gamebanana_catalog(self):
         if self.view is None:
             return
-        dialog = GameBananaCatalogDialog(self, self.gb_service.client)
+        # double-clicking the toolbar button must not stack two dialogs
+        if self._gb_catalog_dialog is not None:
+            self._gb_catalog_dialog.raise_()
+            self._gb_catalog_dialog.activateWindow()
+            return
+        dialog = DownloadCenterDialog(
+            self, self.gb_service.client,
+            self.github.token if self.github is not None else "",
+            prefs=read_view_prefs(), save_prefs=write_view_prefs,
+            github_sources=read_github_sources(),
+            save_sources=write_custom_sources)
         self._gb_catalog_dialog = dialog
 
         def sync_waiting():
             dialog.set_queued_count(self.gb_service.waiting_count())
 
         dialog.add_requested.connect(self._queue_gb_catalog_files)
+        dialog.tool_requested.connect(self._queue_gb_tool_files)
+        dialog.github_requested.connect(self._queue_github_requests)
         self.gb_service.queue_changed.connect(sync_waiting)
         sync_waiting()
-        dialog.search()
+        dialog.start()
         accepted = dialog.exec() == QDialog.Accepted
         self.gb_service.queue_changed.disconnect(sync_waiting)
         self._gb_catalog_dialog = None
         dialog.dispose()
         if accepted:
             self.gb_service.start_waiting()
+
+    def _queue_github_requests(self, requests):
+        if self.view is None:
+            return
+        for request in requests or []:
+            kind = request.get("kind")
+            if kind == "install":
+                ready = (self.view.recomp.mods_path
+                         if self.view.mode == "recomp"
+                         else self.view.emulator.mods_path)
+                if not ready:
+                    dialogs.info(
+                        self._gb_dialog_parent(), "Mod Downloader",
+                        "Select a valid mods folder before installing a mod.")
+                    return
+                self.gb_service.install_archive(
+                    request.get("url") or "", request.get("name") or "",
+                    size=request.get("size") or 0,
+                    sha256=request.get("sha256") or "",
+                    context={"hold": True, "catalog": True},
+                    record=request.get("record"),
+                    profile=request.get("profile"))
+            elif kind == "portable":
+                self.gb_service.save_asset(
+                    request.get("url") or "", request.get("name") or "",
+                    size=request.get("size") or 0,
+                    sha256=request.get("sha256") or "",
+                    label=request.get("label") or "",
+                    portable=request.get("portable") or "",
+                    context={"hold": True})
+            else:
+                self.gb_service.save_asset(
+                    request.get("url") or "", request.get("name") or "",
+                    size=request.get("size") or 0,
+                    sha256=request.get("sha256") or "",
+                    label=request.get("label") or "",
+                    context={"hold": True})
 
     def _queue_gb_catalog_files(self, mod_id, file_ids):
         if self.view is None:
@@ -6427,6 +7056,13 @@ class MainWindow(QMainWindow):
             # one mod's files are held together and merged on install
             self.gb_service.queue_catalog_files(mod_id, pending_ids)
 
+    def _queue_gb_tool_files(self, tool_id, file_ids):
+        # tools import next to the app, so no mods folder is required
+        pending_ids = [file_id for file_id in file_ids
+                       if not self.gb_service.has_active_file(file_id)]
+        if pending_ids:
+            self.gb_service.queue_tool_files(tool_id, pending_ids)
+
     def _gb_dialog_parent(self):
         # the catalog is modal, so prompts raised meanwhile must sit above it
         return self._gb_catalog_dialog or self
@@ -6442,6 +7078,20 @@ class MainWindow(QMainWindow):
         file = payload["file"]
         pending = payload.get("pending")
         parent = self._gb_dialog_parent()
+        if profile.get("kind") == "tool":
+            size = (self.view._format_size(file.get("size") or 0)
+                    if self.view is not None else "?")
+            text = ("Import this GameBanana tool into dreamSort?\n\n"
+                    "Name: %s\nAuthor: %s\nFile: %s\nSize: %s\n\n"
+                    "It is unpacked into dreamSort's own tools folder and "
+                    "added to More > Tools; nothing runs by itself."
+                    % (profile.get("name", ""), profile.get("author") or "n/a",
+                       file.get("name", ""), size))
+            if dialogs.confirm(parent, "Import from GameBanana", text):
+                self.gb_service.proceed_download(pending)
+            else:
+                self.gb_service.cancel_pending(pending)
+            return
         options = (pending or {}).get("options") or []
         if options:
             picker = GameBananaFilesDialog(options, parent)
@@ -6503,6 +7153,9 @@ class MainWindow(QMainWindow):
 
     def _on_gb_archive(self, payload):
         ctx = payload.get("context") or {}
+        if ctx.get("kind") == "tool":
+            self._import_tool_archive(payload)
+            return
         update_mod_id = ctx.get("update_mod_id")
         if update_mod_id and self.view is not None:
             update_id = str(update_mod_id)
@@ -6537,6 +7190,71 @@ class MainWindow(QMainWindow):
         else:
             self._pending_archives.append(payload)
 
+    def _import_tool_archive(self, payload):
+        parent = self._gb_dialog_parent()
+        profile = payload.get("profile") or {}
+        file_payload = payload.get("file") or {}
+        archive = payload.get("archive") or ""
+        tool_id = str(profile.get("tool_id") or profile.get("mod_id") or "")
+        service = getattr(self.window(), "gb_service", None)
+        if tool_id == tool_registry.SELF_TOOL_ID:
+            dialogs.info(parent, "Import Tool",
+                         "That is dreamSort itself; it cannot be imported.")
+            return
+        if tool_id == tool_registry.BUNDLED_ARC:
+            record = tool_registry.record_bundled_arcbarber(profile,
+                                                            file_payload)
+            if self.view is not None:
+                self.view._status(
+                    "arcBarber %s is bundled in dreamSort; use More > "
+                    "arcBarber\u2026" % (record.get("version") or ""))
+            return
+        try:
+            info = tool_registry.inspect_archive(archive)
+        except ValueError as exc:
+            dialogs.error(parent, "Import Tool", str(exc))
+            return
+        if not info["entries"]:
+            dialogs.error(parent, "Import Tool",
+                          "This archive has no .exe, .bat or .cmd to run.")
+            return
+        entry = tool_registry.default_entry(info, profile.get("name"))
+        if tool_registry.needs_entry_choice(info, profile.get("name")):
+            choices = [
+                name for name in tool_registry.rank_entries(
+                    info["entries"], profile.get("name"))
+                if name.lower().endswith(".exe")]
+            choices += [name for name in info["entries"]
+                        if name not in choices]
+            picked, ok = QInputDialog.getItem(
+                parent, "Choose Tool Entry",
+                "Executables in this archive:", choices, 0, False)
+            if not ok or not picked:
+                return
+            entry = picked
+        folder = tool_registry.tool_folder_name(profile)
+        executables = ", ".join(info["executables"][:8]) or "none"
+        text = ("Import tool '%s'%s?\n\n"
+                "Target folder: tools/%s/\nEntry point: %s\n"
+                "Executable files: %s\n\n"
+                "Nothing runs until you launch it from More > Tools."
+                % (profile.get("name", ""),
+                   (" " + profile["version"]) if profile.get("version") else "",
+                   folder, entry, executables))
+        if not dialogs.confirm(parent, "Import Tool", text):
+            return
+        try:
+            record = tool_registry.import_tool(archive, profile, file_payload,
+                                               entry)
+        except Exception as exc:
+            dialogs.error(parent, "Import Tool", str(exc))
+            return
+        if service is not None and payload.get("entry_id") is not None:
+            service.mark_installed(payload["entry_id"])
+        if self.view is not None:
+            self.view._status("Imported tool '%s'. Open it from More > Tools."
+                              % record["name"])
+
     def _prepare_gb_package(self, payload):
         if payload.get("batch_payloads"):
             run_in_thread(
@@ -6557,7 +7275,7 @@ class MainWindow(QMainWindow):
             def inspected(groups):
                 # a plain 7z stays a single mod: that is what used to happen
                 if extension == ".7z" and len(groups) <= 1:
-                    groups = [{"id": "__root__", "name": "Mod principal",
+                    groups = [{"id": "__root__", "name": ROOT_GROUP_NAME,
                                "member_prefix": "", "install_kind": "mod",
                                "has_manifest": False}]
                 self._on_gb_package_groups(payload, groups)
@@ -6567,7 +7285,7 @@ class MainWindow(QMainWindow):
                 on_error=lambda message: self._on_gb_package_error(message))
             return
         self._on_gb_package_groups(payload, [{
-            "id": "__root__", "name": "Mod principal",
+            "id": "__root__", "name": ROOT_GROUP_NAME,
             "member_prefix": "",
             "install_kind": "mod",
             "has_manifest": False,
@@ -6584,7 +7302,7 @@ class MainWindow(QMainWindow):
             elif is_recomp_module(profile):
                 raise ValueError("Recomp Modules require ZIP archives.")
             else:
-                result.append([{"id": "__root__", "name": "Mod principal",
+                result.append([{"id": "__root__", "name": ROOT_GROUP_NAME,
                                 "member_prefix": "", "install_kind": "mod",
                                 "has_manifest": False}])
         return result
@@ -6688,6 +7406,10 @@ class MainWindow(QMainWindow):
         context = payload.get("context") or {}
         update_mod_id = context.get("update_mod_id")
         wanted_id = str(context.get("gb_group_id") or "")
+        is_github = bool((payload.get("record") or {}).get("github"))
+        if is_github:
+            # release archives carry their own manifest; never stamp ours over it
+            groups = [dict(group, has_manifest=True) for group in groups]
         exclusive = bool(groups) and not update_mod_id and \
             groups_are_alternatives(groups)
         if exclusive:
@@ -6723,6 +7445,11 @@ class MainWindow(QMainWindow):
                 group["generate_manifest"] = (
                     group.get("install_kind") != "module"
                     and not group.get("has_manifest", False))
+        elif is_github:
+            for group in selected:
+                group["generate_manifest"] = False
+            if len(selected) == 1:
+                selected[0]["exclusive"] = True
         elif exclusive:
             for group in selected:
                 # one stable folder per mod, the variant lives in the record
@@ -6735,7 +7462,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(250, self._flush_pending_archives)
 
     def _on_gb_failed(self, message):
-        dialogs.warn(self, "GameBanana", message)
+        dialogs.warn(self, "Downloads", message)
 
     def _on_updater_statuses(self, payload):
         if self.view is not None:

@@ -48,6 +48,7 @@ class GitHubClient:
         self.timeout = timeout
         self.cache_ttl = cache_ttl
         self._cache = {}
+        self._list_cache = {}
         self._sleep = time.sleep
 
     def _headers(self):
@@ -110,6 +111,21 @@ class GitHubClient:
         self._cache[key] = (time.time() + self.cache_ttl, release, meta)
         return release, meta
 
+    def list_releases(self, owner, repo, per_page=30, force=False):
+        # newest first, drafts left out; the download shelf lists these
+        key = ("%s/%s" % (owner, repo)).lower()
+        cached = self._list_cache.get(key)
+        if cached and not force and cached[0] > time.time():
+            return cached[1]
+        base = API % (urllib.parse.quote(owner), urllib.parse.quote(repo))
+        raw, _headers = self._get("%s?per_page=%d" % (base, int(per_page)))
+        if not isinstance(raw, list):
+            raise GitHubError("Unexpected release list from GitHub.")
+        releases = [parse_release(item, owner, repo) for item in raw
+                    if isinstance(item, dict) and not item.get("draft")]
+        self._list_cache[key] = (time.time() + self.cache_ttl, releases)
+        return releases
+
     def _fetch(self, owner, repo):
         base = API % (urllib.parse.quote(owner), urllib.parse.quote(repo))
         try:
@@ -157,6 +173,7 @@ def parse_release(raw, owner, repo):
         "repo": repo,
         "tag": tag,
         "name": str(raw.get("name") or tag).strip(),
+        "body": str(raw.get("body") or ""),
         "published_at": str(raw.get("published_at") or ""),
         "html_url": str(raw.get("html_url") or ""),
         "prerelease": bool(raw.get("prerelease")),

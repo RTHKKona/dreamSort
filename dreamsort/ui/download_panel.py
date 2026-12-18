@@ -29,6 +29,14 @@ def _format_size(num_bytes):
     return "%.1f GB" % size
 
 
+def _percent_text(entry):
+    total = entry.get("total") or 0
+    if not total:
+        return ""
+    received = entry.get("received") or 0
+    return "%d%%" % min(max(int(received / total * 100), 0), 100)
+
+
 class DownloadQueuePanel(QWidget):
     # shared by the bottom strip and the dialog
 
@@ -113,6 +121,7 @@ class DownloadQueuePanel(QWidget):
         status = QLabel(STATE_TEXT.get(entry["status"], entry["status"]), row)
         status.setFixedWidth(92)
         bar = QProgressBar(row)
+        bar.setTextVisible(False)
         total = entry.get("total") or 0
         received = entry.get("received") or 0
         if entry["status"] == "downloading" and not total:
@@ -120,21 +129,27 @@ class DownloadQueuePanel(QWidget):
         else:
             bar.setRange(0, 100)
             bar.setValue(int(received / total * 100) if total else 0)
+        percent = QLabel(_percent_text(entry), row)
+        percent.setStyleSheet("color: %s; background: transparent;"
+                              % Colors.TEXT)
+        percent.setFixedWidth(44)
+        percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         size = QLabel(_format_size(received), row)
         size.setFixedWidth(90)
 
         row_layout.addWidget(name, 1)
         row_layout.addWidget(status, 0)
         row_layout.addWidget(bar, 1)
+        row_layout.addWidget(percent, 0)
         row_layout.addWidget(size, 0)
         item.setSizeHint(row.sizeHint())
         self.list.addItem(item)
         self.list.setItemWidget(item, row)
-        return item, (name, status, bar, size)
+        return item, (name, status, bar, percent, size)
 
     @staticmethod
     def _update_row(entry, widgets):
-        name, status, bar, size = widgets
+        name, status, bar, percent, size = widgets
         name.setText(entry.get("label", ""))
         status.setText(STATE_TEXT.get(entry["status"], entry["status"]))
         total = entry.get("total") or 0
@@ -144,6 +159,7 @@ class DownloadQueuePanel(QWidget):
         else:
             bar.setRange(0, 100)
             bar.setValue(int(received / total * 100) if total else 0)
+        percent.setText(_percent_text(entry))
         size.setText(_format_size(received))
 
     def _menu(self, pos):

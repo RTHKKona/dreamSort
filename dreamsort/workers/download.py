@@ -12,6 +12,7 @@ from PySide6.QtCore import Signal
 
 from .. import app_logging
 from ..errors import ErrorCode
+from ..github.portable import build_portable
 from ..network import https_context
 from .thread_worker import Worker
 
@@ -89,6 +90,7 @@ class DownloadWorker(Worker):
         label = self.job.get("label", "Downloading")
         app_logging.info("Download start: %s -> %s", label, dest)
         expected_md5 = (self.job.get("expected_md5") or "").lower()
+        expected_sha256 = (self.job.get("expected_sha256") or "").lower()
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         state = self._load_state()
         if state.get("url") != url:
@@ -100,7 +102,8 @@ class DownloadWorker(Worker):
                 app_logging.warning("Download retry from scratch: %s", label)
                 self._discard_partial()
                 state = {}
-            outcome, message = self._attempt(url, expected_md5, state)
+            outcome, message = self._attempt(url, expected_md5, expected_sha256,
+                                              state)
             if outcome == "cancel":
                 app_logging.info("Download cancelled: %s", label)
                 self.cancelled.emit()
@@ -113,7 +116,9 @@ class DownloadWorker(Worker):
                     pass
                 app_logging.info("Download complete: %s (%d bytes)",
                                  label, os.path.getsize(dest))
-                self.finished.emit({"dest": dest, "job": self.job})
+                final, bundle_error = self._finish_bundle(dest)
+                self.finished.emit({"dest": final, "job": self.job,
+                                    "bundle_error": bundle_error})
                 return
         app_logging.error("Download failed: %s (%s)", label, message)
         self._discard_partial()
@@ -121,7 +126,27 @@ class DownloadWorker(Worker):
                 else ErrorCode.DOWNLOAD_FAILED)
         self.fail(message, code=code)
 
-    def _attempt(self, url, expected_md5, state):
+    def _finish_bundle(self, dest):
+        # app downloads can be wrapped into their portable folder archive
+        portable = self.job.get("portable") or ""
+        if not portable:
+            return dest, ""
+        try:
+            os.makedirs(os.path.dirname(portable), exist_ok=True)
+            raw_name = self.job.get("name") or os.path.basename(dest)
+            build_portable(dest, raw_name, portable)
+            try:
+                os.remove(dest)
+            except OSError:
+                pass
+            app_logging.info("Portable archive ready: %s", portable)
+            return portable, ""
+        except Exception as exc:
+            app_logging.warning("Portable archive failed: %s (%s)",
+                                portable, exc)
+            return dest, str(exc)
+
+    def _attempt(self, url, expected_md5, expected_sha256, state):
         # one burst of resumes, then the caller may restart clean
         partial = self._partial_path()
         for attempt in range(MAX_ATTEMPTS):
@@ -189,12 +214,16 @@ class DownloadWorker(Worker):
             actual = _hash_file(partial).hexdigest()
             if actual.lower() != expected_md5:
                 return "bad", "Downloaded file failed the checksum."
+        if expected_sha256:
+            actual = _hash_file(partial, "sha256").hexdigest()
+            if actual.lower() != expected_sha256:
+                return "bad", "Downloaded file failed the checksum."
         self._emit_progress(received, total, force=True)
         return "ok", ""
 
 
-def _hash_file(path):
-    digest = hashlib.md5()
+def _hash_file(path, algorithm="md5"):
+    digest = hashlib.new(algorithm)
     with open(path, "rb") as handle:
         while True:
             chunk = handle.read(CHUNK)

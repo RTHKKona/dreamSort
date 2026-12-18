@@ -35,6 +35,7 @@ class GitHubUpdates(QObject):
         self._releases = {}
         self._checked_at = 0
         self._busy = False
+        self._pending = None
         self._cooldown = 0.0
 
     # prefs
@@ -57,15 +58,21 @@ class GitHubUpdates(QObject):
     def check(self, mode, root, records, force=False, only=None):
         # refresh what the cache cannot answer, then publish what we know
         if self._busy:
+            self._pending = {"mode": mode, "root": root,
+                             "records": dict(records or {}), "force": force,
+                             "only": only}
             return False
         if not root or not records:
+            self._pending = None
             self._records, self.items = dict(records or {}), {}
             self.summary = {"updates": 0, "current": 0, "linked": 0}
             self.statuses_ready.emit({"items": {}, "summary": self.summary,
                                       "error": ""})
             return False
+        self._pending = None
         self._mode, self._root = mode, root
         self._records = dict(records)
+        self.error = ""
         data = cache.load(mode, root)
         self._releases, self._checked_at = data["releases"], data["checked_at"]
         plan = self._publish()
@@ -98,6 +105,9 @@ class GitHubUpdates(QObject):
             except GitHubError as exc:
                 result[key] = {"error": "rate" if exc.rate_limited
                                else "failed", "message": str(exc)}
+                if exc.rate_limited:
+                    # a batch never keeps going after a rate limit
+                    break
             if index < len(keys) - 1:
                 time.sleep(random.uniform(0.2, 0.5))
         return result
@@ -114,11 +124,21 @@ class GitHubUpdates(QObject):
             self._cooldown = time.time() + COOLDOWN
         self.error = ""
         self._finish()
-        self._publish()
+        pending = self._pending
+        self._pending = None
+        if pending is not None:
+            self.check(**pending)
+        else:
+            self._publish()
 
     def _on_error(self, message):
         self._finish()
         self.error = str(message)
+        pending = self._pending
+        self._pending = None
+        if pending is not None:
+            self.check(**pending)
+            return
         self.failed.emit(self.error)
         self.statuses_ready.emit({"items": self.items,
                                   "summary": self.summary,

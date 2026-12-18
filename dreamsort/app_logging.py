@@ -132,7 +132,8 @@ class _RotatingFileHandler(RotatingFileHandler):
 def default_log_dir():
     # same base the frozen config uses: the folder holding the exe
     if getattr(sys, "frozen", False):
-        return os.path.dirname(sys.executable)
+        from .storage import app_root
+        return app_root()
     # project root when running from source
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

@@ -2,6 +2,7 @@
 
 from ..gamebanana.policy import archive_usable
 from ..rules.versions import compare_versions, parse_version
+from .catalog import pick_install_asset, usable_install_assets
 
 NONE = "unlinked"
 UNKNOWN = "unknown"
@@ -17,21 +18,8 @@ def usable_assets(release):
 
 
 def pick_asset(release, want=""):
-    # the asset we installed last, else the release build
-    usable = usable_assets(release)
-    want = str(want or "").strip().lower()
-    if want:
-        match = next((asset for asset in usable
-                      if asset["name"].lower() == want), None)
-        if match:
-            return match
-    if usable:
-        # the build is usually the short name, not a source or debug archive
-        return sorted(usable,
-                      key=lambda asset: (len(asset["name"]),
-                                         asset["name"].lower()))[0]
-    # a source zipball is the repo, not an installable mod
-    return None
+    # the asset we installed last, then the same family, then the shortest build
+    return pick_install_asset(release, want)
 
 
 def evaluate(record, release):

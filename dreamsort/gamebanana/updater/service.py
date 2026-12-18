@@ -37,6 +37,7 @@ class Updater(QObject):
         self._checked_at = 0
         self._worker = None
         self._busy = False
+        self._pending = None
         self._cooldown = 0.0
 
     # prefs
@@ -64,16 +65,24 @@ class Updater(QObject):
     def check(self, mode, root, records, force=False, budget=200, only=None):
         # refresh what the cache cannot answer, then publish what we know
         if self._busy:
+            # the running worker still holds old records; apply this request
+            # as soon as it finishes so stale state never wins
+            self._pending = {"mode": mode, "root": root,
+                             "records": dict(records or {}), "force": force,
+                             "budget": budget, "only": only}
             return False
         if not root or not records:
+            self._pending = None
             self._records, self.items = dict(records or {}), {}
             self.summary = {"updates": 0, "choices": 0, "current": 0,
                             "linked": 0}
             self.statuses_ready.emit({"items": {}, "summary": self.summary,
                                       "error": ""})
             return False
+        self._pending = None
         self._mode, self._root = mode, root
         self._records = dict(records)
+        self.error = ""
         data = load(mode, root)
         self._pages, self._checked_at = data["pages"], data["checked_at"]
         plan = self._publish(self._records)
@@ -117,12 +126,22 @@ class Updater(QObject):
             self._cooldown = time.time() + COOLDOWN
         self.error = STOPPED.get(stopped, "")
         self._finish()
-        self._publish(self._records)
+        pending = self._pending
+        self._pending = None
+        if pending is not None:
+            self.check(**pending)
+        else:
+            self._publish(self._records)
 
     def _on_error(self, message):
         self._worker = None
-        self._finish()
         self.error = str(message)
+        self._finish()
+        pending = self._pending
+        self._pending = None
+        if pending is not None:
+            self.check(**pending)
+            return
         self.statuses_ready.emit({"items": self.items,
                                   "summary": self.summary,
                                   "error": self.error})
@@ -168,6 +187,8 @@ class Updater(QObject):
             ignored.pop(str(page_id), None)
             self._save()
             self.republish()
+            return True
+        return False
 
     def shutdown(self, timeout_ms=0):
         if self._worker is not None and hasattr(self._worker, "cancel"):

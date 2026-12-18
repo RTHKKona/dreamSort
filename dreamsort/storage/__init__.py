@@ -21,10 +21,18 @@ from .config import (
 )
 
 
-def _app_root():
-    # app dir
+def app_root():
+    # folder holding the running app; on macOS that is the folder with dreamSort.app
     if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
+        folder = os.path.dirname(os.path.abspath(sys.executable))
+        if sys.platform == "darwin":
+            normalized = folder.replace("\\", "/")
+            marker = "/Contents/MacOS"
+            if normalized.endswith(marker):
+                bundle = normalized[:-len(marker)]
+                if bundle.endswith(".app"):
+                    return os.path.dirname(bundle)
+        return folder
     # repo root
     return os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
@@ -32,7 +40,7 @@ def _app_root():
 
 def config_path():
     # config path
-    return os.path.join(_app_root(), "config.json")
+    return os.path.join(app_root(), "config.json")
 
 
 # rebind config_path
