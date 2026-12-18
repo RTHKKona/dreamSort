@@ -12,7 +12,7 @@ from PySide6.QtCore import (
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QImageReader,
+    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QImageReader,
     QPainter, QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -52,6 +52,7 @@ CAROUSEL_INTERVAL_MS = 10000
 CAROUSEL_HEIGHT = 282
 DESC_COLLAPSED_LINES = 4
 OPTIONS_HEIGHT = 92
+SEG_PAD_X = 10
 LAYOUTS = ("list", "cards2", "cards3")
 LAYOUT_LABELS = (("List", "list"), ("2 columns", "cards2"),
                  ("3 columns", "cards3"))
@@ -60,7 +61,7 @@ VIEW_DEFAULTS = {"layout": "cards2", "desc_minimised": False,
 _IMAGE_CACHE_LIMIT = QSize(1040, 620)
 
 DIALOG_QSS = Template("""
-QPushButton#segBtn { padding: 4px 14px; border-radius: 6px; }
+QPushButton#segBtn { padding: 4px 10px; border-radius: 6px; }
 QPushButton#segBtn:checked {
     background: $selectedRow; border-color: $selectedBorder; font-weight: bold;
 }
@@ -192,6 +193,15 @@ def _repolish(widget):
     style.unpolish(widget)
     style.polish(widget)
     widget.update()
+
+
+def _fit_seg_button(button):
+    # checked state paints bold; the regular size hint only fits the regular
+    # font, so reserve the bold advance and the 2px border of the focus ring
+    font = QFont(button.font())
+    font.setBold(True)
+    advance = QFontMetrics(font).horizontalAdvance(button.text())
+    button.setMinimumWidth(advance + 2 * SEG_PAD_X + 4)
 
 
 def _clear_card_rows(layout):
@@ -648,6 +658,7 @@ class GameBananaPane(QWidget):
             button = QPushButton(label, self)
             button.setObjectName("segBtn")
             button.setCheckable(True)
+            _fit_seg_button(button)
             button.setCursor(Qt.PointingHandCursor)
             self.kind_group.addButton(button, index)
             self.kind_buttons[kind] = button
@@ -2510,6 +2521,7 @@ class DownloadCenterDialog(QDialog):
         for index, button in enumerate((self.gb_btn, self.gh_btn)):
             button.setObjectName("segBtn")
             button.setCheckable(True)
+            _fit_seg_button(button)
             button.setCursor(Qt.PointingHandCursor)
             self.source_group.addButton(button, index)
             header.addWidget(button)
@@ -2525,6 +2537,7 @@ class DownloadCenterDialog(QDialog):
             button = QPushButton(label, self)
             button.setObjectName("segBtn")
             button.setCheckable(True)
+            _fit_seg_button(button)
             button.setCursor(Qt.PointingHandCursor)
             self.layout_group.addButton(button, index)
             self.layout_buttons[mode] = button

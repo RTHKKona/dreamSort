@@ -7,7 +7,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage
 from PySide6.QtWidgets import QApplication
 
 from dreamsort.ui import download_center
@@ -171,6 +171,22 @@ class DownloadCenterCardsTest(unittest.TestCase):
                         - scroll.verticalScrollBar().sizeHint().width())
         self.assertEqual(state["cards"],
                          [self.expected_card(stable_width - 8, 2)])
+        dialog.dispose()
+        self.pump(0.2)
+
+    def test_seg_buttons_fit_their_bold_label(self):
+        dialog = self.open_dialog("cards2")
+        buttons = [dialog.gb_btn, dialog.gh_btn,
+                   dialog.gb_pane.kind_buttons["mods"],
+                   dialog.gb_pane.kind_buttons["tools"]]
+        buttons.extend(dialog.layout_buttons.values())
+        for button in buttons:
+            bold = QFont(button.font())
+            bold.setBold(True)
+            advance = QFontMetrics(bold).horizontalAdvance(button.text())
+            self.assertGreaterEqual(
+                button.width(), advance + 2 * download_center.SEG_PAD_X + 2,
+                "segBtn %r clips its checked bold label" % button.text())
         dialog.dispose()
         self.pump(0.2)
 
