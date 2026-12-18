@@ -4,10 +4,10 @@
 # the artifact, the tag and the release all carry the new number. RELEASE_CHANNEL
 # below is the one text that decides whether releases are published as
 # pre-releases or as normal releases - edit it, no workflow dispatch needed.
-# VERSION_OVERRIDE below pins the next main build to an exact version once (it
-# clears itself in the bump commit); "[version: X.Y.Z]" in the commit message
-# does the same for one push, and "[skip version]" skips both the bump and the
-# release.
+# VERSION_OVERRIDE below pins an exact version while it is newer than the
+# current one (older or equal values are ignored, so it never blocks later
+# patch bumps); "[version: X.Y.Z]" in the commit message does the same for one
+# push, and "[skip version]" skips both the bump and the release.
 # Tag v*: builds are attached to that tag's release.
 name: Build
 on:
@@ -37,9 +37,9 @@ env:
   # in-app updater; "release candidate" / "release" / "rc" -> normal release,
   # becomes Latest and is offered by the updater.
   RELEASE_CHANNEL: release candidate
-  # Manual version override for the next push to main: set an exact version
-  # (e.g. "v7.5.0") to pin it instead of the automatic patch bump. It is
-  # one-shot: the version bump commit resets it to "" afterwards.
+  # Manual version override for the next bump: while this value is newer than
+  # the current version (e.g. "v7.5.0") it is used instead of the automatic
+  # patch bump; once the version catches up it is ignored.
   VERSION_OVERRIDE: "v7.5.0"
 
 jobs:
@@ -93,10 +93,9 @@ jobs:
             pin=$(grep -oiE '\[version[: =]*v?[0-9]+\.[0-9]+\.[0-9]+\]' <<<"$HEAD_MSG" | head -1 | tr -dc '0-9.' || true)
           fi
           # VERSION_OVERRIDE at the top of this file pins the next release too
-          if [ -z "$pin" ] && [ -n "$OVERRIDE" ]; then pin="$OVERRIDE"; fi
           args=(--bump "${KIND:-patch}")
           if [ -n "$pin" ]; then args=(--version "$pin"); fi
-          python scripts/bump_version.py "${args[@]}"
+          python scripts/bump_version.py "${args[@]}" --override "$OVERRIDE"
 
       - name: Commit and tag
         id: tag
@@ -111,11 +110,6 @@ jobs:
             echo "version unchanged ($VERSION)"
             echo "bumped=false" >> "$GITHUB_OUTPUT"
             exit 0
-          fi
-          # one-shot: a manual VERSION_OVERRIDE is used up by this bump commit
-          if [ -n "$VERSION_OVERRIDE" ] && [ "${VERSION_OVERRIDE#[vV]}" = "${VERSION#[vV]}" ]; then
-            sed -i 's/^  VERSION_OVERRIDE:.*/  VERSION_OVERRIDE: ""/' .github/workflows/build.yml
-            git add .github/workflows/build.yml
           fi
           git commit -m "Version $VERSION"
           git push origin HEAD

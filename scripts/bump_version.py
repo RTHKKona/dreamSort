@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Advance VERSION in dreamsort/constants.py; default is a patch bump (0.0.1).
-# --version pins an exact version instead of bumping.
+# --version pins an exact version instead of bumping; --override does the same
+# but only while the requested version is newer than the current one.
 import argparse
 import os
 import re
@@ -30,6 +31,8 @@ def main():
                         choices=["patch", "minor", "major", "none"])
     parser.add_argument("--version", default="",
                         help="exact version to set, e.g. 7.4.0")
+    parser.add_argument("--override", default="",
+                        help="exact version to set only while newer than current")
     parser.add_argument("--current", action="store_true",
                         help="print the current version and exit")
     args = parser.parse_args()
@@ -48,6 +51,15 @@ def main():
         return
 
     pin = args.version.strip().lstrip("vV")
+    override = args.override.strip().lstrip("vV")
+    if not pin and override:
+        # sticky manual override: only moves the version forward, so once the
+        # version catches up normal patch bumps resume without editing it
+        exact = EXACT.match(override)
+        if not exact:
+            sys.exit("bad --override %r, expected X.Y.Z" % args.override)
+        if tuple(int(part) for part in exact.groups()) > current:
+            pin = override
     if pin:
         exact = EXACT.match(pin)
         if not exact:
