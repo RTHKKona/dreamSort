@@ -1,0 +1,179 @@
+# 2/3-column card grid: sizes stay exact and the scroll area settles
+
+import os
+import time
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QApplication
+
+from dreamsort.ui import download_center
+
+
+def _png(width=640, height=360):
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(QColor("#c83b3b"))
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    image.save(buffer, "PNG")
+    return bytes(buffer.data())
+
+
+PNG = _png()
+
+
+class _FakeClient:
+    def __init__(self, count=24):
+        self.items = [{
+            "mod_id": str(100000 + index),
+            "name": "Fixture Mod %d" % index,
+            "preview_image_url": "https://example.invalid/%d.png" % index,
+            "category": "Recomp Plugins",
+            "updated_at": "2026-12-18",
+            "modified_at": 1000 - index,
+            "created_at": 1000 - index,
+            "searchable": "fixture mod %d" % index,
+            "restricted": False,
+        } for index in range(count)]
+
+    def search_mods(self, query="", limit=None):
+        return list(self.items)
+
+    def search_tools(self, query="", limit=None):
+        return list(self.items)
+
+    def fetch_profile(self, mod_id, force=False):
+        return {
+            "kind": "mod", "name": "Fixture Mod %s" % mod_id,
+            "author": "tester", "version": "1.2.3",
+            "category": "Recomp Plugins", "updated_at": "2026-12-18",
+            "text": "<p>hello</p>", "screenshot_urls": [],
+            "files": [{"id": "1", "name": "mod.zip", "size": 1024}],
+            "restricted": False,
+        }
+
+    def fetch_tool_profile(self, mod_id, force=False):
+        return self.fetch_profile(mod_id)
+
+    def fetch_image(self, url, max_bytes=1 << 20):
+        return PNG
+
+
+class DownloadCenterCardsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def pump(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.005)
+
+    def open_dialog(self, layout, count=24, width=1290, height=840):
+        dialog = download_center.DownloadCenterDialog(
+            None, _FakeClient(count), "",
+            prefs={"layout": layout, "desc_minimised": False,
+                   "gb_kind": "mods", "gh_source": ""},
+            save_prefs=lambda _prefs: None)
+        dialog.resize(width, height)
+        dialog.show()
+        self.pump(0.15)
+        return dialog
+
+    def snapshot(self, pane):
+        scroll = pane._scroll
+        bar = scroll.verticalScrollBar()
+        cards = list(pane.cards.values())
+        rows = []
+        for index in range(pane._grid.count()):
+            widget = pane._grid.itemAt(index).widget()
+            if widget is not None:
+                rows.append((widget.width(), widget.height()))
+        return {
+            "viewport": (scroll.viewport().width(), scroll.viewport().height()),
+            "host": (pane._grid_host.width(), pane._grid_host.height()),
+            "bar": (bar.isVisible(), bar.maximum()),
+            "cards": sorted({(card.width(), card.height()) for card in cards}),
+            "rows": sorted(set(rows)),
+        }
+
+    def assert_stable(self, pane, seconds=0.5):
+        first = self.snapshot(pane)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.pump(0.05)
+            self.assertEqual(first, self.snapshot(pane),
+                             "card grid kept changing after settling")
+        return first
+
+    def expected_card(self, avail, columns):
+        # avail is the grid host width minus the 2 + 6 px margins
+        spacing = 14 if columns == 2 else 12
+        width = max(120, (max(120, avail)
+                          - spacing * (columns - 1)) // columns)
+        return width, max(48, round((width - 16) * 9 / 16)) + 46
+
+    def test_cards_grids_settle_with_exact_sizes(self):
+        for layout, columns in (("cards2", 2), ("cards3", 3)):
+            with self.subTest(layout=layout):
+                dialog = self.open_dialog(layout)
+                pane = dialog.gb_pane
+                calls = []
+                layout_grid = pane._layout_card_grid
+                pane._layout_card_grid = lambda width=None: (
+                    calls.append(1), layout_grid(width))[1]
+                pane.search()
+                self.pump(1.0)
+                state = self.assert_stable(pane)
+                self.assertLessEqual(len(calls), 4)
+                self.assertEqual(len(pane.cards), 24)
+                self.assertTrue(state["bar"][0] and state["bar"][1] > 0)
+                avail = state["viewport"][0] - 8
+                want = self.expected_card(avail, columns)
+                self.assertEqual(state["cards"], [want])
+                self.assertEqual(state["rows"], [(avail, want[1])])
+                self.assertGreaterEqual(state["host"][1], state["viewport"][1])
+                dialog.dispose()
+                self.pump(0.2)
+
+    def test_layout_switch_and_resize_stay_stable(self):
+        dialog = self.open_dialog("cards2")
+        dialog.gb_pane.search()
+        self.pump(0.8)
+        self.assert_stable(dialog.gb_pane, 0.3)
+        dialog._layout_selected(2)
+        self.pump(0.6)
+        state = self.assert_stable(dialog.gb_pane, 0.4)
+        avail = state["viewport"][0] - 8
+        self.assertEqual(state["cards"], [self.expected_card(avail, 3)])
+        dialog.resize(1120, 720)
+        self.pump(0.5)
+        state = self.assert_stable(dialog.gb_pane, 0.4)
+        avail = state["viewport"][0] - 8
+        self.assertEqual(state["cards"], [self.expected_card(avail, 3)])
+        dialog.dispose()
+        self.pump(0.2)
+
+    def test_sparse_grid_hides_scrollbar_without_flapping(self):
+        dialog = self.open_dialog("cards2", count=4)
+        pane = dialog.gb_pane
+        pane.search()
+        self.pump(0.8)
+        state = self.assert_stable(pane, 0.4)
+        self.assertEqual(len(pane.cards), 4)
+        self.assertFalse(state["bar"][0])
+        scroll = pane._scroll
+        stable_width = (scroll.width() - 2 * scroll.frameWidth()
+                        - scroll.verticalScrollBar().sizeHint().width())
+        self.assertEqual(state["cards"],
+                         [self.expected_card(stable_width - 8, 2)])
+        dialog.dispose()
+        self.pump(0.2)
+
+
+if __name__ == "__main__":
+    unittest.main()

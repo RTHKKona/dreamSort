@@ -38,7 +38,7 @@ env:
   # case-insensitive: "prerelease" -> GitHub Pre-release, skipped by the
   # in-app updater; "release candidate" / "release" / "rc" -> normal release,
   # becomes Latest and is offered by the updater.
-  RELEASE_CHANNEL: release candidate
+  RELEASE_CHANNEL: prerelease
   # Manual version override for the next bump: while this value is newer than
   # the current version (e.g. "v7.5.0") it is used instead of the automatic
   # patch bump; once the version catches up it is ignored.

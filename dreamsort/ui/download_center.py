@@ -52,7 +52,6 @@ CAROUSEL_INTERVAL_MS = 10000
 CAROUSEL_HEIGHT = 282
 DESC_COLLAPSED_LINES = 4
 OPTIONS_HEIGHT = 92
-SCROLLBAR_SPACE = 10
 LAYOUTS = ("list", "cards2", "cards3")
 LAYOUT_LABELS = (("List", "list"), ("2 columns", "cards2"),
                  ("3 columns", "cards3"))
@@ -202,45 +201,72 @@ def _clear_card_rows(layout):
         if widget is not None:
             widget.setParent(None)
             widget.deleteLater()
+    host = layout.parentWidget()
+    if host is not None:
+        host._card_grid_state = None
+
+
+def _stable_grid_width(scroll):
+    # viewport width with the scrollbar showing; keeping it when the bar is
+    # hidden stops show/hide from resizing cards and toggling itself again
+    bar = scroll.verticalScrollBar()
+    return scroll.width() - 2 * scroll.frameWidth() - bar.sizeHint().width()
+
+
+def _size_card_rows(rows, cards, columns, spacing, viewport_width):
+    host = viewport_width if viewport_width >= 80 else 680
+    avail = max(120, host - 8)      # grid margins: 2 left + 6 right
+    full_width = max(120, (avail - spacing * (columns - 1)) // columns)
+    for index, row in enumerate(rows):
+        row_cards = cards[index * columns:(index + 1) * columns]
+        count = len(row_cards)
+        width = (full_width if count == columns else
+                 max(120, (avail - spacing * (count - 1)) // count))
+        for card in row_cards:
+            card.set_card_width(width)
 
 
 def _fill_card_rows(layout, host_widget, cards, columns, spacing,
                     viewport_width, empty_text=""):
-    # one row widget per grid row; a partial last row splits the full width
-    old = []
-    while layout.count():
-        entry = layout.takeAt(0)
-        widget = entry.widget()
-        if widget is not None:
-            widget.setParent(None)
-            old.append(widget)
-    layout.setSpacing(spacing)
-    host = viewport_width if viewport_width >= 80 else 680
-    avail = host - 4 - SCROLLBAR_SPACE
-    full_width = max(120, (avail - spacing * (columns - 1)) // columns)
-    if not cards and empty_text:
-        label = QLabel(empty_text, host_widget)
-        label.setObjectName("mutedLabel")
-        label.setAlignment(Qt.AlignCenter)
-        label.setMinimumHeight(140)
-        layout.addWidget(label)
-    for start in range(0, len(cards), columns):
-        row_cards = cards[start:start + columns]
-        row = QWidget(host_widget)
-        row_box = QHBoxLayout(row)
-        row_box.setContentsMargins(0, 0, 0, 0)
-        row_box.setSpacing(spacing)
-        width = (full_width if len(row_cards) == columns else
-                 max(120, (avail - spacing * (len(row_cards) - 1))
-                     // len(row_cards)))
-        for card in row_cards:
-            card.setParent(row)
-            card.set_card_width(width)
-            row_box.addWidget(card, 1, Qt.AlignTop)
-        layout.addWidget(row)
-    layout.addStretch(1)
-    for widget in old:
-        widget.deleteLater()
+    # one row widget per grid row; a partial last row splits the full width.
+    # rows are rebuilt only when the card set or column count changes; a
+    # width-only relayout resizes cards in place, so tearing the layout down
+    # mid-resize cannot reset the size hint to the margins and loop forever
+    signature = (columns, spacing, empty_text if not cards else "",
+                 tuple(id(card) for card in cards))
+    state = getattr(host_widget, "_card_grid_state", None)
+    if state is None or state["signature"] != signature:
+        old = []
+        while layout.count():
+            entry = layout.takeAt(0)
+            widget = entry.widget()
+            if widget is not None:
+                widget.setParent(None)
+                old.append(widget)
+        layout.setSpacing(spacing)
+        rows = []
+        if not cards and empty_text:
+            label = QLabel(empty_text, host_widget)
+            label.setObjectName("mutedLabel")
+            label.setAlignment(Qt.AlignCenter)
+            label.setMinimumHeight(140)
+            layout.addWidget(label)
+        for start in range(0, len(cards), columns):
+            row = QWidget(host_widget)
+            row_box = QHBoxLayout(row)
+            row_box.setContentsMargins(0, 0, 0, 0)
+            row_box.setSpacing(spacing)
+            for card in cards[start:start + columns]:
+                card.setParent(row)
+                row_box.addWidget(card, 1, Qt.AlignTop)
+            layout.addWidget(row)
+            rows.append(row)
+        layout.addStretch(1)
+        state = {"signature": signature, "rows": rows}
+        host_widget._card_grid_state = state
+        for widget in old:
+            widget.deleteLater()
+    _size_card_rows(state["rows"], cards, columns, spacing, viewport_width)
 
 
 class _ClickableLabel(QLabel):
@@ -1163,7 +1189,7 @@ class GameBananaPane(QWidget):
         columns = self._card_columns()
         spacing = 14 if columns == 2 else 12
         if viewport_width is None:
-            host = self._scroll.viewport().width() if self._scroll else 0
+            host = _stable_grid_width(self._scroll) if self._scroll else 0
         else:
             host = viewport_width
         _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
@@ -1936,7 +1962,7 @@ class GitHubPane(QWidget):
         cards = list(self.cards.values())
         columns = 2 if self.layout_mode == "cards2" else 3
         spacing = 14 if columns == 2 else 12
-        host = self._scroll.viewport().width() if self._scroll else 0
+        host = _stable_grid_width(self._scroll) if self._scroll else 0
         _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
                         host)
 
