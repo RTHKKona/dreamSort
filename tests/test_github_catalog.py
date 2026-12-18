@@ -237,10 +237,13 @@ class AppRootTests(unittest.TestCase):
         import sys
         from unittest.mock import patch
         from dreamsort import storage
+        # os.path follows the runner, so use native path syntax for the fake exe
+        exe, folder = ((r"C:\Apps\dreamSort.exe", r"C:\Apps")
+                       if os.name == "nt" else ("/Apps/dreamSort.exe", "/Apps"))
         with patch.object(sys, "frozen", True, create=True), \
                 patch.object(sys, "platform", "win32"), \
-                patch.object(sys, "executable", r"C:\Apps\dreamSort.exe"):
-            self.assertEqual(storage.app_root(), r"C:\Apps")
+                patch.object(sys, "executable", exe):
+            self.assertEqual(storage.app_root(), folder)
 
 
 class ForgeSourceTests(unittest.TestCase):
