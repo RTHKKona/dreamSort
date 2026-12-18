@@ -14,6 +14,8 @@ def _repair_protocol():
 def _main():
     if "--register-protocol" in sys.argv[1:]:
         return _repair_protocol()
+    import multiprocessing
+    multiprocessing.freeze_support()
     from .main import main
     return main()
 

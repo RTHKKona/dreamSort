@@ -100,6 +100,11 @@ def _draw(painter, name, colour):
     elif name == "scan":
         ring((4.5, 4.5, 12, 12))
         line((13.5, 13.5), (19.5, 19.5))
+    elif name == "scissors":
+        ring((2.4, 3.6, 5.4, 5.4))
+        ring((2.4, 15, 5.4, 5.4))
+        line((7.3, 7.7), (20.5, 16.7))
+        line((7.3, 16.3), (20.5, 7.3))
 
 
 def pixmap(name, colour, ratio=1.0):

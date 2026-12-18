@@ -88,6 +88,7 @@ from ..security import scan_paths
 from ..storage import atomic_write_text, config_path, read_config, write_config
 from ..workers import InstallWorker, PY7ZR_SUPPORT, QueueBridge, run_in_thread, run_worker
 from . import dialogs
+from .arcbarber_dialog import ArcBarberDialog
 from .details_panel import (
     ACTION, ChipCell, ClickLabel, DetailsPanel, LocationRow, SheetRow,
     middle_ellipsis, page_link, wrap_path_text,
@@ -266,6 +267,10 @@ class DreamSortView(QWidget):
         app_update_prefs = read_config().get("app_update")
         if app_update_prefs is not None:
             config["app_update"] = app_update_prefs
+        # arcBarber's advanced modpack-root override lives in its own key
+        arcbarber_prefs = read_config().get("arcbarber")
+        if arcbarber_prefs is not None:
+            config["arcbarber"] = arcbarber_prefs
         updater = getattr(self.window(), "updater", None)
         if updater is not None:
             config["update_prefs"] = updater.prefs
@@ -663,7 +668,7 @@ class DreamSortView(QWidget):
         # the tool button's own layout adds a few px; match the row's
         self.more_btn.setFixedHeight(self.import_mods_btn.sizeHint().height())
         self.more_btn.setToolTip(
-            "Scan, open the mods folder, Auto-Find, Disable Mods")
+            "Scan, open the mods folder, Auto-Find, arcBarber, Disable Mods")
         actions.addWidget(self.more_btn)
 
         actions.addStretch(1)
@@ -733,7 +738,10 @@ class DreamSortView(QWidget):
                  self.open_mod_directory),
                 ("Auto-Find", "find",
                  "Search this PC for the mods folder of the current mode",
-                 self._auto_find_mods)):
+                 self._auto_find_mods),
+                ("arcBarber\u2026", "scissors",
+                 "Fade, clip, trim, regrow and comb .arc mods (arcBarber v2)",
+                 self.open_arcbarber)):
             menu.addAction(action_icon(icon), text, slot).setToolTip(tip)
         menu.addSeparator()
         menu.addAction(action_icon("ban"), "Disable Mods",
@@ -5280,6 +5288,25 @@ class DreamSortView(QWidget):
             open_in_file_explorer(folder)
         else:
             dialogs.warn(self, "Not Found", "No folder loaded yet.")
+
+    def open_arcbarber(self):
+        dialog = ArcBarberDialog(self, game_root=self._arcbarber_game_root())
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _arcbarber_game_root(self):
+        # arcBarber diffs against the game's own arcs; the recomp dump is
+        # the only local copy of them
+        root = (self.recomp.root_path
+                or (self._saved_paths or {}).get("recomp", "")
+                or (self._get_current_path() if self.mode == "recomp" else ""))
+        if not root:
+            return ""
+        for candidate in (os.path.join(root, "data", "romfs"),
+                          os.path.join(root, "romfs")):
+            if os.path.isdir(candidate):
+                return candidate
+        return root if os.path.isdir(root) else ""
 
     def _auto_find_mods(self):
         if self.mode == "recomp":
