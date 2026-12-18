@@ -9,6 +9,8 @@
 # patch bumps); "[version: X.Y.Z]" in the commit message does the same for one
 # push, and "[skip version]" skips both the bump and the release.
 # Tag v*: builds are attached to that tag's release.
+# Every platform also ships a portable 7z next to its normal artifact
+# (dreamSort-<version>-<platform>-portable.7z), attached to the same release.
 name: Build
 on:
   push:
@@ -361,9 +363,19 @@ jobs:
         id: pkg_win
         run: |
           $v = "${{ steps.version.outputs.value }}"
-          $outName = "dreamSort-$v-${{ matrix.suffix }}.exe"
-          Move-Item -LiteralPath "dist\dreamSort.exe" -Destination "dist\$outName"
-          echo "out_file=dist/$outName" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $base = "dreamSort-$v-${{ matrix.suffix }}"
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path -LiteralPath $sevenZip)) { throw "7-Zip missing: $sevenZip" }
+          # archive holds the bare exe name, so extraction is drop-in portable
+          Push-Location dist
+          try {
+            $archive = Join-Path (Get-Location).Path "${base}-portable.7z"
+            & $sevenZip a -t7z -mx=9 -bso0 -bsp0 $archive "dreamSort.exe"
+            if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
+          } finally { Pop-Location }
+          Move-Item -LiteralPath "dist\dreamSort.exe" -Destination "dist\${base}.exe"
+          "out_file=dist/${base}.exe`nportable_file=dist/${base}-portable.7z" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -371,20 +383,56 @@ jobs:
         run: |
           v="${{ steps.version.outputs.value }}"
           base="dreamSort-$v-${{ matrix.suffix }}"
+          if ! command -v 7z >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends p7zip-full
+          fi
+          chmod +x dist/dreamSort
+          # stage dir keeps the archived member a bare "dreamSort"
+          out="$(pwd)/dist/${base}-portable.7z"
+          stage="$(mktemp -d)"
+          cp dist/dreamSort "$stage/dreamSort"
+          ( cd "$stage" && 7z a -t7z -mx=9 -bso0 -bsp0 "$out" dreamSort )
+          rm -rf "$stage"
           mv dist/dreamSort "dist/$base"
-          chmod +x "dist/$base"
           tar -C dist -czf "dist/$base.tar.gz" "$base"
-          echo "out_file=dist/$base.tar.gz" >> "$GITHUB_ENV"
+          {
+            echo "out_file=dist/$base.tar.gz"
+            echo "portable_file=dist/$base-portable.7z"
+          } >> "$GITHUB_ENV"
 
       - name: Package (macOS)
         if: runner.os == 'macOS'
         id: pkg_mac
         run: |
           v="${{ steps.version.outputs.value }}"
+          base="dreamSort-$v-${{ matrix.suffix }}"
+          # only 7-Zip 21+ can store 7z symlinks (-snl), so prefer 7zz
+          z="$(command -v 7zz || true)"
+          if [ -z "$z" ]; then
+            brew install sevenzip
+            z="$(command -v 7zz)"
+          fi
           outZip="dreamSort-$v-${{ matrix.suffix }}.zip"
           ditto -c -k --sequesterRsrc --keepParent \
             "dist/dreamSort.app" "dist/$outZip"
-          echo "out_file=dist/$outZip" >> "$GITHUB_ENV"
+          # -snl keeps the framework symlinks as links; dereferencing them
+          # breaks the ad-hoc signature on the extracted bundle
+          out="$(pwd)/dist/${base}-portable.7z"
+          stage="$(mktemp -d)"
+          ditto "dist/dreamSort.app" "$stage/dreamSort.app"
+          ( cd "$stage" && "$z" a -t7z -mx=9 -snl -bso0 -bsp0 "$out" dreamSort.app )
+          check="$(mktemp -d)"
+          ( cd "$check" && "$z" x -bso0 -bsp0 "$out" )
+          links="$(find "$check/dreamSort.app" -type l | wc -l | tr -d ' ')"
+          rm -rf "$stage" "$check"
+          if [ "${links:-0}" -eq 0 ]; then
+            echo "7z lost the bundle symlinks ($out)" >&2
+            exit 1
+          fi
+          {
+            echo "out_file=dist/$outZip"
+            echo "portable_file=dist/$base-portable.7z"
+          } >> "$GITHUB_ENV"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -394,6 +442,14 @@ jobs:
           retention-days: 14
           # exact file instead of glob
           path: ${{ env.out_file }}
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-portable
+          if-no-files-found: error
+          retention-days: 14
+          path: ${{ env.portable_file }}
 
   release:
     name: Attach builds to the release
