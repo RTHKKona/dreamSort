@@ -406,29 +406,36 @@ jobs:
         run: |
           v="${{ steps.version.outputs.value }}"
           base="dreamSort-$v-${{ matrix.suffix }}"
-          # only 7-Zip 21+ can store 7z symlinks (-snl), so prefer 7zz
-          z="$(command -v 7zz || true)"
+          z="$(command -v 7zz || command -v 7z || true)"
           if [ -z "$z" ]; then
             brew install sevenzip
-            z="$(command -v 7zz)"
+            z="$(command -v 7zz || command -v 7z)"
           fi
           outZip="dreamSort-$v-${{ matrix.suffix }}.zip"
           ditto -c -k --sequesterRsrc --keepParent \
             "dist/dreamSort.app" "dist/$outZip"
-          # -snl keeps the framework symlinks as links; dereferencing them
-          # breaks the ad-hoc signature on the extracted bundle
+          # 7-Zip refuses ../-relative symlinks inside an archive, and the
+          # PyInstaller bundle is full of them, so the portable copy is flat:
+          # dereference, then re-sign the ad-hoc bundle we just rewrote
           out="$(pwd)/dist/${base}-portable.7z"
           stage="$(mktemp -d)"
-          ditto "dist/dreamSort.app" "$stage/dreamSort.app"
-          ( cd "$stage" && "$z" a -t7z -mx=9 -snl -bso0 -bsp0 "$out" dreamSort.app )
+          cp -R -L "dist/dreamSort.app" "$stage/dreamSort.app"
+          codesign --force --sign - "$stage/dreamSort.app"
+          ( cd "$stage" && "$z" a -t7z -mx=9 -bso0 -bsp0 "$out" dreamSort.app )
+          # prove the flattened bundle still runs before shipping it
           check="$(mktemp -d)"
           ( cd "$check" && "$z" x -bso0 -bsp0 "$out" )
-          links="$(find "$check/dreamSort.app" -type l | wc -l | tr -d ' ')"
-          rm -rf "$stage" "$check"
-          if [ "${links:-0}" -eq 0 ]; then
-            echo "7z lost the bundle symlinks ($out)" >&2
+          QT_QPA_PLATFORM=offscreen "$check/dreamSort.app/Contents/MacOS/dreamSort" \
+            > /tmp/portable.log 2>&1 &
+          pid=$!
+          sleep 12
+          if ! kill -0 "$pid" 2>/dev/null; then
+            cat /tmp/portable.log
+            echo "portable 7z bundle exits on launch ($out)" >&2
             exit 1
           fi
+          kill "$pid" || true
+          rm -rf "$stage" "$check"
           {
             echo "out_file=dist/$outZip"
             echo "portable_file=dist/$base-portable.7z"
