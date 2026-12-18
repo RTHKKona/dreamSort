@@ -416,11 +416,13 @@ jobs:
             "dist/dreamSort.app" "dist/$outZip"
           # 7-Zip refuses ../-relative symlinks inside an archive, and the
           # PyInstaller bundle is full of them, so the portable copy is flat:
-          # dereference, then re-sign the ad-hoc bundle we just rewrote
+          # dereference, then drop the now-unsealable signature
           out="$(pwd)/dist/${base}-portable.7z"
           stage="$(mktemp -d)"
           cp -R -L "dist/dreamSort.app" "$stage/dreamSort.app"
-          codesign --force --sign - "$stage/dreamSort.app"
+          # flattening duplicates data files into Frameworks/, which codesign
+          # treats as unsigned nested code; unsigned beats invalid-signed
+          codesign --remove-signature "$stage/dreamSort.app" >/dev/null 2>&1 || true
           ( cd "$stage" && "$z" a -t7z -mx=9 -bso0 -bsp0 "$out" dreamSort.app )
           # prove the flattened bundle still runs before shipping it
           check="$(mktemp -d)"
