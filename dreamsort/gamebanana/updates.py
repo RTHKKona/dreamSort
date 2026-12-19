@@ -17,6 +17,9 @@ CHOICE = "needs_choice"
 # statuses that would download something
 ACTIONABLE = (UPDATE,)
 
+_CLEAN_VERSION = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.\d+)*$")
+_VERSION_TOKEN = re.compile(r"(?:[a-z]{1,3}\d+[a-z]?|\d{2,}[a-z]?)")
+
 
 def _file_id(file):
     try:
@@ -48,15 +51,48 @@ def current_files(page, check=None):
     # the versioned archive is the main release; a versionless companion
     # uploaded later must not become the grouping anchor
     versioned = [file for file in usable if _norm(file.get("version"))]
-    newest = max(versioned or usable, key=key)
-    newest_version = _norm(newest.get("version"))
-    if newest_version:
-        current = [file for file in usable
-                   if _norm(file.get("version")) == newest_version]
-    else:
+    if not versioned:
         # Without versions, active files cannot be grouped by upload time.
-        current = [file for file in usable if not _norm(file.get("version"))]
-    return _newest_first(current)
+        return _newest_first(usable)
+    newest = max(versioned, key=key)
+    newest_version = _norm(newest.get("version"))
+    line = _version_line(newest_version)
+    if line is None:
+        # a tag we cannot order (alpha, r-tags) hides nothing
+        current = versioned
+    else:
+        # a newer upload only supersedes older release lines; parts on the
+        # same major.minor line (hotfix bumps) stay installable together
+        current = [file for file in versioned
+                   if _same_release_line(file, newest_version, line)]
+    return _page_version_first(current, page)
+
+
+def _version_line(value):
+    # (major, minor) of a plain numeric tag, None for anything fancier
+    match = _CLEAN_VERSION.match(_norm(value))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2) or 0)
+
+
+def _same_release_line(file, newest_version, line):
+    file_version = _norm(file.get("version"))
+    if file_version == newest_version:
+        return True
+    file_line = _version_line(file_version)
+    # unknown schemes are never provably older, and neither are newer lines
+    return file_line is None or file_line >= line
+
+
+def _page_version_first(files, page):
+    # uploads carrying the page's own version label lead the list
+    page_version = (_norm(page.get("version"))
+                    if isinstance(page, dict) else "")
+    if not page_version:
+        return _newest_first(files)
+    return sorted(files, key=lambda file: (
+        _norm(file.get("version")) != page_version, -_file_id(file)))
 
 
 def current_tool_files(page):
@@ -105,6 +141,63 @@ def _known_ids(record):
     return {_norm(value) for value in raw if _norm(value)}
 
 
+def _lineage_key(name):
+    # the part's stable name: extension, punctuation and version numbers gone
+    stem = os.path.splitext(
+        os.path.basename(str(name or "").replace("\\", "/")))[0]
+    tokens = [token for token in re.split(r"[^a-z0-9]+", stem.lower()) if token]
+    return tuple(token for token in tokens
+                 if not _VERSION_TOKEN.fullmatch(token))
+
+
+def _related_parts(one, other):
+    # one part is the same as, or an older name of, the other
+    if not one or not other:
+        return False
+    if one == other:
+        return True
+    short, long = (one, other) if len(one) <= len(other) else (other, one)
+    return long[:len(short)] == short
+
+
+def _part_files(record, usable, installed):
+    # the uploads of the installed part, without its page siblings
+    if installed:
+        for file in usable:
+            if _norm(file.get("id")) == _norm(installed):
+                key = _lineage_key(file.get("name"))
+                if not key:
+                    return [file]
+                return [item for item in usable
+                        if _lineage_key(item.get("name")) == key]
+    key = _lineage_key(record.get("filename"))
+    if not key:
+        return []
+    return [item for item in usable
+            if _related_parts(key, _lineage_key(item.get("name")))]
+
+
+def _evaluate_part(part, installed, known, md5):
+    # compare inside the part: a sibling's upload is not this part's update
+    ids = {_norm(file.get("id")) for file in part}
+    inside = bool(installed) and _norm(installed) in ids
+    fresh = [file for file in part
+             if _norm(file.get("id")) not in known
+             and _norm(file.get("id")) != _norm(installed)]
+    if len(fresh) > 1:
+        return CHOICE, None, _newest_first(fresh)
+    if len(fresh) == 1:
+        return UPDATE, fresh[0], []
+    if inside:
+        match = next(file for file in part
+                     if _norm(file.get("id")) == _norm(installed))
+        if _md5_changed(md5, match.get("md5")):
+            if len(part) > 1:
+                return CHOICE, None, _newest_first(part)
+            return UPDATE, match, []
+    return CURRENT, None, []
+
+
 def _manifest_version(value):
     text = str(value or "").strip()
     if not re.fullmatch(r"[vV]?\d+(?:\.\d+)*(?:-[0-9A-Za-z.-]+)?"
@@ -150,6 +243,19 @@ def evaluate(record, page):
         return _evaluate_manifest(record, page, usable)
 
     installed = _as_id(record.get("gb_file_id"))
+    known = _known_ids(record)
+    part = _part_files(record, usable, installed)
+    if part:
+        result = _evaluate_part(part, installed, known, record.get("md5"))
+        # a folder merged from several files needs the page-wide choices;
+        # only a part that is plainly current settles it on its own
+        if result[0] == CURRENT or len(record.get("gb_file_ids") or []) < 2:
+            return result
+    return _evaluate_page(record, usable, installed, known)
+
+
+def _evaluate_page(record, usable, installed, known):
+    # no part identity recorded: compare against the page as a whole
     ids = {_norm(file.get("id")) for file in usable}
     if installed and _norm(installed) not in ids:
         if len(usable) > 1:
@@ -157,7 +263,6 @@ def evaluate(record, page):
         # the old upload was replaced by a new file id: that is an update
         return UPDATE, usable[0], []
 
-    known = _known_ids(record)
     if known:
         # newer only within the lineage of what was installed
         candidates = [f for f in usable if _norm(f.get("id")) not in known]
@@ -201,11 +306,10 @@ def known_ids_for(page, record=None):
 
 
 def pick_installable_file(page, record, want_id=None):
-    # newest usable file, pinned to the one already installed when possible
+    # preferred release file, pinned to the one already installed when possible
     files = current_files(page)
     if not files:
         return None
-    files = _newest_first(files)
     if want_id:
         match = next((f for f in files if _norm(f["id"]) == _norm(want_id)), None)
         if match:
@@ -218,9 +322,35 @@ def pick_installable_file(page, record, want_id=None):
                 return match
         filename = record.get("filename") or ""
         if filename:
-            stem = os.path.splitext(filename)[0].lower()
-            same = [f for f in files
-                    if os.path.splitext(f["name"])[0].lower() == stem]
+            same = _lineage_files(files, filename)
             if len(same) == 1:
                 return same[0]
     return files[0]
+
+
+def _lineage_files(files, filename):
+    key = _lineage_key(filename)
+    return [file for file in files
+            if _related_parts(key, _lineage_key(file.get("name")))]
+
+
+def resolve_files(page, wanted):
+    # recorded uploads -> current files: same id, else the part's new upload
+    files = current_files(page)
+    offered = {_norm(file.get("id")): file for file in files}
+    out = []
+    for item in wanted or ():
+        if isinstance(item, dict):
+            file_id = _norm(item.get("id"))
+            filename = item.get("filename") or ""
+        else:
+            file_id, filename = _norm(item), ""
+        match = offered.get(file_id) if file_id else None
+        if match is None and filename:
+            related = _lineage_files(files, filename)
+            if len(related) == 1:
+                match = related[0]
+        if match is None:
+            return None
+        out.append(match)
+    return out

@@ -4778,20 +4778,27 @@ class DreamSortView(QWidget):
         if service is None:
             return
         self._status("Updating '%s'..." % mod_id)
+        context = {"update_mod_id": update_id,
+                   "update_dir": existing,
+                   "update_mode": self.mode,
+                   "update_root": self._updates_root(),
+                   "queue_update": queue_update,
+                   "always_replace": bool(
+                       self.window().updater.prefs.get("always_replace", False)),
+                   "want_file_id": ("" if isinstance(file_id, list)
+                                    else str(file_id or "")),
+                   **({"want_file_ids": file_id}
+                      if isinstance(file_id, list) else {}),
+                   "gb_group_id": str(record.get("gb_group_id") or "")}
+        if file_id is None:
+            # row-menu update: stay on the part this folder came from
+            wanted = {"id": str(record.get("gb_file_id") or ""),
+                      "filename": record.get("filename") or ""}
+            if wanted["id"] or wanted["filename"]:
+                context["want_files"] = [wanted]
         service.install_from_url(
             record.get("page_url") or page_url(record["gb_mod_id"]),
-            context={"update_mod_id": update_id,
-                     "update_dir": existing,
-                     "update_mode": self.mode,
-                     "update_root": self._updates_root(),
-                     "queue_update": queue_update,
-                     "always_replace": bool(
-                         self.window().updater.prefs.get("always_replace", False)),
-                     "want_file_id": ("" if isinstance(file_id, list)
-                                      else str(file_id or "")),
-                     **({"want_file_ids": file_id}
-                        if isinstance(file_id, list) else {}),
-                     "gb_group_id": str(record.get("gb_group_id") or "")})
+            context=context)
 
     def _link_github(self, mod_id):
         # a repo or a release link, the tag we install is the one recorded
@@ -6403,14 +6410,26 @@ class DreamSortView(QWidget):
         self._apply_manifest_load_order()
         service = getattr(self.window(), "gb_service", None)
         queued = 0
+        pages = {}
         for entry in report["missing"]:
             if not entry.get("gb_mod_id"):
                 continue
-            url = entry.get("page_url") or page_url(entry["gb_mod_id"])
-            if service is not None:
-                service.install_from_url(url, context={"auto_confirm": True,
-                                                       "profile": name})
-                queued += 1
+            pages.setdefault(str(entry["gb_mod_id"]), []).append(entry)
+        for mod_id, entries in pages.items():
+            if service is None:
+                continue
+            url = entries[0].get("page_url") or page_url(mod_id)
+            wanted = [{"id": str(entry.get("gb_file_id") or ""),
+                       "filename": entry.get("filename") or ""}
+                      for entry in entries
+                      if entry.get("gb_file_id") or entry.get("filename")]
+            context = {"auto_confirm": True, "profile": name}
+            if wanted:
+                # one page can hold several missing parts: queue them as one
+                # batch with each entry's own upload, not the page default
+                context["want_files"] = wanted
+            service.install_from_url(url, context=context)
+            queued += len(entries)
         self._after_order_change(
             "Mod set '%s' applied: %d matched, %d missing queued, "
             "%d mismatched, %d extra." % (
@@ -7331,8 +7350,12 @@ class MainWindow(QMainWindow):
         batch = payload.get("batch_payloads")
         group_sets = groups if batch else [groups]
         selected_sets = []
-        for group_set in group_sets:
-            selected = self._choose_gb_groups(payload, group_set)
+        for index, group_set in enumerate(group_sets):
+            archive = ""
+            if batch and index < len(batch):
+                archive = ((batch[index].get("file") or {}).get("name")
+                           or os.path.basename(batch[index].get("archive") or ""))
+            selected = self._choose_gb_groups(payload, group_set, archive)
             if selected is None:
                 return
             if not selected:
@@ -7402,7 +7425,7 @@ class MainWindow(QMainWindow):
         else:
             self._pending_archives.append(payload)
 
-    def _choose_gb_groups(self, payload, groups):
+    def _choose_gb_groups(self, payload, groups, archive=""):
         context = payload.get("context") or {}
         update_mod_id = context.get("update_mod_id")
         wanted_id = str(context.get("gb_group_id") or "")
@@ -7430,9 +7453,15 @@ class MainWindow(QMainWindow):
               or any(group.get("install_kind") != "module"
                      and not group.get("has_manifest", False)
                      for group in groups)):
+            prompt = None
+            if archive:
+                # batch downloads open one picker per archive: name it
+                prompt = ("Choose one content folder to install from %s:"
+                          % archive)
             dialog = GameBananaPackageDialog(
                 payload.get("profile") or {}, groups, self,
-                single_selection=bool(update_mod_id) or exclusive)
+                single_selection=bool(update_mod_id) or exclusive,
+                prompt=prompt)
             accepted = dialog.exec() == QDialog.Accepted
             selected = dialog.selected_groups
             dialog.deleteLater()

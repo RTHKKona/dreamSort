@@ -16,7 +16,7 @@ from dreamsort.gamebanana.service import GameBananaService
 from dreamsort.gamebanana.updater.plan import build
 from dreamsort.gamebanana.updater.service import Updater
 from dreamsort.gamebanana.updates import (
-    CHOICE, CURRENT, UNKNOWN, UPDATE, evaluate,
+    CHOICE, CURRENT, UNKNOWN, UPDATE, evaluate, resolve_files,
 )
 from dreamsort.ui.dialogs import UpdatesDialog, _gb_detail
 from dreamsort.ui.gamebanana_catalog import GameBananaPackageDialog, GameBananaFilesDialog
@@ -733,6 +733,198 @@ class ManifestUpdateTests(unittest.TestCase):
         self.assertEqual(record["version"], "2.0")
         self.assertEqual(record["gb_file_id"], "42")
         self.assertEqual(evaluate(record, profile)[0], CURRENT)
+
+    TITANBREAK_PAGE = {"version": "v1.4", "files": [
+        {"id": "1936819", "name": "titanbreak-alldiff-new.7z",
+         "date": "1797336885", "version": "v1.4", "md5": "base"},
+        {"id": "1943214", "name": "titanbreak-de-compatpatch-alldiff_03559.7z",
+         "date": "1797696940", "version": "v1.4.1", "md5": "de-new"},
+        {"id": "1926232", "name": "titanbreak-endemicdlc-alldiff.7z",
+         "date": "1796795112", "version": "v1.4", "md5": "endemic"},
+        {"id": "1472940", "name": "hb_tb_defence_nerf_-OJIDmj.zip",
+         "date": "1751866354", "version": "", "md5": "nerf"},
+    ]}
+
+    def titanbreak_records(self):
+        known = ["1926232", "1936816", "1936819"]
+        return {
+            "base": {"gb_mod_id": "595757", "gb_file_id": "1936819",
+                     "filename": "titanbreak-alldiff-new.7z", "md5": "base",
+                     "gb_known_file_ids": known},
+            "de": {"gb_mod_id": "595757", "gb_file_id": "1936816",
+                   "filename": "titanbreak-de-compatpatch-alldiff.7z",
+                   "md5": "de-old", "gb_known_file_ids": known},
+            "endemic": {"gb_mod_id": "595757", "gb_file_id": "1926232",
+                        "filename": "titanbreak-endemicdlc-alldiff.7z",
+                        "md5": "endemic", "gb_known_file_ids": known},
+        }
+
+    def test_sibling_parts_do_not_offer_each_others_uploads(self):
+        plan = build(self.titanbreak_records(), {"595757": {
+            "fetched_at": 100, "profile": self.TITANBREAK_PAGE}}, {}, now=100)
+        self.assertEqual(plan["items"]["base"]["status"], CURRENT)
+        self.assertEqual(plan["items"]["endemic"]["status"], CURRENT)
+        self.assertEqual(plan["items"]["de"]["status"], UPDATE)
+        self.assertEqual(plan["items"]["de"]["file"]["id"], "1943214")
+        self.assertEqual(plan["summary"]["updates"], 1)
+
+    def test_batch_leftover_file_ids_do_not_break_part_tracking(self):
+        # older batches copied every file id onto the first payload's record
+        records = self.titanbreak_records()
+        records["base"]["gb_file_ids"] = ["1936819", "1936816", "1926232"]
+        self.assertEqual(
+            evaluate(records["base"], self.TITANBREAK_PAGE)[0], CURRENT)
+
+    def test_renamed_part_follows_its_lineage(self):
+        # v1.3 base was titanbreak-alldiff.7z; v1.4 re-uploaded it as -new
+        known = ["1926232", "1926234"]
+        base = {"gb_file_id": "1926234", "filename": "titanbreak-alldiff.7z",
+                "md5": "old", "gb_known_file_ids": known}
+        endemic = {"gb_file_id": "1926232",
+                   "filename": "titanbreak-endemicdlc-alldiff.7z",
+                   "md5": "endemic", "gb_known_file_ids": known}
+        status, file, _ = evaluate(base, self.TITANBREAK_PAGE)
+        self.assertEqual((status, file["id"]), (UPDATE, "1936819"))
+        self.assertEqual(evaluate(endemic, self.TITANBREAK_PAGE)[0], CURRENT)
+
+    def test_merged_multi_file_folder_still_offers_the_page_choices(self):
+        record = {"gb_file_id": "1", "gb_file_ids": ["1", "2"],
+                  "filename": "part-one.zip"}
+        status, _, options = evaluate(record, {"files": [
+            {"id": "10", "name": "part-one.zip", "version": "2"},
+            {"id": "11", "name": "part-two.zip", "version": "2"},
+        ]})
+        self.assertEqual(status, CHOICE)
+        self.assertEqual({file["id"] for file in options}, {"10", "11"})
+
+    def test_mod_set_entries_resolve_to_their_own_part(self):
+        files = resolve_files(self.TITANBREAK_PAGE, [
+            {"id": "1936819", "filename": "titanbreak-alldiff-new.7z"},
+            {"id": "1936816", "filename": "titanbreak-de-compatpatch-alldiff.7z"},
+            {"id": "1926232", "filename": "titanbreak-endemicdlc-alldiff.7z"},
+        ])
+        self.assertEqual([item["id"] for item in files],
+                         ["1936819", "1943214", "1926232"])
+        self.assertIsNone(resolve_files(
+            self.TITANBREAK_PAGE, [{"id": "999", "filename": "gone.zip"}]))
+
+    def test_mod_set_compare_pairs_parts_sharing_a_page(self):
+        from dreamsort.gamebanana.profiles import compare, entry_from_record
+        records = self.titanbreak_records()
+        entries = [entry_from_record(records[key], True, index)
+                   for index, key in enumerate(records)]
+        installed = [{"record": records[key], "mod_id": key}
+                     for key in ("de", "endemic", "base")]
+        report = compare(entries, installed)
+        self.assertEqual(len(report["matched"]), 3)
+        self.assertEqual(report["mismatched"], [])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["extra"], [])
+
+    def test_mod_set_apply_queues_missing_parts_together(self):
+        service = Mock()
+        entries = [
+            {"gb_mod_id": "595757", "gb_file_id": "1936819",
+             "filename": "titanbreak-alldiff-new.7z",
+             "page_url": "https://gamebanana.com/mods/595757"},
+            {"gb_mod_id": "595757", "gb_file_id": "1936816",
+             "filename": "titanbreak-de-compatpatch-alldiff.7z",
+             "page_url": "https://gamebanana.com/mods/595757"},
+            {"gb_mod_id": "739468", "gb_file_id": "1918342",
+             "filename": "monster-health-bar-v51.zip",
+             "page_url": "https://gamebanana.com/mods/739468"},
+        ]
+        view = SimpleNamespace(
+            compare_mod_profile=lambda name: {
+                "matched": [], "mismatched": [], "extra": [], "missing": entries},
+            _reorder_container=lambda: None,
+            _apply_manifest_load_order=lambda: None,
+            _after_order_change=Mock(),
+            window=lambda: SimpleNamespace(gb_service=service))
+        DreamSortView.apply_mod_profile(view, "pack")
+        calls = service.install_from_url.call_args_list
+        self.assertEqual([call.args[0] for call in calls],
+                         ["https://gamebanana.com/mods/595757",
+                          "https://gamebanana.com/mods/739468"])
+        first = calls[0].kwargs["context"]
+        self.assertTrue(first["auto_confirm"])
+        self.assertEqual([item["id"] for item in first["want_files"]],
+                         ["1936819", "1936816"])
+
+    def test_mod_set_apply_downloads_each_part_from_one_batch(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        profile = {"mod_id": "595757", "name": "Titanbreak",
+                   "version": "v1.4", "files": [
+                       {"id": "1936819", "name": "titanbreak-alldiff-new.7z",
+                        "url": "https://example/base", "version": "v1.4"},
+                       {"id": "1943214",
+                        "name": "titanbreak-de-compatpatch-alldiff_03559.7z",
+                        "url": "https://example/de", "version": "v1.4.1"},
+                       {"id": "1926232",
+                        "name": "titanbreak-endemicdlc-alldiff.7z",
+                        "url": "https://example/endemic", "version": "v1.4"},
+                   ]}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            service._on_profile(profile, context={
+                "auto_confirm": True, "profile": "pack",
+                "want_files": [
+                    {"id": "1936819",
+                     "filename": "titanbreak-alldiff-new.7z"},
+                    {"id": "1936816",
+                     "filename": "titanbreak-de-compatpatch-alldiff.7z"},
+                    {"id": "1926232",
+                     "filename": "titanbreak-endemicdlc-alldiff.7z"},
+                ]})
+        entries = service.entries()
+        self.assertEqual([entry["file"]["id"] for entry in entries],
+                         ["1936819", "1943214", "1926232"])
+        self.assertEqual(len({entry["context"].get("batch_id")
+                              for entry in entries}), 1)
+
+    def test_batch_payloads_keep_their_own_record(self):
+        service = GameBananaService()
+        service._pump = Mock()
+        emitted = []
+        service.archive_ready.connect(emitted.append)
+        files = [{"id": "1", "name": "a.zip", "url": "https://example/a"},
+                 {"id": "2", "name": "b.zip", "url": "https://example/b"}]
+        profile = {"mod_id": "123", "name": "Mod", "files": files}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=str(self.folder / "config.json")):
+            service.proceed_download({"profile": profile, "file": files[0],
+                                      "files": files,
+                                      "context": {"auto_confirm": True}})
+        for entry in service.entries():
+            service._on_download_done({
+                "dest": entry["dest"], "job": {
+                    "profile": entry["profile"], "file": entry["file"],
+                    "context": entry["context"], "entry_id": entry["id"]}})
+        self.assertEqual(emitted[0]["record"]["gb_file_ids"], ["1", "2"])
+        self.assertNotIn("gb_file_ids",
+                         emitted[0]["batch_payloads"][0]["record"])
+
+    def test_row_menu_update_pins_the_installed_part(self):
+        self.write_manifest(gamebananalink="https://gamebanana.com/mods/123",
+                            version="1.0")
+        (self.folder / ".dreamsort.json").write_text(json.dumps({
+            "gb_mod_id": "123", "gb_file_id": "42",
+            "filename": "mod-old.zip"}), encoding="utf-8")
+        service = SimpleNamespace(install_from_url=Mock())
+        updater = SimpleNamespace(prefs={})
+        view = SimpleNamespace(
+            mode="eden", _mod_folder=lambda _id: str(self.folder),
+            _updates_root=lambda: str(self.folder.parent),
+            _emulator_running=lambda: False, window=lambda: SimpleNamespace(
+                gb_service=service, updater=updater),
+            _status=Mock(), check_updates=Mock(),
+        )
+        view._mod_record = lambda mod_id: DreamSortView._mod_record(view, mod_id)
+        DreamSortView._update_mod(view, "manual")
+        context = service.install_from_url.call_args.kwargs["context"]
+        self.assertEqual(context["want_files"],
+                         [{"id": "42", "filename": "mod-old.zip"}])
 
 
 if __name__ == "__main__":

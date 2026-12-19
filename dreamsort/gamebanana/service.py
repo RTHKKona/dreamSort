@@ -11,7 +11,7 @@ from ..gamebanana.links import build_record
 from ..gamebanana.policy import check_profile, check_tool_profile
 from ..gamebanana.updates import (
     current_files, current_tool_files, known_ids_for, pick_installable_file,
-    pick_tool_file,
+    pick_tool_file, resolve_files,
 )
 from ..gamebanana.urls import parse_link
 from ..helpers.layout import sanitize_name
@@ -138,17 +138,21 @@ class GameBananaService(QObject):
         if reason:
             self.failed.emit(reason)
             return
-        want_id = file_id or (context or {}).get("want_file_id")
-        want_ids = (context or {}).get("want_file_ids") or []
-        if want_ids:
-            offered = {str(item.get("id")): item
-                       for item in current_files(profile)}
-            if any(str(value) not in offered for value in want_ids):
+        context = context or {}
+        want_id = file_id or context.get("want_file_id")
+        want_files = (context.get("want_files")
+                      or context.get("want_file_ids") or [])
+        if want_files:
+            # recorded uploads: same file id, or the part's replacement upload
+            files = resolve_files(profile, want_files)
+            if not files:
                 self.failed.emit("A selected GameBanana file is no longer available.")
                 return
-            files = [offered[str(value)] for value in want_ids]
             pending = {"profile": profile, "file": files[0], "files": files,
                        "context": context}
+            if context.get("auto_confirm"):
+                self.proceed_download(pending)
+                return
             self._pending = pending
             self.profile_ready.emit(
                 {"profile": profile, "file": files[0], "pending": pending})
@@ -161,11 +165,11 @@ class GameBananaService(QObject):
             self.failed.emit("The selected GameBanana file is no longer available.")
             return
         pending = {"profile": profile, "file": file, "context": context}
-        if (context or {}).get("update_mod_id") and not want_id:
+        if context.get("update_mod_id") and not want_id:
             files = current_files(profile)
             if len(files) > 1:
                 pending["options"] = files
-        if (context or {}).get("auto_confirm"):
+        if context.get("auto_confirm"):
             self._start_download(pending)
         else:
             self._pending = pending
@@ -486,6 +490,8 @@ class GameBananaService(QObject):
                 payloads = batch["payloads"]
                 self._batches.pop(batch_id)
                 ready = dict(payloads[0])
+                # own copy: per-file payloads keep their single-file record
+                ready["record"] = dict(ready.get("record") or {})
                 ready["batch_payloads"] = payloads
                 ready["record"]["gb_file_ids"] = [
                     str(item["file"].get("id") or "") for item in payloads]

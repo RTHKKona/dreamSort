@@ -337,6 +337,41 @@ class GameBananaCatalogTests(unittest.TestCase):
             pick_installable_file(profile, None,
                                   want_id="1915254")["id"], "1915254")
 
+    def test_hotfix_bump_keeps_sibling_parts(self):
+        # one page, three parts: only the compat patch moved to a hotfix
+        profile = {"version": "v1.4", "files": [
+            {"id": "1936819", "name": "titanbreak-alldiff-new.7z",
+             "date": "1797336885", "version": "v1.4"},
+            {"id": "1943214", "name": "titanbreak-de-compatpatch-alldiff_03559.7z",
+             "date": "1797696940", "version": "v1.4.1"},
+            {"id": "1926232", "name": "titanbreak-endemicdlc-alldiff.7z",
+             "date": "1796795112", "version": "v1.4"},
+            {"id": "1472940", "name": "hb_tb_defence_nerf_-OJIDmj.zip",
+             "date": "1751866354", "version": ""},
+        ]}
+
+        files = current_files(profile)
+        self.assertEqual([item["id"] for item in files],
+                         ["1936819", "1926232", "1943214"])
+        self.assertEqual(pick_installable_file(profile, None)["id"],
+                         "1936819")
+
+    def test_unorderable_versions_keep_every_upload(self):
+        # a later patch tagged alpha must not hide the main release (752694)
+        profile = {"version": "v1.e", "files": [
+            {"id": "1929973", "name": "combat_cross_v1e.zip",
+             "date": "1797017589", "version": "v1.e"},
+            {"id": "1930040",
+             "name": "mhgu_de_experimental-compatibility-patch_alpha01.zip",
+             "date": "1797019756", "version": "alpha0.1"},
+        ]}
+
+        files = current_files(profile)
+        self.assertEqual([item["id"] for item in files],
+                         ["1929973", "1930040"])
+        self.assertEqual(pick_installable_file(profile, None)["id"],
+                         "1929973")
+
     def test_package_groups_and_selected_zip_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:
             archive_path = os.path.join(temporary, "package.zip")

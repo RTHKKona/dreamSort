@@ -58,6 +58,35 @@ def match_entry(entry, record):
     return "none"
 
 
+def _same_upload(entry, record, key):
+    # exact upload identity: hash, then file id, then file name
+    if key == "md5":
+        return bool(_norm(entry.get("md5"))
+                    and _norm(entry.get("md5")) == _norm(record.get("md5")))
+    if key == "gb_file_id":
+        return bool(_norm(entry.get("gb_file_id"))
+                    and _norm(entry.get("gb_file_id"))
+                    == _norm(record.get("gb_file_id")))
+    if key == "filename":
+        return bool(_norm(entry.get("filename"))
+                    and _norm(entry.get("filename"))
+                    == _norm(record.get("filename")))
+    return bool(_norm(entry.get("gb_mod_id"))
+                and _norm(entry.get("gb_mod_id"))
+                == _norm(record.get("gb_mod_id")))
+
+
+def _candidate(entry, installed, used):
+    # one page can hold several installed parts sharing a mod id
+    for key in ("md5", "gb_file_id", "filename", "gb_mod_id"):
+        for index, item in enumerate(installed):
+            if index in used:
+                continue
+            if _same_upload(entry, item.get("record") or {}, key):
+                return index
+    return None
+
+
 def compare(entries, installed):
     # split the current install against a saved profile
     matched = []
@@ -67,24 +96,7 @@ def compare(entries, installed):
     installed = list(installed or [])
 
     for entry in entries:
-        mid = _norm(entry.get("gb_mod_id"))
-        candidate = None
-        if mid:
-            for index, item in enumerate(installed):
-                if index in used:
-                    continue
-                if _norm((item.get("record") or {}).get("gb_mod_id")) == mid:
-                    candidate = index
-                    break
-        if candidate is None:
-            fid = _norm(entry.get("gb_file_id"))
-            if fid:
-                for index, item in enumerate(installed):
-                    if index in used:
-                        continue
-                    if _norm((item.get("record") or {}).get("gb_file_id")) == fid:
-                        candidate = index
-                        break
+        candidate = _candidate(entry, installed, used)
         record = installed[candidate]["record"] if candidate is not None else None
         status = match_entry(entry, record)
         if status == "matched":
