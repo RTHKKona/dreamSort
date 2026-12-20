@@ -178,29 +178,24 @@ class WholeModsBatchTests(unittest.TestCase):
                 files.append(json.load(handle)["gb_file_id"])
         self.assertEqual(files, ["9000", "9001"])
 
-    def test_monsters_alone_installs_as_its_own_mod(self):
-        result = self.install(["monsters"])
-        self.assertEqual(result["errors"], [])
-        # alone it keeps the plain page name, like any single archive
-        path = os.path.join(self.target, LABEL)
-        manifest, _warnings = read_manifest(path)
-        self.assertEqual(manifest["id"], "hdproject/monsters")
-        self.assertTrue(os.path.isfile(
-            os.path.join(path, "romfs", "nativeNX", "monsters.bin")))
+    def test_each_part_alone_keeps_its_identity(self):
+        for key, mod_id in (("monsters", "hdproject/monsters"),
+                            ("main", "hdproject/main"),
+                            ("layout-b", "hdproject/layouts")):
+            with self.subTest(part=key):
+                shutil.rmtree(self.target, ignore_errors=True)
+                os.makedirs(self.target)
+                result = self.install([key])
+                self.assertEqual(result["errors"], [])
+                path = os.path.join(self.target, LABEL)
+                manifest, _warnings = read_manifest(path)
+                self.assertEqual(manifest["id"], mod_id)
+                if key == "monsters":
+                    self.assertTrue(os.path.isfile(
+                        os.path.join(path, "romfs", "nativeNX",
+                                     "monsters.bin")))
 
-    def test_main_alone_keeps_main_identity(self):
-        result = self.install(["main"])
-        self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(os.path.join(self.target, LABEL))
-        self.assertEqual(manifest["id"], "hdproject/main")
-
-    def test_layout_alone_installs_as_its_own_mod(self):
-        result = self.install(["layout-b"])
-        self.assertEqual(result["errors"], [])
-        manifest, _warnings = read_manifest(os.path.join(self.target, LABEL))
-        self.assertEqual(manifest["id"], "hdproject/layouts")
-
-    def test_main_and_monsters_keep_both_identities(self):
+    def test_multi_part_identities_and_layout_load_order(self):
         result = self.install(["main", "monsters"])
         self.assertEqual(result["errors"], [])
         main, _ = read_manifest(self.installed("HD Project (Trimmed) Main"))
@@ -210,7 +205,8 @@ class WholeModsBatchTests(unittest.TestCase):
         self.assertEqual(monsters["id"], "hdproject/monsters")
         self.assertNotIn("hdproject/monsters", main.get("requires") or {})
 
-    def test_layout_does_not_fold_into_main(self):
+        shutil.rmtree(self.target, ignore_errors=True)
+        os.makedirs(self.target)
         result = self.install(["main", "layout-a"])
         self.assertEqual(result["errors"], [])
         main, _ = read_manifest(self.installed("HD Project (Trimmed) Main"))
@@ -236,22 +232,15 @@ class WholeModsBatchTests(unittest.TestCase):
 class BatchShapeTests(unittest.TestCase):
     # which selections are whole mods and which are parts of one
 
-    def test_whole_mods_are_detected_by_their_own_manifest(self):
+    def test_batch_shape_predicates_and_names(self):
         self.assertTrue(batch_holds_separate_mods([
             {"manifest": {"id": "a/one"}}, {"manifest": {"id": "a/two"}}]))
-
-    def test_parts_sharing_one_identity_are_not_separate_mods(self):
         self.assertFalse(batch_holds_separate_mods([
             {"manifest": {"id": "a/one"}}, {"manifest": {"id": "a/one"}}]))
-
-    def test_a_part_without_a_manifest_is_not_a_separate_mod(self):
         self.assertFalse(batch_holds_separate_mods([
             {"manifest": {"id": "a/one"}}, {}]))
-
-    def test_a_single_archive_is_never_split(self):
         self.assertFalse(batch_holds_separate_mods([{"manifest": {"id": "a"}}]))
 
-    def test_names_stay_unique_when_two_mods_share_a_page_name(self):
         taken = set()
         first = separate_mod_name("Page", "Page", {"manifest": {"name": "One"}},
                                   taken)
@@ -263,7 +252,6 @@ class BatchShapeTests(unittest.TestCase):
         self.assertEqual([first, second], ["One", "Two"])
         self.assertEqual(third, "Page")
 
-    def test_a_part_keeps_the_name_it_would_get_alone(self):
         # this is the real HD Project shape: the archive carries a wrapper
         # folder, so the folder name is what a single install produces
         group = {"name": "HDXboxLayout-Trimmed-1.2",
@@ -299,7 +287,7 @@ class PartBatchMergeTests(unittest.TestCase):
         result = _run_install(self.target, [one, two], groups, payloads)
         return result, os.path.join(self.target, LABEL)
 
-    def test_parts_sharing_one_identity_fold_into_one_mod(self):
+    def test_parts_fold_into_one_mod(self):
         result, mod_dir = self.install_pair(
             [("romfs/nativeNX/base.bin", b"base"),
              ("manifest.json", part_manifest("tester/base", "Base"))],
@@ -313,7 +301,8 @@ class PartBatchMergeTests(unittest.TestCase):
                 os.path.isfile(os.path.join(mod_dir, *relative.split("/"))))
         self.assertEqual(result["done"][0]["entry_ids"], [1, 2])
 
-    def test_part_without_a_manifest_folds_into_the_one_that_has_it(self):
+        shutil.rmtree(self.target, ignore_errors=True)
+        os.makedirs(self.target)
         result, mod_dir = self.install_pair(
             [("romfs/nativeNX/base.bin", b"base"),
              ("manifest.json", part_manifest("tester/base", "Base"))],
@@ -334,7 +323,7 @@ class PartBatchMergeTests(unittest.TestCase):
         self.assertIn("shared.bin", result["errors"][0])
         self.assertFalse(os.path.isdir(mod_dir))
 
-    def test_identical_manifests_are_not_rewritten(self):
+    def test_manifest_merging_preserves_identical_and_txt_files(self):
         text = part_manifest("tester/shared", "Shared")
         result, mod_dir = self.install_pair(
             [("romfs/one.bin", b"one"), ("manifest.json", text)],
@@ -344,7 +333,8 @@ class PartBatchMergeTests(unittest.TestCase):
                   encoding="utf-8") as handle:
             self.assertEqual(handle.read(), text)
 
-    def test_txt_manifests_merge_by_key(self):
+        shutil.rmtree(self.target, ignore_errors=True)
+        os.makedirs(self.target)
         result, mod_dir = self.install_pair(
             [("romfs/one.bin", b"one"),
              ("manifest.txt", "id=tester/base\nname=Base\n")],
@@ -416,36 +406,26 @@ class GameBananaSeamTests(unittest.TestCase):
 
 
 class MergeHelperTests(unittest.TestCase):
-    def test_unparsable_duplicate_keeps_the_first(self):
-        with tempfile.TemporaryDirectory() as folder:
-            base_dir = os.path.join(folder, "base")
-            extra_dir = os.path.join(folder, "extra")
-            os.makedirs(base_dir)
-            os.makedirs(extra_dir)
-            base = os.path.join(base_dir, "manifest.json")
-            extra = os.path.join(extra_dir, "manifest.json")
-            original = part_manifest("tester/base", "Base")
-            with open(base, "w", encoding="utf-8") as handle:
-                handle.write(original)
-            with open(extra, "w", encoding="utf-8") as handle:
-                handle.write("{not json")
-            self.assertFalse(merge_manifest_files(base, extra))
-            with open(base, encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), original)
-
-    def test_oversized_duplicate_keeps_the_first_intact(self):
-        with tempfile.TemporaryDirectory() as folder:
-            base = os.path.join(folder, "manifest.json")
-            extra = os.path.join(folder, "incoming.json")
-            original = part_manifest("tester/base", "Base")
-            with open(base, "w", encoding="utf-8") as handle:
-                handle.write(original)
-            with open(extra, "w", encoding="utf-8") as handle:
-                handle.write('{"id": "tester/huge", "description": "'
-                             + "x" * (128 * 1024) + '"}')
-            self.assertFalse(merge_manifest_files(base, extra))
-            with open(base, encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), original)
+    def test_bad_duplicate_manifests_keep_the_first(self):
+        for label, incoming in (("unparsable", "{not json"),
+                                ("oversized",
+                                 '{"id": "tester/huge", "description": "'
+                                 + "x" * (128 * 1024) + '"}')):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                base_dir = os.path.join(folder, "base")
+                extra_dir = os.path.join(folder, "extra")
+                os.makedirs(base_dir)
+                os.makedirs(extra_dir)
+                base = os.path.join(base_dir, "manifest.json")
+                extra = os.path.join(extra_dir, "manifest.json")
+                original = part_manifest("tester/base", "Base")
+                with open(base, "w", encoding="utf-8") as handle:
+                    handle.write(original)
+                with open(extra, "w", encoding="utf-8") as handle:
+                    handle.write(incoming)
+                self.assertFalse(merge_manifest_files(base, extra))
+                with open(base, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), original)
 
     def test_json_merge_keeps_base_scalars_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as folder:

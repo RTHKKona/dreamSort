@@ -11,7 +11,6 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton
 
-from dreamsort.ui import recomp_issues_overlay
 from dreamsort.ui.recomp_issues_overlay import (
     RecompIssuesOverlay, blur_pixmap,
 )
@@ -61,14 +60,13 @@ class OverlayTests(unittest.TestCase):
         self.window.deleteLater()
         self.app.processEvents()
 
-    def test_blur_pixmap(self):
+    def test_blur_present_blocking_and_localized_overlay(self):
         source = QPixmap(160, 120)
         source.fill(Qt.red)
         blurred = blur_pixmap(source, factor=2, radius=3)
         self.assertFalse(blurred.isNull())
         self.assertEqual(blurred.size(), source.size())
 
-    def test_present_blocks_background_and_escape_does_not_close(self):
         self.overlay.present(self.findings, None, tempfile.gettempdir())
         self.assertTrue(self.overlay.is_active())
         self.assertTrue(self.overlay.isVisible())
@@ -103,22 +101,6 @@ class OverlayTests(unittest.TestCase):
         self.overlay.close_btn.click()
         self.assertEqual(self.closed, [True])
 
-    def test_set_report_updates_exit_and_open_folder_signal(self):
-        self.overlay.present(self.findings[:1], None,
-                             tempfile.gettempdir())
-        exit_info = {"code": "20", "title": "Crashed in the port's own code",
-                     "meaning": "runtime"}
-        self.overlay.set_report(self.findings[:2], exit_info,
-                                tempfile.gettempdir())
-        self.assertEqual(self.overlay.title_label.text(), "Found 2 issues")
-        self.assertEqual(self.overlay.exit_label.text(),
-                         "Exit code 20 — Crashed in the port's own code")
-        self.assertIn("has closed", self.overlay.lead_label.text())
-        self.assertFalse(self.overlay.exit_label.isHidden())
-        self.overlay.open_btn.click()
-        self.assertEqual(self.open_folder, [True])
-
-    def test_localized_overlay_labels(self):
         from dreamsort import i18n
         i18n.clear_cache()
         i18n.set_locale("de")
@@ -133,6 +115,21 @@ class OverlayTests(unittest.TestCase):
             overlay.deleteLater()
         finally:
             i18n.set_locale("en")
+
+    def test_set_report_updates_exit_and_open_folder_signal(self):
+        self.overlay.present(self.findings[:1], None,
+                             tempfile.gettempdir())
+        exit_info = {"code": "20", "title": "Crashed in the port's own code",
+                     "meaning": "runtime"}
+        self.overlay.set_report(self.findings[:2], exit_info,
+                                tempfile.gettempdir())
+        self.assertEqual(self.overlay.title_label.text(), "Found 2 issues")
+        self.assertEqual(self.overlay.exit_label.text(),
+                         "Exit code 20 — Crashed in the port's own code")
+        self.assertIn("has closed", self.overlay.lead_label.text())
+        self.assertFalse(self.overlay.exit_label.isHidden())
+        self.overlay.open_btn.click()
+        self.assertEqual(self.open_folder, [True])
 
 
 if __name__ == "__main__":

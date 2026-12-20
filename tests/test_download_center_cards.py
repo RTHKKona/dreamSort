@@ -218,7 +218,7 @@ class DownloadCenterCardsTest(unittest.TestCase):
         dialog.dispose()
         self.pump(0.2)
 
-    def test_seg_buttons_stay_wide_after_zoom(self):
+    def test_seg_buttons_fit_bold_label_at_every_scale(self):
         old = ui_scale.current_percent()
         dialog = self.open_dialog("cards3")
         try:
@@ -230,6 +230,14 @@ class DownloadCenterCardsTest(unittest.TestCase):
                 ui_scale.apply_scale(percent, self.app)
                 self.app.processEvents()
                 for button in buttons:
+                    bold = QFont(button.font())
+                    bold.setBold(True)
+                    legacy = QFontMetrics(bold).horizontalAdvance(
+                        button.text())
+                    self.assertGreaterEqual(
+                        button.width(),
+                        legacy + 2 * download_center.SEG_PAD_X + 2,
+                        "segBtn %r clips its checked bold label" % button.text())
                     font = ui_scale.make_font(bold=True)
                     advance = QFontMetricsF(font).horizontalAdvance(
                         button.text())
@@ -296,22 +304,6 @@ class DownloadCenterCardsTest(unittest.TestCase):
             ui_scale.apply_scale(old_scale, self.app)
             dialog.dispose()
             self.pump(0.2)
-
-    def test_seg_buttons_fit_their_bold_label(self):
-        dialog = self.open_dialog("cards2")
-        buttons = [dialog.gb_btn, dialog.gh_btn,
-                   dialog.gb_pane.kind_buttons["mods"],
-                   dialog.gb_pane.kind_buttons["tools"]]
-        buttons.extend(dialog.layout_buttons.values())
-        for button in buttons:
-            bold = QFont(button.font())
-            bold.setBold(True)
-            advance = QFontMetrics(bold).horizontalAdvance(button.text())
-            self.assertGreaterEqual(
-                button.width(), advance + 2 * download_center.SEG_PAD_X + 2,
-                "segBtn %r clips its checked bold label" % button.text())
-        dialog.dispose()
-        self.pump(0.2)
 
 
 if __name__ == "__main__":

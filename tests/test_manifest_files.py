@@ -18,29 +18,23 @@ def _manifest(mod_id):
 
 
 class ManifestNameTests(unittest.TestCase):
-    def test_read_order_keeps_the_documented_priority(self):
+    def test_manifest_helpers_and_priorities(self):
         self.assertEqual(MANIFEST_NAMES, [
             "manifest.json", "manifest.txt", "mod.txt", "info.txt",
             "mod.json", "info.json", "plugin.json"])
         self.assertEqual(MANIFEST_NAMES, list(READ_ORDER))
         self.assertEqual(READ_ORDER[:2], ROOT_MANIFEST_NAMES)
 
-    def test_is_manifest_name_ignores_case_and_folders(self):
-        self.assertTrue(is_manifest_name("manifest.json"))
-        self.assertTrue(is_manifest_name("Manifest.TXT"))
-        self.assertTrue(is_manifest_name("romfs/manifest.json"))
-        self.assertTrue(is_manifest_name("romfs\\manifest.json"))
-        self.assertFalse(is_manifest_name("info.txt"))
-        self.assertFalse(is_manifest_name("manifest.jsonc"))
+        for name in ("manifest.json", "Manifest.TXT",
+                     "romfs/manifest.json", "romfs\\manifest.json"):
+            self.assertTrue(is_manifest_name(name), name)
+        for name in ("info.txt", "manifest.jsonc"):
+            self.assertFalse(is_manifest_name(name), name)
+        for name in ("manifest.json", "Manifest.txt"):
+            self.assertTrue(is_root_manifest(name), name)
+        for name in ("romfs/manifest.json", "romfs\\manifest.json", ""):
+            self.assertFalse(is_root_manifest(name), name)
 
-    def test_is_root_manifest_rejects_nested_paths(self):
-        self.assertTrue(is_root_manifest("manifest.json"))
-        self.assertTrue(is_root_manifest("Manifest.txt"))
-        self.assertFalse(is_root_manifest("romfs/manifest.json"))
-        self.assertFalse(is_root_manifest("romfs\\manifest.json"))
-        self.assertFalse(is_root_manifest(""))
-
-    def test_manifest_at_root_accepts_only_the_two_generated_names(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertFalse(manifest_at_root(folder))
             open(os.path.join(folder, "info.txt"), "w").close()
@@ -48,14 +42,12 @@ class ManifestNameTests(unittest.TestCase):
             open(os.path.join(folder, "Manifest.JSON"), "w").close()
             self.assertTrue(manifest_at_root(folder))
 
-    def test_find_manifest_keeps_its_priority(self):
         with tempfile.TemporaryDirectory() as folder:
             for name in ("info.txt", "manifest.txt", "mod.txt"):
                 open(os.path.join(folder, name), "w").close()
             self.assertEqual(os.path.basename(find_manifest(folder)),
                              "manifest.txt")
 
-    def test_archive_usable_goes_through_the_kind(self):
         self.assertTrue(archive_usable("mod.zip"))
         self.assertTrue(archive_usable("mod.7Z"))
         self.assertFalse(archive_usable("mod.txt"))
@@ -77,36 +69,32 @@ class GroupManifestMatrixTests(unittest.TestCase):
         return next(group for group in groups
                     if group["member_prefix"] == prefix)
 
-    def test_manifest_inside_the_group_owns_it(self):
-        groups = self._groups({
-            "mod/romfs/data.bin": b"content",
-            "mod/manifest.json": _manifest("tester/inside"),
-        })
-        group = self._group(groups, "mod")
-        self.assertTrue(group["has_manifest"])
-        self.assertEqual(group["manifest"]["id"], "tester/inside")
-
-    def test_loose_root_manifest_only_proves_the_group_has_one(self):
-        groups = self._groups({
-            "mod/romfs/data.bin": b"content",
-            "manifest.json": _manifest("tester/loose"),
-        })
-        group = self._group(groups, "mod")
-        self.assertTrue(group["has_manifest"])
-        self.assertNotIn("manifest", group)
-
-    def test_nested_manifest_is_not_a_root_manifest(self):
-        groups = self._groups({"mod/romfs/manifest.json": b"{}"})
-        group = self._group(groups, "mod")
-        self.assertFalse(group["has_manifest"])
-
-    def test_manifest_in_another_folder_does_not_count(self):
-        groups = self._groups({
-            "alpha/romfs/data.bin": b"content",
-            "beta/manifest.json": _manifest("tester/other"),
-        })
-        group = self._group(groups, "alpha")
-        self.assertFalse(group["has_manifest"])
+    def test_group_manifest_rules(self):
+        cases = (
+            ("inside",
+             {"mod/romfs/data.bin": b"content",
+              "mod/manifest.json": _manifest("tester/inside")},
+             "mod", True, "tester/inside"),
+            ("loose_root",
+             {"mod/romfs/data.bin": b"content",
+              "manifest.json": _manifest("tester/loose")},
+             "mod", True, None),
+            ("nested_not_root",
+             {"mod/romfs/manifest.json": b"{}"},
+             "mod", False, None),
+            ("other_folder",
+             {"alpha/romfs/data.bin": b"content",
+              "beta/manifest.json": _manifest("tester/other")},
+             "alpha", False, None),
+        )
+        for name, members, prefix, has_manifest, manifest_id in cases:
+            with self.subTest(case=name):
+                group = self._group(self._groups(members), prefix)
+                self.assertEqual(group["has_manifest"], has_manifest)
+                if manifest_id is None:
+                    self.assertNotIn("manifest", group)
+                else:
+                    self.assertEqual(group["manifest"]["id"], manifest_id)
 
 
 if __name__ == "__main__":

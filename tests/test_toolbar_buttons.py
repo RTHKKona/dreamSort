@@ -44,7 +44,7 @@ class ToolbarButtonAlignmentTests(unittest.TestCase):
         scale.apply_scale(self.old_scale, self.app)
         self.app.processEvents()
 
-    def test_popup_buttons_match_action_row_height_at_every_scale(self):
+    def test_popup_buttons_alignment_and_menu_click(self):
         for percent in (100, 125, 150):
             with self.subTest(percent=percent):
                 if scale.current_percent() != percent:
@@ -56,8 +56,6 @@ class ToolbarButtonAlignmentTests(unittest.TestCase):
                                      refresh.geometry().top())
                     self.assertEqual(button.height(), refresh.height())
                     self.assertGreater(button.maximumHeight(), 1000)
-
-    def test_popup_button_click_opens_its_menu(self):
         self.view.cheat_menu.popup = (
             lambda *_args: setattr(self, "_menu_popped", True))
         self._menu_popped = False

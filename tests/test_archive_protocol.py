@@ -20,29 +20,26 @@ class ZipTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def _make(self, entries):
-        path = os.path.join(self.root, "a.zip")
+    def _make(self, entries, name="a.zip"):
+        path = os.path.join(self.root, name)
         with zipfile.ZipFile(path, "w") as handle:
-            for name, body in entries:
-                handle.writestr(name, body)
+            for member, body in entries:
+                handle.writestr(member, body)
         return path
 
-    def test_extracts_with_progress(self):
+    def test_extract_progress_and_safety_refusals(self):
         calls = []
-        path = self._make([("romfs/a.bin", b"x"), ("manifest.txt", b"id=me/mod")])
+        path = self._make([("romfs/a.bin", b"x"),
+                           ("manifest.txt", b"id=me/mod")])
         archive.safe_extract(path, os.path.join(self.root, "out"),
                              progress=lambda done, total: calls.append(done))
         self.assertTrue(os.path.exists(
             os.path.join(self.root, "out", "romfs", "a.bin")))
         self.assertEqual(calls[-1], 2)
-
-    def test_traversal_is_refused(self):
-        path = self._make([("../escape.txt", b"x")])
+        path = self._make([("../escape.txt", b"x")], "traversal.zip")
         with self.assertRaises(archive.ArchiveSafetyError):
             archive.safe_extract(path, os.path.join(self.root, "out"))
-
-    def test_executable_is_refused(self):
-        path = self._make([("tool.exe", b"MZ")])
+        path = self._make([("tool.exe", b"MZ")], "exe.zip")
         with self.assertRaises(archive.ArchiveSafetyError):
             archive.safe_extract(path, os.path.join(self.root, "out"))
 
@@ -63,7 +60,7 @@ class SevenZipTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def test_extracts_with_progress(self):
+    def test_extracts_with_and_without_progress(self):
         calls = []
         archive.safe_extract(self.path, os.path.join(self.root, "out"),
                              progress=lambda done, total: calls.append(
@@ -71,20 +68,16 @@ class SevenZipTests(unittest.TestCase):
         self.assertTrue(os.path.exists(
             os.path.join(self.root, "out", "mod", "romfs", "a.bin")))
         self.assertEqual(calls[-1], (1, 1))
-
-    def test_extracts_without_progress(self):
         archive.safe_extract(self.path, os.path.join(self.root, "out2"))
         self.assertTrue(os.path.isdir(os.path.join(self.root, "out2", "mod")))
 
 
 class ProtocolTests(unittest.TestCase):
-    def test_command_uses_absolute_script(self):
+    def test_launch_command_and_sources(self):
         # a browser click runs with a foreign cwd, -m dreamsort would fail
         command = protocol._launch_command()
         self.assertIn('"%1"', command)
         self.assertTrue(os.path.isabs(protocol._launch_targets()[0]))
-
-    def test_source_command_points_at_existing_files(self):
         if getattr(sys, "frozen", False):
             self.skipTest("frozen build")
         for path in protocol._launch_targets():

@@ -23,41 +23,32 @@ def forge_install(root):
 
 
 class ForgeSnifferTests(unittest.TestCase):
-    def test_every_spelling_is_forge(self):
+    def test_forge_spellings_expectation_and_validation(self):
         for ref in ("fexty12573/forge", "Forge", "FORGE.NRO", "forge"):
             self.assertTrue(sniffer.is_forge(ref), ref)
         self.assertFalse(sniffer.is_forge("katt404/katlib"))
         self.assertEqual(sniffer.canonical("forge.nro"), sniffer.FORGE_ID)
 
-    def test_expectation_follows_the_content_family(self):
         self.assertEqual(sniffer.expectation("recomp"), sniffer.PROVIDED)
         self.assertEqual(sniffer.expectation("game"), sniffer.REQUIRED)
         self.assertEqual(sniffer.expectation(None), sniffer.UNKNOWN)
 
-    def test_recomp_drops_forge_from_requires_and_conflicts(self):
         rules = store.rules_from_manifest(
             {"id": "test/mod",
              "requires": {"fexty12573/forge": ">=2.0.0", "katt404/katlib": "*"},
              "conflicts": {"forge": "*"}}, "recomp")
         self.assertEqual(set(rules.requires), {"katt404/katlib"})
         self.assertEqual(rules.conflicts, {})
-
-    def test_game_keeps_forge_as_a_requirement(self):
         rules = store.rules_from_manifest(FORGE_ONLY, "ryujinx")
         self.assertEqual(rules.requires.get("fexty12573/forge"), ">=2.0.0")
-
-    def test_unknown_mode_fails_closed(self):
         rules = store.rules_from_manifest(FORGE_ONLY, None)
         self.assertIn("fexty12573/forge", rules.requires)
 
-    def test_audit_explains_both_sides(self):
         provided = sniffer.audit(FORGE_ONLY["requires"], "recomp")
         self.assertEqual([f["kind"] for f in provided], [sniffer.PROVIDED])
         self.assertIn("built into the Recomp", provided[0]["message"])
         required = sniffer.audit(FORGE_ONLY["requires"], "game")
         self.assertEqual([f["kind"] for f in required], [sniffer.REQUIRED])
-
-    def test_recomp_manifest_needs_no_forge_install(self):
         rules = {"test/mod": store.rules_from_manifest(FORGE_ONLY, "recomp")}
         self.assertEqual(validate({"test/mod"}, {"test/mod"}, rules), [])
 

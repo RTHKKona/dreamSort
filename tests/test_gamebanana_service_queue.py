@@ -29,7 +29,11 @@ class QueueTestBase(unittest.TestCase):
 
 
 class HeldQueueTests(QueueTestBase):
-    def test_held_entries_wait_until_started(self):
+    def test_held_and_normal_queue_entries(self):
+        self._enqueue("0", hold=False)
+        self.assertEqual(self.service.waiting_count(), 0)
+        self.service = GameBananaService()
+        self.service._pump = Mock()
         self._enqueue("1", hold=True)
         self._enqueue("2", hold=True)
         self.assertEqual(self.service.waiting_count(), 2)
@@ -41,10 +45,6 @@ class HeldQueueTests(QueueTestBase):
         self.assertEqual(
             [entry["status"] for entry in self.service.entries()],
             ["queued", "queued"])
-
-    def test_normal_entries_are_not_held(self):
-        self._enqueue("1", hold=False)
-        self.assertEqual(self.service.waiting_count(), 0)
 
     def test_waiting_entry_can_be_canceled(self):
         self._enqueue("1", hold=True)
@@ -136,7 +136,7 @@ class SaveAssetTests(unittest.TestCase):
         self.service.archive_ready.connect(self.emitted.append)
         self.service.failed.connect(self.failed.append)
 
-    def test_portable_save_entry_waits_and_never_reaches_the_installer(self):
+    def test_portable_save_success_failure_and_archive_record(self):
         with patch("dreamsort.gamebanana.service.config_path",
                    return_value=os.path.join(tempfile.gettempdir(),
                                              "ds-config.json")):
@@ -162,7 +162,12 @@ class SaveAssetTests(unittest.TestCase):
         self.assertEqual(self.emitted, [])
         self.assertEqual(self.failed, [])
 
-    def test_portable_failure_keeps_the_release_file(self):
+        self.service = GameBananaService()
+        self.service._pump = Mock()
+        self.emitted = []
+        self.failed = []
+        self.service.archive_ready.connect(self.emitted.append)
+        self.service.failed.connect(self.failed.append)
         with patch("dreamsort.gamebanana.service.config_path",
                    return_value=os.path.join(tempfile.gettempdir(),
                                              "ds-config.json")):
@@ -181,7 +186,8 @@ class SaveAssetTests(unittest.TestCase):
         self.assertTrue(any("portable archive" in message.lower()
                             for message in self.failed))
 
-    def test_install_archive_keeps_sha256_and_record(self):
+        self.service = GameBananaService()
+        self.service._pump = Mock()
         with patch("dreamsort.gamebanana.service.config_path",
                    return_value=os.path.join(tempfile.gettempdir(),
                                              "ds-config.json")):

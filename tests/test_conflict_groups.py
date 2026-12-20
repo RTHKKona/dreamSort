@@ -31,7 +31,7 @@ def resolved(ref, name=None):
 
 
 class ConflictGroupingTests(unittest.TestCase):
-    def test_titanbreak_variants_share_one_family(self):
+    def test_conflict_grouping_cases(self):
         rows = [resolved("handburger/titanbreak-" + tail, tail) for tail in (
             "master-hp", "master-loot", "veteran", "veryhard-loot-hp",
             "standard-hp", "easy-loot", "scaredycat-hp")]
@@ -42,7 +42,6 @@ class ConflictGroupingTests(unittest.TestCase):
         self.assertEqual(len(families[0].rows), len(rows))
         self.assertEqual(families[0].label, "handburger/titanbreak*")
 
-    def test_unrelated_same_author_refs_do_not_group(self):
         self.assertNotEqual(
             family_key("handburger/questlog"),
             family_key("handburger/titanbreak-veteran"))
@@ -53,7 +52,6 @@ class ConflictGroupingTests(unittest.TestCase):
         self.assertEqual(families[0].key, "__other__")
         self.assertEqual(len(families[0].rows), 2)
 
-    def test_active_rows_first_and_remaining_family_collapsed(self):
         rows = [resolved("handburger/titanbreak-default"),
                 resolved("handburger/titanbreak-veteran"),
                 ConflictRow("Master", "active \u2715", Colors.CONFLICT,
@@ -64,7 +62,6 @@ class ConflictGroupingTests(unittest.TestCase):
         self.assertEqual(len(families), 1)
         self.assertEqual(len(families[0].rows), 2)
 
-    def test_chinese_labels_use_capital_codes(self):
         i18n.initialize("en")
         self.assertIn("(chS)", i18n.t("locale.name.zh-Hans"))
         self.assertIn("(chT)", i18n.t("locale.name.zh-Hant"))
@@ -78,7 +75,7 @@ class ConflictDisclosureTests(unittest.TestCase):
     def setUp(self):
         scale._percent = 100
 
-    def test_height_changes_when_expanded(self):
+    def test_height_changes_and_sheet_accepts_disclosure_cell(self):
         toggles = []
         cell = ConflictGroupCell(
             "handburger/titanbreak", 4,
@@ -97,7 +94,6 @@ class ConflictDisclosureTests(unittest.TestCase):
         self.assertEqual(cell.heightForWidth(180), collapsed)
         cell.deleteLater()
 
-    def test_sheet_fields_accepts_disclosure_cell(self):
         panel = DetailsPanel()
         panel.sheet()
         cell = ConflictGroupCell(
@@ -175,7 +171,7 @@ class ConflictDisclosureTests(unittest.TestCase):
         panel.close()
         panel.deleteLater()
 
-    def test_clear_hides_old_sheet_without_top_level_flash(self):
+    def test_sheet_clear_menu_helpers_and_rule_status_rows(self):
         panel = DetailsPanel()
         panel.resize(400, 300)
         panel.show()
@@ -188,7 +184,6 @@ class ConflictDisclosureTests(unittest.TestCase):
         self.assertFalse(sheet.isWindow())
         panel.deleteLater()
 
-    def test_more_menu_tools_helpers_live_on_view(self):
         for name in ("_imported_tools", "_launch_tool", "_open_tool_folder"):
             self.assertTrue(callable(getattr(DreamSortView, name, None)), name)
         view = DreamSortView.__new__(DreamSortView)
@@ -203,7 +198,6 @@ class ConflictDisclosureTests(unittest.TestCase):
             self.assertEqual(DreamSortView._imported_tools(view), [])
         self.assertTrue(view.more_menu.actions())
 
-    def test_rule_status_rows_builds_conflict_entries(self):
         rule = SimpleNamespace(
             mod_id="self", requires={},
             conflicts={"handburger/titanbreak-master-hp": "*"})

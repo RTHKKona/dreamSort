@@ -43,50 +43,43 @@ def _release(assets, tag="v7.0.0"):
 
 
 class AssetRoleTests(unittest.TestCase):
-    def test_definitive_edition_assets_are_classified(self):
+    def test_asset_roles_and_updater_selection(self):
         roles = {name: catalog.asset_role(name, "mod") for name in DE_ASSETS}
-        self.assertEqual(roles["manifest.json"], "metadata")
-        self.assertEqual(roles["mod.json"], "metadata")
-        self.assertEqual(roles["SHA256SUMS-6.0.0"], "metadata")
-        self.assertEqual(
-            roles["MHGU-Definitive-Edition-Installer-6.0.0-x86_64.exe"],
-            "installer")
-        self.assertEqual(
-            roles["Zip-MHGU-Definitive-Edition-6.0.0-all-in-one.zip"], "mod")
-        self.assertEqual(
-            roles["Zip-update-5.0.0-to-6.0.0-installer-only.zip"], "bundle")
-        self.assertEqual(roles["Zip-icons-6.0.0.zip"], "extras")
+        expected_mod = {
+            "manifest.json": "metadata",
+            "mod.json": "metadata",
+            "SHA256SUMS-6.0.0": "metadata",
+            "MHGU-Definitive-Edition-Installer-6.0.0-x86_64.exe": "installer",
+            "Zip-MHGU-Definitive-Edition-6.0.0-all-in-one.zip": "mod",
+            "Zip-update-5.0.0-to-6.0.0-installer-only.zip": "bundle",
+            "Zip-icons-6.0.0.zip": "extras",
+        }
+        for name, role in expected_mod.items():
+            with self.subTest(asset=name):
+                self.assertEqual(roles[name], role)
+        app_roles = {name: catalog.asset_role(name, "app")
+                     for name in APP_ASSETS}
+        self.assertEqual(app_roles["dreamSort-v7.4.9-windows-x64.exe"], "app")
+        self.assertEqual(app_roles["dreamSort-v7.4.9-linux-x64.tar.gz"], "app")
+        self.assertEqual(app_roles["dreamSort-v7.4.9-macos-x64.zip"], "app")
+        self.assertEqual(app_roles["SHA256SUMS.txt"], "metadata")
 
-    def test_app_assets_stay_app_files(self):
-        roles = {name: catalog.asset_role(name, "app") for name in APP_ASSETS}
-        self.assertEqual(roles["dreamSort-v7.4.9-windows-x64.exe"], "app")
-        self.assertEqual(roles["dreamSort-v7.4.9-linux-x64.tar.gz"], "app")
-        self.assertEqual(roles["dreamSort-v7.4.9-macos-x64.zip"], "app")
-        self.assertEqual(roles["SHA256SUMS.txt"], "metadata")
-
-    def test_family_matches_versioned_names(self):
         old = "Zip-MHGU-Definitive-Edition-5.0.0-all-in-one.zip"
         new = "Zip-MHGU-Definitive-Edition-6.0.0-all-in-one.zip"
         self.assertEqual(catalog.asset_family(old), catalog.asset_family(new))
 
-    def test_updater_picks_all_in_one_not_icons(self):
         release = _release(DE_ASSETS)
-        picked = pick_asset(
-            release, "Zip-MHGU-Definitive-Edition-5.0.0-all-in-one.zip")
-        self.assertEqual(
-            picked["name"], "Zip-MHGU-Definitive-Edition-6.0.0-all-in-one.zip")
+        picked = pick_asset(release, old)
+        self.assertEqual(picked["name"], new)
         for unwanted in ("Zip-icons-6.0.0.zip",
                          "Zip-update-5.0.0-to-6.0.0-installer-only.zip"):
             self.assertNotEqual(picked["name"], unwanted)
-
-    def test_updater_without_a_hint_still_skips_non_mod_archives(self):
-        picked = pick_asset(_release(DE_ASSETS), "")
-        self.assertEqual(
-            picked["name"], "Zip-MHGU-Definitive-Edition-6.0.0-all-in-one.zip")
+        picked = pick_asset(release, "")
+        self.assertEqual(picked["name"], new)
 
 
 class ReleaseOptionsTests(unittest.TestCase):
-    def test_mod_options_put_install_first_and_mute_extras(self):
+    def test_release_options_platform_order_and_roles(self):
         rows = catalog.release_options(
             _release(DE_ASSETS),
             {"kind": "mod", "owner": "Scrimas",
@@ -106,7 +99,6 @@ class ReleaseOptionsTests(unittest.TestCase):
         self.assertNotIn("manifest.json", names)
         self.assertNotIn("SHA256SUMS-6.0.0", names)
 
-    def test_app_options_list_portable_archives_first_per_platform(self):
         rows = catalog.release_options(
             _release(APP_ASSETS),
             {"kind": "app", "owner": "RTHKKona", "repo": "dreamSort"},
@@ -134,7 +126,6 @@ class ReleaseOptionsTests(unittest.TestCase):
         checked = [row for row in rows if row.get("checked")]
         self.assertEqual(len(checked), 1)
 
-    def test_other_platform_comes_first_on_linux(self):
         rows = catalog.release_options(
             _release(APP_ASSETS),
             {"kind": "app", "owner": "RTHKKona", "repo": "dreamSort"},
@@ -145,14 +136,13 @@ class ReleaseOptionsTests(unittest.TestCase):
 
 
 class ClientTests(unittest.TestCase):
-    def test_parse_release_keeps_body(self):
+    def test_parse_release_and_cached_listing(self):
         release = parse_release({
             "tag_name": "v6.0.0", "name": "MHGU Definitive Edition 6.0.0",
             "body": "notes here", "assets": [],
         }, "Scrimas", "MHGU-Definitive-Edition")
         self.assertEqual(release["body"], "notes here")
 
-    def test_list_releases_skips_drafts_and_caches(self):
         client = GitHubClient()
         calls = []
 
@@ -175,7 +165,7 @@ class PortableArchiveTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def test_zip_portable_keeps_app_and_adds_empty_folders(self):
+    def test_zip_and_tar_portable_archives(self):
         source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-macos-x64.zip")
         with zipfile.ZipFile(source, "w") as archive:
             archive.writestr("dreamSort.app/Contents/MacOS/dreamSort", b"bin")
@@ -187,7 +177,6 @@ class PortableArchiveTests(unittest.TestCase):
         for folder in PORTABLE_DIRS:
             self.assertIn(folder + "/", names)
 
-    def test_tar_gz_portable_keeps_binary_mode_and_empty_folders(self):
         source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-linux-x64.tar.gz")
         import io
         with tarfile.open(source, "w:gz") as archive:
@@ -220,8 +209,7 @@ class PortableArchiveTests(unittest.TestCase):
 
 
 class AppRootTests(unittest.TestCase):
-    def test_macos_frozen_app_uses_folder_holding_the_bundle(self):
-        import os
+    def test_frozen_app_root_by_platform(self):
         import sys
         from unittest.mock import patch
         from dreamsort import storage
@@ -233,10 +221,6 @@ class AppRootTests(unittest.TestCase):
         self.assertTrue(root.endswith("/Apps"))
         self.assertNotIn("dreamSort.app", root)
 
-    def test_windows_frozen_app_uses_exe_folder(self):
-        import sys
-        from unittest.mock import patch
-        from dreamsort import storage
         # os.path follows the runner, so use native path syntax for the fake exe
         exe, folder = ((r"C:\Apps\dreamSort.exe", r"C:\Apps")
                        if os.name == "nt" else ("/Apps/dreamSort.exe", "/Apps"))
@@ -251,34 +235,28 @@ class ForgeSourceTests(unittest.TestCase):
         return next(source for source in catalog.BUILTIN_SOURCES
                     if source["repo"] == "forge")
 
-    def test_forge_is_a_builtin_mod_source(self):
+    def test_forge_builtin_source_and_release_handling(self):
         source = self._forge_source()
         self.assertEqual(source["owner"], "Fexty12573")
         self.assertEqual(source["name"], "Forge")
         self.assertEqual(source["kind"], "mod")
         self.assertTrue(source["builtin"])
-
-    def test_builtin_source_order_is_forge_dreamsort_de(self):
         self.assertEqual(
             [(source["owner"], source["repo"])
              for source in catalog.BUILTIN_SOURCES],
             [("Fexty12573", "forge"), ("RTHKKona", "dreamSort"),
              ("Scrimas", "MHGU-Definitive-Edition")])
 
-    def test_forge_release_offers_the_zip_as_install(self):
         release = _release(["forge-v2.0.0.zip"], tag="v2.0.0")
-        rows = catalog.release_options(release, self._forge_source(),
-                                       platform="windows")
+        rows = catalog.release_options(release, source, platform="windows")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["role"], "install")
         self.assertEqual(rows[0]["title"], "Install mod")
         self.assertTrue(rows[0]["checked"])
         self.assertEqual(rows[0]["filename"], "forge-v2.0.0.zip")
 
-    def test_forge_assets_match_across_versions_for_updates(self):
         self.assertEqual(catalog.asset_family("forge-v2.0.0.zip"),
                          catalog.asset_family("forge-v1.5.1.zip"))
-        release = _release(["forge-v2.0.0.zip"], tag="v2.0.0")
         picked = catalog.pick_install_asset(release, "forge-v1.5.1.zip")
         self.assertEqual(picked["name"], "forge-v2.0.0.zip")
 

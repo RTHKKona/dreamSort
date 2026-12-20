@@ -74,7 +74,7 @@ class RuleTests(unittest.TestCase):
                 for key, value in params.items():
                     self.assertEqual(finding["params"].get(key), value)
 
-    def test_global_rules(self):
+    def test_global_rules_and_noise(self):
         self.assertEqual(recomp_log.match_line(
             "FATAL: boom")["id"], "crash.fatal")
         self.assertEqual(recomp_log.match_line(
@@ -89,8 +89,6 @@ class RuleTests(unittest.TestCase):
             "no such file or directory")["id"], "file.missing")
         self.assertEqual(recomp_log.match_line(
             "the game files are incomplete")["id"], "game.files_missing")
-
-    def test_noise_is_ignored(self):
         self.assertIsNone(recomp_log.match_line(
             _line("engine modules", "loaded core: ok")))
         self.assertIsNone(recomp_log.match_line(
@@ -102,7 +100,7 @@ class RuleTests(unittest.TestCase):
         self.assertIsNone(recomp_log.match_line(
             _line("vulkan", "device initialized successfully")))
 
-    def test_collector_dedupes_and_counts(self):
+    def test_collector_latest_session_and_analyze(self):
         lines = [
             _line("mods", "Bad: sub/main.nso: 1 jump(s) lead where no "
                           "module's code is"),
@@ -115,8 +113,6 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["count"], 3)
         self.assertEqual(findings[0]["severity"], "critical")
-
-    def test_latest_session_and_real_tail(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "log.txt")
             with open(path, "w", encoding="utf-8") as handle:
@@ -135,6 +131,17 @@ class RuleTests(unittest.TestCase):
                 handle.write("FATAL: new crash\n")
             tail = recomp_log.read_tail_lines(path, max_bytes=30)
             self.assertIn("FATAL: new crash", tail[-1])
+        with tempfile.TemporaryDirectory() as root:
+            report = recomp_log.analyze(root)
+            self.assertFalse(report["found"])
+            with open(os.path.join(root, "log.txt"), "w",
+                      encoding="utf-8") as handle:
+                handle.write("MHGU Recomp 1.4.0\n")
+                handle.write(_line("mods", "Good: applied 1 patch") + "\n")
+            report = recomp_log.analyze(root)
+            self.assertTrue(report["found"])
+            self.assertEqual(report["findings"], [])
+            self.assertEqual(report["summary"], i18n.t("recomp.report.clean"))
 
     def test_localized_finding_and_summary(self):
         i18n.clear_cache()
@@ -150,19 +157,6 @@ class RuleTests(unittest.TestCase):
             self.assertIn("1 Problem", summary)
         finally:
             i18n.set_locale("en")
-
-    def test_analyze_reports_no_log_and_clean(self):
-        with tempfile.TemporaryDirectory() as root:
-            report = recomp_log.analyze(root)
-            self.assertFalse(report["found"])
-            with open(os.path.join(root, "log.txt"), "w",
-                      encoding="utf-8") as handle:
-                handle.write("MHGU Recomp 1.4.0\n")
-                handle.write(_line("mods", "Good: applied 1 patch") + "\n")
-            report = recomp_log.analyze(root)
-            self.assertTrue(report["found"])
-            self.assertEqual(report["findings"], [])
-            self.assertEqual(report["summary"], i18n.t("recomp.report.clean"))
 
 
 class MonitorTests(unittest.TestCase):
@@ -278,18 +272,16 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(len(ready2), 1)
             self.assertEqual(result[0]["id"], "crash.fatal")
 
-    def test_no_actionable_findings_no_popup(self):
-        with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, "log.txt")
-            watch = RecompWatch(path, clock=lambda: 100.0, quiet_ms=0)
-            ready = []
-            watch.ready.connect(ready.append)
-            with open(path, "w", encoding="utf-8") as handle:
+            path3 = os.path.join(root, "log3.txt")
+            watch3 = RecompWatch(path3, clock=lambda: 100.0, quiet_ms=0)
+            ready3 = []
+            watch3.ready.connect(ready3.append)
+            with open(path3, "w", encoding="utf-8") as handle:
                 handle.write(_line("forge", "Plugin Builtin not started: "
                                            "built into the port") + "\n")
-            watch.poll_once()
-            watch.finish()
-            self.assertEqual(ready, [])
+            watch3.poll_once()
+            watch3.finish()
+            self.assertEqual(ready3, [])
 
 
 if __name__ == "__main__":

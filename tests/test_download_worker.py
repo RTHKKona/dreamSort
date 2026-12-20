@@ -40,7 +40,7 @@ class DownloadWorkerShaTests(unittest.TestCase):
             handle.write(b"dreamSort test payload")
         self.url = pathlib.Path(self.source).as_uri()
 
-    def test_matching_sha256_finishes(self):
+    def test_sha_payloads_and_portable_archive(self):
         digest = hashlib.sha256(b"dreamSort test payload").hexdigest()
         worker = DownloadWorker({
             "url": self.url,
@@ -54,10 +54,9 @@ class DownloadWorkerShaTests(unittest.TestCase):
         self.assertEqual(len(done), 1)
         self.assertTrue(os.path.exists(done[0]["dest"]))
 
-    def test_wrong_sha256_fails_the_download(self):
         worker = DownloadWorker({
             "url": self.url,
-            "dest": os.path.join(self.tmp.name, "out", "source.bin"),
+            "dest": os.path.join(self.tmp.name, "bad", "source.bin"),
             "expected_sha256": "0" * 64,
             "label": "payload",
         })
@@ -68,19 +67,18 @@ class DownloadWorkerShaTests(unittest.TestCase):
         worker.work()
         self.assertEqual(done, [])
         self.assertEqual(len(errors), 1)
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "out",
-                                                     "source.bin")))
+        self.assertFalse(os.path.exists(
+            os.path.join(self.tmp.name, "bad", "source.bin")))
 
-    def test_portable_archive_wraps_the_downloaded_exe(self):
         raw = os.path.join(self.tmp.name, "dreamSort-v7.4.9-windows-x64.exe")
         with open(raw, "wb") as handle:
             handle.write(b"MZ" + b"\0" * 128)
         url = pathlib.Path(raw).as_uri()
-        out = os.path.join(self.tmp.name, "out",
+        out = os.path.join(self.tmp.name, "portable",
                            "dreamSort-v7.4.9-windows-x64-portable.7z")
         worker = DownloadWorker({
             "url": url,
-            "dest": os.path.join(self.tmp.name, "out",
+            "dest": os.path.join(self.tmp.name, "portable",
                                  "dreamSort-v7.4.9-windows-x64.exe"),
             "name": "dreamSort-v7.4.9-windows-x64.exe",
             "portable": out,
@@ -94,7 +92,7 @@ class DownloadWorkerShaTests(unittest.TestCase):
         self.assertEqual(done[0]["bundle_error"], "")
         self.assertTrue(os.path.exists(out))
         self.assertFalse(os.path.exists(os.path.join(
-            self.tmp.name, "out", "dreamSort-v7.4.9-windows-x64.exe")))
+            self.tmp.name, "portable", "dreamSort-v7.4.9-windows-x64.exe")))
 
 
 if __name__ == "__main__":

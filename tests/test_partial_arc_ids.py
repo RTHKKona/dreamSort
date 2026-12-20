@@ -87,7 +87,7 @@ class PartialArcAliasTests(unittest.TestCase):
     def _aliases(installed_id):
         return link_partial_arc_ids({installed_id: installed_id})
 
-    def test_one_install_answers_to_every_id(self):
+    def test_alias_ids_satisfy_each_requirement_and_legacy_install(self):
         # the requirement spelling never matters to the resolver
         for requirement in PARTIAL_ARC_FAMILY:
             aliases = self._aliases(PLUGIN)
@@ -101,8 +101,6 @@ class PartialArcAliasTests(unittest.TestCase):
             self.assertEqual(
                 validate({PLUGIN, TRIMMED}, {PLUGIN, TRIMMED}, rules, aliases),
                 [], requirement)
-
-    def test_legacy_install_satisfies_published_requirement(self):
         aliases = self._aliases("arcbarber/partial-arc-support")
         rules = {
             "arcbarber/partial-arc-support": ModRules(
@@ -114,18 +112,14 @@ class PartialArcAliasTests(unittest.TestCase):
             validate({"arcbarber/partial-arc-support", TRIMMED},
                      {"arcbarber/partial-arc-support", TRIMMED}, rules, aliases),
             [])
-
-    def test_trimmed_mod_gets_published_id(self):
         rules = with_partial_arc(ModRules(mod_id=TRIMMED))
         self.assertEqual(rules.requires, {PARTIAL_ARC_SUPPORT: "*"})
 
-    def test_renamed_install_without_a_manifest_links_by_name(self):
+    def test_renamed_install_and_ordinary_names(self):
         folder = "03_Partial Arc Support (EMULATORS) - Partial Archives"
         aliases = link_partial_arc_ids({folder: folder})
         for ident in PARTIAL_ARC_FAMILY:
             self.assertEqual(aliases[ident], folder, ident)
-
-    def test_ordinary_names_are_left_alone(self):
         aliases = {TRIMMED: TRIMMED}
         self.assertEqual(link_partial_arc_ids(dict(aliases)), aliases)
 
@@ -194,24 +188,28 @@ class PartialArcSnapshotTests(unittest.TestCase):
         folder = self.folders[self.plugin]
         _write(os.path.join(folder, "manifest.json"), manifest)
 
-    def test_released_plugin_satisfies_a_trimmed_mod(self):
+    def test_released_plugin_and_readable_manifest(self):
         view = _SnapshotView(self.folders, self.folders)
         self.assertEqual(DreamSortView._rule_violations(view), [])
+        self._release(MANIFEST)
+        view = _SnapshotView(self.folders, self.folders)
+        rules = view._load_mod_rules(self.plugin)
+        self.assertEqual(rules.mod_id, PLUGIN)
+        self.assertEqual(rules.version, "1.0.0")
+        self.assertEqual(rules.requires, {"fexty12573/forge": ">=2.0.0"})
 
     def _use_uploaded_manifest(self):
         # the 5 uploaded files keep the old id; re-uploading is off the table
         _write(os.path.join(self.folders["HD Project"], "manifest.json"),
                json.dumps(UPLOADED_HD_MANIFEST))
 
-    def test_uploaded_manifest_with_the_old_id_passes_every_mode(self):
+    def test_uploaded_or_renamed_manifest_passes_all_modes(self):
         self._use_uploaded_manifest()
         for mode in ("ryujinx", "eden", "recomp"):
             view = _SnapshotView(self.folders, self.folders)
             view.mode = mode
             self.assertEqual(DreamSortView._rule_violations(view), [], mode)
 
-    def test_renamed_plugin_without_a_manifest_still_satisfies_it(self):
-        self._use_uploaded_manifest()
         renamed = "03_Partial Arc Support (EMULATORS) - Partial Archives"
         plugin_path = self.folders[self.plugin]
         os.remove(os.path.join(plugin_path, "manifest.json"))
@@ -223,7 +221,7 @@ class PartialArcSnapshotTests(unittest.TestCase):
         view = _SnapshotView(folders, folders)
         self.assertEqual(DreamSortView._rule_violations(view), [])
 
-    def test_requirement_newer_than_the_manifest_is_an_error(self):
+    def test_requirement_version_mismatch_error_and_warning(self):
         view = _SnapshotView(self.folders, self.folders)
         installed, enabled, rules, aliases, _folders = view._rules_snapshot()
         rules[TRIMMED] = dataclasses.replace(
@@ -232,7 +230,6 @@ class PartialArcSnapshotTests(unittest.TestCase):
         self.assertEqual([(v.kind, v.severity) for v in found],
                          [("VERSION_MISMATCH", "error")])
 
-    def test_unknown_manifest_version_only_warns(self):
         self._release(MANIFEST.replace('  "version": "1.0.0",\n', ""))
         view = _SnapshotView(self.folders, self.folders)
         installed, enabled, rules, aliases, _folders = view._rules_snapshot()
@@ -242,23 +239,13 @@ class PartialArcSnapshotTests(unittest.TestCase):
         self.assertEqual([(v.kind, v.severity) for v in found],
                          [("VERSION_MISMATCH", "warning")])
 
-    def test_a_readable_manifest_still_wins(self):
-        self._release(MANIFEST)
-        view = _SnapshotView(self.folders, self.folders)
-        rules = view._load_mod_rules(self.plugin)
-        self.assertEqual(rules.mod_id, PLUGIN)
-        self.assertEqual(rules.version, "1.0.0")
-        self.assertEqual(rules.requires, {"fexty12573/forge": ">=2.0.0"})
-
-    def test_disabled_plugin_is_a_warning_not_an_error(self):
+    def test_disabled_or_missing_plugin_violations(self):
         view = _SnapshotView(
             self.folders, set(self.folders) - {self.plugin})
         violations = DreamSortView._rule_violations(view)
         self.assertEqual([(v.kind, v.severity) for v in violations
                           if v.mod == TRIMMED],
                          [("REQUIRED_DISABLED", "warning")])
-
-    def test_missing_plugin_blocks_the_trimmed_mod(self):
         folders = {key: path for key, path in self.folders.items()
                    if key != self.plugin}
         view = _SnapshotView(folders, folders)

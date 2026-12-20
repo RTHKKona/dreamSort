@@ -11,7 +11,7 @@ from dreamsort.storage import config
 
 
 class LocaleResolutionTests(unittest.TestCase):
-    def test_normalize_locale(self):
+    def test_locale_helpers(self):
         self.assertEqual(locales.normalize_locale("zh_CN"), "zh-Hans")
         self.assertEqual(locales.normalize_locale("zh-SG"), "zh-Hans")
         self.assertEqual(locales.normalize_locale("zh_TW"), "zh-Hant")
@@ -23,15 +23,15 @@ class LocaleResolutionTests(unittest.TestCase):
         self.assertEqual(locales.normalize_locale("ja"), "")
         self.assertEqual(locales.normalize_locale(""), "")
 
-    def test_resolve_preference(self):
         self.assertEqual(locales.resolve_preference("es", ["de-DE"]), "es")
-        self.assertEqual(locales.resolve_preference("auto", ["zh-HK"]), "zh-Hant")
-        self.assertEqual(locales.resolve_preference("auto", ["zh-SG"]), "zh-Hans")
+        self.assertEqual(locales.resolve_preference("auto", ["zh-HK"]),
+                         "zh-Hant")
+        self.assertEqual(locales.resolve_preference("auto", ["zh-SG"]),
+                         "zh-Hans")
         self.assertEqual(locales.resolve_preference("auto", ["de-AT"]), "de")
         self.assertEqual(locales.resolve_preference("auto", ["ja-JP"]), "en")
         self.assertEqual(locales.resolve_preference("bad", ["fr"]), "fr")
 
-    def test_plural_rules(self):
         self.assertEqual(plural_category("en", 0), "other")
         self.assertEqual(plural_category("en", 1), "one")
         self.assertEqual(plural_category("fr", 0), "one")
@@ -43,12 +43,11 @@ class LocaleResolutionTests(unittest.TestCase):
         self.assertEqual(required_categories("zh-Hant"), ("other",))
         self.assertEqual(required_categories("es"), ("one", "other"))
 
-    def test_language_preference_config(self):
         self.assertEqual(config.language_preference({}), "auto")
         self.assertEqual(config.language_preference({"language": "fr"}), "fr")
-        self.assertEqual(config.language_preference({"language": "  "}), "auto")
+        self.assertEqual(config.language_preference({"language": "  "}),
+                         "auto")
 
-    def test_qt_locale_mapping(self):
         self.assertEqual(i18n.qt_locale_name("zh-Hans"), "zh_CN")
         self.assertEqual(i18n.qt_locale_name("zh-Hant"), "zh_TW")
         self.assertEqual(i18n.qt_locale_name("de"), "de")
@@ -61,7 +60,7 @@ class CatalogRuntimeTests(unittest.TestCase):
     def tearDown(self):
         i18n.clear_cache()
 
-    def test_all_enabled_catalogs_are_complete(self):
+    def test_all_enabled_catalogs_are_complete_and_check_script_passes(self):
         source = json.loads(
             (pathlib.Path(i18n.locales_dir()) / "en.json").read_text(
                 encoding="utf-8"))
@@ -77,14 +76,24 @@ class CatalogRuntimeTests(unittest.TestCase):
             for key, value in data["strings"].items():
                 self.assertTrue(value, "%s: empty %s" % (info.code, key))
 
-    def test_initialize_and_translate(self):
+        import importlib.util
+        root = pathlib.Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "locale_check", root / "scripts" / "locales.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        import io
+        stream = io.StringIO()
+        self.assertTrue(module.check(strict=True, stream=stream))
+        self.assertIn("0 error(s), 0 warning(s)", stream.getvalue())
+
+    def test_initialize_translate_plural_and_fallback(self):
         self.assertEqual(i18n.initialize("fr"), "fr")
         self.assertIn("Gestionnaire de mods", i18n.t(
             "app.window_title", version="7.6.0"))
         self.assertEqual(i18n.initialize("auto", override="zh-Hant"), "zh-Hant")
         self.assertEqual(i18n.t("overlay.repeated", count=3), "出現 3 次")
 
-    def test_plural_and_fallback(self):
         i18n.set_locale("de")
         self.assertIn("2 Probleme", i18n.t("overlay.title", count=2))
         self.assertIn("1 Problem", i18n.t("overlay.title", count=1))
@@ -101,18 +110,6 @@ class CatalogRuntimeTests(unittest.TestCase):
                              "dreamSort could not start.")
         finally:
             catalog.strings["app.startup_failed"] = original
-
-    def test_catalog_check_script(self):
-        import importlib.util
-        root = pathlib.Path(__file__).resolve().parents[1]
-        spec = importlib.util.spec_from_file_location(
-            "locale_check", root / "scripts" / "locales.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        import io
-        stream = io.StringIO()
-        self.assertTrue(module.check(strict=True, stream=stream))
-        self.assertIn("0 error(s), 0 warning(s)", stream.getvalue())
 
 
 if __name__ == "__main__":

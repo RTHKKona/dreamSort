@@ -31,7 +31,7 @@ class ScaleMathTests(unittest.TestCase):
     def tearDown(self):
         scale._percent = self.old
 
-    def test_presets_and_sanitize(self):
+    def test_presets_qss_and_config_round_trip(self):
         self.assertEqual(scale.sanitize_percent("bad"), 100)
         self.assertEqual(scale.sanitize_percent(0), 100)
         self.assertEqual(scale.sanitize_percent(132), 125)
@@ -40,7 +40,6 @@ class ScaleMathTests(unittest.TestCase):
         self.assertEqual(scale.step_percent(150, 1), 150)
         self.assertEqual(scale.step_percent(75, -1), 75)
 
-    def test_qss_scaling_keeps_colours_and_urls(self):
         qss = ("QLabel { color: #ffebcd; padding: 4px 10px; "
                "font-size: 10px; border: 1px solid #555555; "
                "background: rgba(20, 20, 20, 170); width: 50%; "
@@ -53,7 +52,6 @@ class ScaleMathTests(unittest.TestCase):
         self.assertIn("rgba(20, 20, 20, 170)", scaled)
         self.assertIn("url(icon_2px.png)", scaled)
 
-    def test_config_round_trip(self):
         tmp = tempfile.mkdtemp()
         old_path = config.config_path
         config.config_path = lambda: os.path.join(tmp, "config.json")
@@ -80,7 +78,7 @@ class ScaleLiveTests(unittest.TestCase):
         scale._records.clear()
         scale._percent = self.old
 
-    def test_live_geometry_and_style_update(self):
+    def test_live_geometry_wheel_filter_and_style_update(self):
         holder = QWidget()
         label = QLabel("test", holder)
         scale.set_fixed(label, w=100, h=24)
@@ -93,8 +91,8 @@ class ScaleLiveTests(unittest.TestCase):
         self.assertIn("padding: 3px 9px", label.styleSheet())
         self.assertIn("#ffebcd", label.styleSheet())
         holder.deleteLater()
+        scale.apply_scale(100, self.app)
 
-    def test_wheel_filter_consumes_ctrl_only_and_coalesces(self):
         seen = []
         filt = scale.WheelScaleFilter(seen.append)
         self.app.installEventFilter(filt)

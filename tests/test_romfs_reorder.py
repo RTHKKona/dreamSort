@@ -22,7 +22,7 @@ from dreamsort.ui.mod_row import ModRow, drag_ghost_pixmap
 
 
 class ReorderProjectionTests(unittest.TestCase):
-    def test_move_down_and_up_use_drop_index(self):
+    def test_reorder_projection_cases(self):
         full = ["A", "B", "C", "D"]
         self.assertEqual(
             reorder.project_subset_move(full, full, "A", 2),
@@ -37,7 +37,6 @@ class ReorderProjectionTests(unittest.TestCase):
             reorder.project_subset_move(full, full, "A", 4),
             ["B", "C", "D", "A"])
 
-    def test_filtered_visible_anchors_keep_hidden_rows(self):
         full = ["A", "X", "B", "Y", "C"]
         visible = ["A", "B", "C"]
         # inserting before C lands just before C, after the hidden Y
@@ -48,7 +47,6 @@ class ReorderProjectionTests(unittest.TestCase):
             reorder.project_subset_move(full, visible, "C", 0),
             ["C", "A", "X", "B", "Y"])
 
-    def test_folder_anchor_moves_mod_into_anchor_folder(self):
         state = mod_folders.new_state()
         fid = mod_folders.create_folder(state, "Group", None, ["B"])
         full = ["A", "B", "C"]
@@ -80,16 +78,12 @@ class ReorderWidgetTests(unittest.TestCase):
             widget.add_row(row)
         return widget
 
-    def test_handle_only_for_draggable_rows(self):
-        movable = ModRow("a", "A", checkbox=True, draggable=True)
-        pinned = ModRow("b", "B", checkbox=True, draggable=False)
-        self.assertIsNotNone(movable.handle)
-        self.assertIsNone(pinned.handle)
-        movable.deleteLater()
-        pinned.deleteLater()
-
     def test_drag_starts_after_threshold_and_uses_compact_ghost(self):
+        pinned = ModRow("b", "B", checkbox=True, draggable=False)
+        self.assertIsNone(pinned.handle)
+        pinned.deleteLater()
         row = ModRow("a", "Alpha", checkbox=True, draggable=True)
+        self.assertIsNotNone(row.handle)
         row.resize(320, max(30, row.sizeHint().height()))
         row.show()
         self.app.processEvents()

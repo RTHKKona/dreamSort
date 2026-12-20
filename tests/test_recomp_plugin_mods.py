@@ -39,7 +39,7 @@ def drain(messages):
 
 
 class RecompPluginOrderingAnalyzerTests(unittest.TestCase):
-    def test_scan_classifies_content_plugins_patches_and_bundles(self):
+    def test_scan_classifies_and_apply_writes_tail(self):
         root = make_root()
         mods = os.path.join(root, "mods")
         write_file(os.path.join(mods, "Content", "romfs", "data", "foo.bin"))
@@ -63,7 +63,6 @@ class RecompPluginOrderingAnalyzerTests(unittest.TestCase):
         analyzer = RecompAnalyzer()
         analyzer.set_root(root)
         analyzer.scan()
-
         expected = {
             "Content": (True, False),
             "Bundled": (True, False),
@@ -82,7 +81,6 @@ class RecompPluginOrderingAnalyzerTests(unittest.TestCase):
         self.assertEqual(plugin_mods["PatchMod"], "patch.nro")
         self.assertEqual(plugin_mods["FontPlugin"], "font.nro")
 
-    def test_apply_writes_content_order_then_sorted_plugin_tail(self):
         root = make_root()
         mods = os.path.join(root, "mods")
         write_file(os.path.join(mods, "B", "romfs", "data", "b.bin"))
@@ -191,7 +189,7 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.view.deleteLater()
         self.app.processEvents()
 
-    def test_plugin_mods_are_separate_non_draggable_and_unnumbered(self):
+    def test_plugin_mods_structure_context_rules_and_toggle(self):
         order_section = self.view.recomp_mods_section
         plugin_section = self.view.recomp_plugin_mods_section
         self.assertIsNotNone(plugin_section)
@@ -215,7 +213,6 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertIn("ContentA", numbers)
         self.assertEqual(self.view._recomp_order_ids(), content_ids)
 
-    def test_plugin_only_rows_skip_reorder_and_folder_menu(self):
         menu = QMenu()
         self.view._build_row_context_menu(menu, "PluginAlpha")
         actions = [action.text() for action in menu.actions()]
@@ -232,7 +229,6 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertIn("Move up", actions)
         self.assertIn("New folder\u2026", actions)
 
-    def test_rules_snapshot_keeps_plugin_only_dependencies(self):
         installed, enabled, _rules, _aliases, _folders = (
             self.view._rules_snapshot())
         self.assertIn("tester/plugin-alpha", installed)
@@ -244,7 +240,13 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
             self.view.recomp_plugin_mods_section.body.order_ids(),
             ["PluginAlpha", "PluginZeta"])
 
-    def test_folder_assignments_prune_plugin_only_ids(self):
+        before = self.view.recomp_mods_section.body.order_ids()
+        self.view.mod_rows["PluginAlpha"].checkbox.setChecked(False)
+        self.app.processEvents()
+        self.assertEqual(self.view.recomp_mods_section.body.order_ids(), before)
+        self.assertFalse(self.view._is_mod_enabled("PluginAlpha"))
+
+    def test_folder_assignments_and_layout_profile(self):
         key = self.view._folder_key()
         state = mod_folders.new_state()
         fid = mod_folders.create_folder(
@@ -255,7 +257,6 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertNotIn("PluginAlpha", pruned["assign"])
         self.assertEqual(len(pruned["folders"]), 1)
 
-    def test_layout_profile_keeps_plugin_enabled_state(self):
         self.view.profiles["p"] = {
             "ContentB": True, "ContentA": True,
             "PluginAlpha": False, "PluginZeta": True,
@@ -268,13 +269,6 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertTrue(self.view._is_mod_enabled("PluginZeta"))
         self.assertEqual(self.view._layout_snapshot()["PluginAlpha"], False)
         self.assertEqual(self.view._layout_snapshot()["PluginZeta"], True)
-
-    def test_plugin_only_toggle_does_not_reorder_content(self):
-        before = self.view.recomp_mods_section.body.order_ids()
-        self.view.mod_rows["PluginAlpha"].checkbox.setChecked(False)
-        self.app.processEvents()
-        self.assertEqual(self.view.recomp_mods_section.body.order_ids(), before)
-        self.assertFalse(self.view._is_mod_enabled("PluginAlpha"))
 
 
 if __name__ == "__main__":
