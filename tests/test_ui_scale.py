@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -230,26 +231,33 @@ class ConfigFallbackTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.old_cache = storage._config_path_cache
-        self.old_env = os.environ.get("LOCALAPPDATA")
         self.old_writable = storage._writable_directory
 
     def tearDown(self):
         storage._config_path_cache = self.old_cache
         storage._writable_directory = self.old_writable
-        if self.old_env is None:
-            os.environ.pop("LOCALAPPDATA", None)
-        else:
-            os.environ["LOCALAPPDATA"] = self.old_env
 
     def test_config_falls_back_when_app_folder_is_readonly(self):
-        os.environ["LOCALAPPDATA"] = self.tmp
-        storage._config_path_cache = None
-        storage._writable_directory = lambda _path: False
-        path = storage.config_path()
-        self.assertEqual(path, os.path.join(
-            self.tmp, "dreamSort", "config.json"))
-        storage.write_config({"mode": "eden", "remember_mode": True})
-        self.assertEqual(storage.read_config()["mode"], "eden")
+        if os.name == "nt":
+            env_patch = patch.dict(os.environ, {"LOCALAPPDATA": self.tmp})
+            expected = os.path.join(self.tmp, "dreamSort", "config.json")
+        elif sys.platform == "darwin":
+            env_patch = patch.object(
+                storage.os.path, "expanduser", return_value=self.tmp)
+            expected = os.path.join(
+                self.tmp, "Library", "Application Support", "dreamSort",
+                "config.json")
+        else:
+            env_patch = patch.dict(
+                os.environ, {"XDG_CONFIG_HOME": self.tmp})
+            expected = os.path.join(self.tmp, "dreamSort", "config.json")
+        with env_patch:
+            storage._config_path_cache = None
+            storage._writable_directory = lambda _path: False
+            path = storage.config_path()
+            self.assertEqual(path, expected)
+            storage.write_config({"mode": "eden", "remember_mode": True})
+            self.assertEqual(storage.read_config()["mode"], "eden")
 
 
 if __name__ == "__main__":
