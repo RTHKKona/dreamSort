@@ -7,12 +7,15 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from unittest.mock import patch
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from dreamsort.storage import config
 from dreamsort.ui import scale
+import dreamsort.storage as storage
 
 
 def app():
@@ -195,6 +198,60 @@ class MainWindowScaleTests(unittest.TestCase):
             w.hide()
             w.deleteLater()
             self.app.processEvents()
+
+    def test_mode_switch_survives_config_write_failure(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({"remember_mode": True, "mode": "ryujinx",
+                       "logging_enabled": False}, handle)
+        from dreamsort.ui import dialogs
+        from dreamsort.ui.main_window import MainWindow
+        w = MainWindow()
+        w.view.run_scan = lambda: None
+        w.show()
+        self.app.processEvents()
+        old = w.view
+        try:
+            with patch.object(dialogs.ModeSelectorDialog, "ask",
+                              return_value=("eden", True)), \
+                    patch("dreamsort.ui.main_window.write_config",
+                          side_effect=OSError("blocked")):
+                w.prompt_mode_switch()
+            self.app.processEvents()
+            self.assertIsNot(w.view, old)
+            self.assertEqual(w.view.mode, "eden")
+            self.assertTrue(w.view.isVisible())
+            self.assertIn("Eden", w.windowTitle())
+        finally:
+            w.view.shutdown(1000)
+            w.hide()
+            w.deleteLater()
+            self.app.processEvents()
+
+
+class ConfigFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.old_cache = storage._config_path_cache
+        self.old_env = os.environ.get("LOCALAPPDATA")
+        self.old_writable = storage._writable_directory
+
+    def tearDown(self):
+        storage._config_path_cache = self.old_cache
+        storage._writable_directory = self.old_writable
+        if self.old_env is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = self.old_env
+
+    def test_config_falls_back_when_app_folder_is_readonly(self):
+        os.environ["LOCALAPPDATA"] = self.tmp
+        storage._config_path_cache = None
+        storage._writable_directory = lambda _path: False
+        path = storage.config_path()
+        self.assertEqual(path, os.path.join(
+            self.tmp, "dreamSort", "config.json"))
+        storage.write_config({"mode": "eden", "remember_mode": True})
+        self.assertEqual(storage.read_config()["mode"], "eden")
 
 
 if __name__ == "__main__":

@@ -8055,11 +8055,15 @@ class MainWindow(QMainWindow):
         config = read_config()
         config["mode"] = mode
         config["remember_mode"] = remember_now
-        write_config(config)
+        try:
+            write_config(config)
+        except OSError as exc:
+            app_logging.warning("Could not save mode switch: %s", exc)
         app_logging.info("Mode switch: %s -> %s (remember=%s)",
                          self.view.mode, mode, remember_now)
         if mode != self.view.mode:
             self._build_view(mode)
+            self.view.remember_mode = remember_now
 
     def closeEvent(self, event):
         app_logging.info("Closing main window")

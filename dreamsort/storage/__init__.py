@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 
 from . import config as _config
 from .atomic import (
@@ -38,9 +39,48 @@ def app_root():
         os.path.abspath(__file__))))
 
 
+_config_path_cache = None
+
+
+def _writable_directory(path):
+    try:
+        os.makedirs(path, exist_ok=True)
+        fd, probe = tempfile.mkstemp(prefix=".dreamsort-write-", dir=path)
+        os.close(fd)
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
+def _user_config_dir():
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library",
+                            "Application Support")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
+            os.path.expanduser("~"), ".config")
+    return os.path.join(base, "dreamSort")
+
+
 def config_path():
-    # config path
-    return os.path.join(app_root(), "config.json")
+    # portable config when the app folder is writable; user folder otherwise
+    global _config_path_cache
+    if _config_path_cache is not None:
+        return _config_path_cache
+    root = app_root()
+    if _writable_directory(root):
+        _config_path_cache = os.path.join(root, "config.json")
+    else:
+        folder = _user_config_dir()
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            pass
+        _config_path_cache = os.path.join(folder, "config.json")
+    return _config_path_cache
 
 
 # rebind config_path
