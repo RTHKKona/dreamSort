@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMenu
 
@@ -18,7 +19,9 @@ from dreamsort.ui import scale
 from dreamsort.ui.conflict_groups import (
     ConflictRow, family_key, group_resolved, plan_conflicts,
 )
-from dreamsort.ui.details_panel import ConflictGroupCell, DetailsPanel
+from dreamsort.ui.details_panel import (
+    ChipCell, ConflictGroupCell, DetailsPanel, RowGroup, SectionHeader,
+)
 from dreamsort.ui.main_window import DreamSortView
 
 
@@ -106,6 +109,69 @@ class ConflictDisclosureTests(unittest.TestCase):
         panel.show()
         self.app.processEvents()
         self.assertGreater(panel._body.minimumHeight(), 0)
+        panel.close()
+        panel.deleteLater()
+
+    def test_separators_follow_conflict_disclosure(self):
+        panel = DetailsPanel()
+        panel.resize(900, 1000)
+        panel.show()
+        panel.sheet()
+        panel.sheet_group("Dependencies")
+        cell = ConflictGroupCell(
+            "handburger/titanbreak", 27,
+            [("\u2713 handburger/titanbreak-de-%02d" % i, "tip",
+              Colors.RESOLVED_CONFLICT) for i in range(27)])
+        panel.sheet_fields([
+            ("Requires", ChipCell([
+                ("\u2713 scrimas/mhgu-definitive-edition",
+                 Colors.RESOLVED_CONFLICT)]), {}),
+            ("Conflicts", cell, {}),
+            ("Order", "#1 of 30", {}),
+            ("Load order", "No rules", {}),
+        ])
+        panel.sheet_group("Installed")
+        panel.sheet_fields([
+            ("Location", "C:\\Users\\H\\x\\Mod", {}),
+            ("Contents", "romFS, exefs", {}),
+        ])
+        panel.sheet_group("Conflicting Files")
+        panel.sheet_text("No conflicts detected for this mod.",
+                         colour=Colors.TEXT_MUTED)
+        self.app.processEvents()
+        self.app.processEvents()
+
+        def assert_rules_aligned():
+            for group in panel._body.findChildren(RowGroup):
+                for index, rule in enumerate(group.rules):
+                    row = group.rows[index]
+                    self.assertEqual(
+                        rule.y(),
+                        group.y() + row.y() + row.height() - 1)
+            for header in panel._body.findChildren(SectionHeader):
+                self.assertEqual(
+                    header.rule.y(),
+                    header.y() + header.title.y()
+                    + header.title.height() - 1)
+
+        assert_rules_aligned()
+        cell.toggle.setChecked(True)
+        self.app.processEvents()
+        self.app.processEvents()
+        panel.refit()
+        self.app.processEvents()
+        assert_rules_aligned()
+        installed = panel._body.findChildren(RowGroup)[1]
+        conflict_bottom = cell.mapTo(panel._body, QPoint(0, cell.height())).y()
+        self.assertGreater(installed.y(), conflict_bottom)
+        self.assertGreater(installed.rules[0].y(), conflict_bottom)
+
+        cell.toggle.setChecked(False)
+        self.app.processEvents()
+        self.app.processEvents()
+        panel.refit()
+        self.app.processEvents()
+        assert_rules_aligned()
         panel.close()
         panel.deleteLater()
 

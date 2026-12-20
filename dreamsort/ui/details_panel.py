@@ -533,18 +533,33 @@ class RowGroup(QWidget):
 
     def add_row(self, row, last):
         self.layout().addWidget(row)
+        row.installEventFilter(self)
         self.rows.append(row)
         if not last:
             self.rules.append(Hairline(token("rowRule"), self.parent()))
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
+    def _place_rules(self):
         card = self.parent()
+        if card is None or len(self.rules) > len(self.rows):
+            return
         for index, rule in enumerate(self.rules):
             row = self.rows[index]
             y = self.y() + row.y() + row.height()
             rule.place(self.x(), y, card.width() - self.x())
             rule.raise_()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Move, QEvent.Resize):
+            self._place_rules()
+        return super().eventFilter(watched, event)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._place_rules()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place_rules()
 
 
 class SectionHeader(QWidget):
@@ -563,13 +578,29 @@ class SectionHeader(QWidget):
         label.setFont(font)
         box.addWidget(label)
         self.title = label
+        self.title.installEventFilter(self)
         self.rule = Hairline(token("sectionRule"), parent, bright=True)
+
+    def _place_rule(self):
+        parent = self.parent()
+        if parent is None:
+            return
+        y = self.y() + self.title.y() + self.title.height()
+        self.rule.place(0, y, parent.width())
+        self.rule.raise_()
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Move, QEvent.Resize):
+            self._place_rule()
+        return super().eventFilter(watched, event)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self._place_rule()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        y = self.y() + self.title.y() + self.title.height()
-        self.rule.place(0, y, self.parent().width())
-        self.rule.raise_()
+        self._place_rule()
 
 
 class FieldRow(QWidget):
