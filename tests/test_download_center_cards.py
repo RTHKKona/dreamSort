@@ -101,7 +101,17 @@ class DownloadCenterCardsTest(unittest.TestCase):
             "rows": sorted(set(rows)),
         }
 
+    def wait_until(self, predicate, timeout=4.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.app.processEvents()
+            if predicate():
+                return
+            time.sleep(0.005)
+        self.fail("timed out waiting for grid to settle")
+
     def assert_stable(self, pane, seconds=0.5):
+        self.app.processEvents()
         first = self.snapshot(pane)
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -127,7 +137,9 @@ class DownloadCenterCardsTest(unittest.TestCase):
                 pane._layout_card_grid = lambda width=None: (
                     calls.append(1), layout_grid(width))[1]
                 pane.search()
-                self.pump(1.0)
+                self.wait_until(lambda: len(pane.cards) == 24
+                                and pane._scroll.verticalScrollBar().maximum() > 0)
+                self.pump(0.1)
                 state = self.assert_stable(pane)
                 self.assertLessEqual(len(calls), 4)
                 self.assertEqual(len(pane.cards), 24)
@@ -143,15 +155,22 @@ class DownloadCenterCardsTest(unittest.TestCase):
     def test_layout_switch_and_resize_stay_stable(self):
         dialog = self.open_dialog("cards2")
         dialog.gb_pane.search()
-        self.pump(0.8)
+        self.wait_until(lambda: len(dialog.gb_pane.cards) == 24
+                        and dialog.gb_pane._scroll.verticalScrollBar().maximum() > 0)
+        self.pump(0.1)
         self.assert_stable(dialog.gb_pane, 0.3)
         dialog._layout_selected(2)
-        self.pump(0.6)
+        self.pump(0.1)
+        self.wait_until(lambda: self.snapshot(dialog.gb_pane)["cards"] == [
+            self.expected_card(self.snapshot(dialog.gb_pane)["viewport"][0] - 8, 3)])
         state = self.assert_stable(dialog.gb_pane, 0.4)
         avail = state["viewport"][0] - 8
         self.assertEqual(state["cards"], [self.expected_card(avail, 3)])
         dialog.resize(1120, 720)
-        self.pump(0.5)
+        self.pump(0.1)
+        self.wait_until(lambda: dialog.width() == 1120
+                        and self.snapshot(dialog.gb_pane)["cards"] == [
+                            self.expected_card(self.snapshot(dialog.gb_pane)["viewport"][0] - 8, 3)])
         state = self.assert_stable(dialog.gb_pane, 0.4)
         avail = state["viewport"][0] - 8
         self.assertEqual(state["cards"], [self.expected_card(avail, 3)])
@@ -162,7 +181,9 @@ class DownloadCenterCardsTest(unittest.TestCase):
         dialog = self.open_dialog("cards2", count=4)
         pane = dialog.gb_pane
         pane.search()
-        self.pump(0.8)
+        self.wait_until(lambda: len(pane.cards) == 4
+                        and not pane._scroll.verticalScrollBar().isVisible())
+        self.pump(0.1)
         state = self.assert_stable(pane, 0.4)
         self.assertEqual(len(pane.cards), 4)
         self.assertFalse(state["bar"][0])
