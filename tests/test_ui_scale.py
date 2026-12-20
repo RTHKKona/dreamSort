@@ -141,6 +141,7 @@ class MainWindowScaleTests(unittest.TestCase):
         from dreamsort.ui import theme
         from dreamsort.ui.main_window import MainWindow
         w = MainWindow()
+        w.view.run_scan = lambda: None
         w.show()
         self.app.processEvents()
         try:
