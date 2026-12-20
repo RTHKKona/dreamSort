@@ -1162,11 +1162,15 @@ class DreamSortView(QWidget):
         if self.ryujinx_exe_path:
             root = os.path.dirname(self.ryujinx_exe_path)
             candidate = os.path.join(root, "mods", "contents")
-            if os.path.isdir(candidate):
-                for child in sorted(os.listdir(candidate)):
-                    sub = os.path.join(candidate, child)
-                    if os.path.isdir(sub):
-                        return sub
+            title = str(getattr(self.emulator, "TITLE_ID", "")).lower()
+            if os.path.isdir(candidate) and title:
+                try:
+                    for child in sorted(os.listdir(candidate), key=str.lower):
+                        sub = os.path.join(candidate, child)
+                        if child.lower() == title and os.path.isdir(sub):
+                            return sub
+                except OSError:
+                    pass
             return root
         return ""
 
@@ -6325,31 +6329,34 @@ class DreamSortView(QWidget):
         if self.mode == "eden":
             self._auto_find_eden_mods()
             return
-        title_ids = [getattr(self.emulator, "TITLE_ID", ""), "0100C8B019756000"]
+        title = str(getattr(self.emulator, "TITLE_ID", "")).lower()
 
         def collect(roots):
             found = []
+            seen = set()
+            if not title:
+                return found
             for root in roots:
                 if not root or not os.path.isdir(root):
                     continue
-                candidates = [
-                    os.path.join(root, "mods", "contents", tid)
-                    for tid in title_ids if tid
-                ]
-                candidates.append(os.path.join(root, "mods", "contents"))
-                for candidate in candidates:
-                    if not os.path.isdir(candidate):
+                contents = os.path.join(root, "mods", "contents")
+                if not os.path.isdir(contents):
+                    continue
+                try:
+                    children = os.listdir(contents)
+                except OSError:
+                    continue
+                for child in sorted(children, key=str.lower):
+                    if child.lower() != title:
                         continue
-                    if candidate.lower().endswith("contents"):
-                        try:
-                            for child in os.listdir(candidate):
-                                sub = os.path.join(candidate, child)
-                                if os.path.isdir(sub):
-                                    found.append(sub)
-                        except OSError:
-                            continue
-                    else:
-                        found.append(candidate)
+                    sub = os.path.join(contents, child)
+                    if not os.path.isdir(sub):
+                        continue
+                    key = os.path.normcase(os.path.abspath(sub))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    found.append(sub)
             return found
 
         if self.ryujinx_exe_path:
@@ -6379,22 +6386,12 @@ class DreamSortView(QWidget):
                          "Could not find a Ryujinx mods folder.\n\n"
                          "Select it manually with the folder button.")
             return
-        unique = []
-        for path in found:
-            if path not in unique:
-                unique.append(path)
-        if len(unique) == 1:
-            self._update_path_display(unique[0])
-            self.run_scan()
-            return
-        chosen = dialogs.FolderPickerDialog.ask(self, unique)
-        if chosen:
-            self._update_path_display(chosen)
-            self.run_scan()
+        self._update_path_display(found[0])
+        self.run_scan()
 
     def _auto_find_eden_mods(self):
         # portable copy is picked by hand
-        title = getattr(self.emulator, "TITLE_ID", "")
+        title = str(getattr(self.emulator, "TITLE_ID", "")).lower()
         home = os.path.expanduser("~")
         roots = [
             os.path.join(home, "AppData", "Roaming", "eden"),
@@ -6402,17 +6399,27 @@ class DreamSortView(QWidget):
             os.path.join(home, "Library", "Application Support", "eden"),
         ]
         found = []
+        seen = set()
         for root in roots:
-            for candidate in (os.path.join(root, "load", title),
-                              os.path.join(root, "user", "load", title)):
-                if os.path.isdir(candidate) and candidate not in found:
-                    found.append(candidate)
-            load_dir = os.path.join(root, "load")
-            if os.path.isdir(load_dir):
-                for child in sorted(os.listdir(load_dir)):
+            for load_dir in (os.path.join(root, "load"),
+                             os.path.join(root, "user", "load")):
+                if not title or not os.path.isdir(load_dir):
+                    continue
+                try:
+                    children = os.listdir(load_dir)
+                except OSError:
+                    continue
+                for child in sorted(children, key=str.lower):
+                    if child.lower() != title:
+                        continue
                     sub = os.path.join(load_dir, child)
-                    if os.path.isdir(sub) and sub not in found:
-                        found.append(sub)
+                    if not os.path.isdir(sub):
+                        continue
+                    key = os.path.normcase(os.path.abspath(sub))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    found.append(sub)
         if not found:
             self._status("Auto-find failed: set the Eden load folder manually.")
             dialogs.warn(self, "Not Found",
@@ -6421,14 +6428,8 @@ class DreamSortView(QWidget):
                          "copy sits in <eden folder>\\user\\load\\. Select that "
                          "one manually with the folder button.")
             return
-        if len(found) == 1:
-            self._update_path_display(found[0])
-            self.run_scan()
-            return
-        chosen = dialogs.FolderPickerDialog.ask(self, found)
-        if chosen:
-            self._update_path_display(chosen)
-            self.run_scan()
+        self._update_path_display(found[0])
+        self.run_scan()
 
     # profiles
     def _refresh_profile_menu(self):
