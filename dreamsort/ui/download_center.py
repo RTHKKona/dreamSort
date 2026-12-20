@@ -58,7 +58,7 @@ SEG_PAD_X = 10
 LAYOUTS = ("list", "cards2", "cards3")
 LAYOUT_LABELS = (("List", "list"), ("2 columns", "cards2"),
                  ("3 columns", "cards3"))
-VIEW_DEFAULTS = {"layout": "cards2", "desc_minimised": False,
+VIEW_DEFAULTS = {"layout": "cards3", "desc_minimised": False,
                  "gh_source": "", "gb_kind": "mods"}
 _IMAGE_CACHE_LIMIT = QSize(1040, 620)
 
@@ -700,7 +700,7 @@ class GameBananaPane(QWidget):
 
     @staticmethod
     def _normalised_layout(value):
-        return value if value in LAYOUTS else "cards2"
+        return value if value in LAYOUTS else "cards3"
 
     def _search_placeholder(self):
         if self.kind == "tools":

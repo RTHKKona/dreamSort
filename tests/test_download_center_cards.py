@@ -3,6 +3,7 @@
 import os
 import time
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -126,6 +127,24 @@ class DownloadCenterCardsTest(unittest.TestCase):
         width = max(120, (max(120, avail)
                           - spacing * (columns - 1)) // columns)
         return width, max(48, round((width - 16) * 9 / 16)) + 46
+
+    def test_default_layout_is_three_columns(self):
+        self.assertEqual(download_center.VIEW_DEFAULTS["layout"], "cards3")
+        self.assertEqual(
+            download_center.GameBananaPane._normalised_layout(None),
+            "cards3")
+        self.assertEqual(
+            download_center.GameBananaPane._normalised_layout("bad"),
+            "cards3")
+        with patch.object(download_center, "read_config", return_value={}):
+            self.assertEqual(
+                download_center.read_view_prefs()["layout"], "cards3")
+        dialog = self.open_dialog(None)
+        self.assertTrue(dialog.layout_buttons["cards3"].isChecked())
+        self.assertEqual(dialog.gb_pane.layout_mode, "cards3")
+        self.assertEqual(dialog.gh_pane.layout_mode, "cards3")
+        dialog.dispose()
+        self.pump(0.2)
 
     def test_cards_grids_settle_with_exact_sizes(self):
         for layout, columns in (("cards2", 2), ("cards3", 3)):
