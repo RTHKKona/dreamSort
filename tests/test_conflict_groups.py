@@ -5,6 +5,8 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from types import SimpleNamespace
+
 from PySide6.QtWidgets import QApplication
 
 from dreamsort import i18n
@@ -14,6 +16,7 @@ from dreamsort.ui.conflict_groups import (
     ConflictRow, family_key, group_resolved, plan_conflicts,
 )
 from dreamsort.ui.details_panel import ConflictGroupCell, DetailsPanel
+from dreamsort.ui.main_window import DreamSortView
 
 
 def resolved(ref, name=None):
@@ -102,6 +105,21 @@ class ConflictDisclosureTests(unittest.TestCase):
         self.assertGreater(panel._body.minimumHeight(), 0)
         panel.close()
         panel.deleteLater()
+
+    def test_rule_status_rows_builds_conflict_entries(self):
+        rule = SimpleNamespace(
+            mod_id="self", requires={},
+            conflicts={"handburger/titanbreak-master-hp": "*"})
+        fake = SimpleNamespace(
+            _rules_snapshot=lambda: ({}, set(), {}, {}, {}),
+            _friendly_name=lambda _dep, ident: ident)
+        _requires, conflicts, counts = DreamSortView._rule_status_rows(
+            fake, rule)
+        self.assertEqual(len(conflicts), 1)
+        self.assertIsInstance(conflicts[0], ConflictRow)
+        self.assertEqual(conflicts[0].ref,
+                         "handburger/titanbreak-master-hp")
+        self.assertEqual(counts["conflicts"], 1)
 
 
 if __name__ == "__main__":

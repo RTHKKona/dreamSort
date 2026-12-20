@@ -108,7 +108,7 @@ from .details_panel import (
     ACTION, ChipCell, ClickLabel, ConflictGroupCell, DetailsPanel,
     LocationRow, SheetRow, middle_ellipsis, page_link, wrap_path_text,
 )
-from .conflict_groups import plan_conflicts
+from .conflict_groups import ConflictRow, plan_conflicts
 from .download_panel import DownloadsDialog, DownloadQueuePanel
 from .download_center import (
     DownloadCenterDialog, read_github_sources, read_view_prefs,
