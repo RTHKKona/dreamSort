@@ -21,6 +21,23 @@ def config_path():
 # notices for the ui
 CONFIG_NOTICES = []
 
+LANGUAGE_KEY = "language"
+
+
+def language_preference(config=None):
+    # stored preference; auto follows the OS
+    data = read_config() if config is None else config
+    value = data.get(LANGUAGE_KEY, "auto") if isinstance(data, dict) else "auto"
+    return value if isinstance(value, str) and value.strip() else "auto"
+
+
+def set_language_preference(code):
+    # merge so other config keys are never lost
+    config = read_config()
+    config[LANGUAGE_KEY] = str(code or "auto")
+    write_config(config)
+    return config[LANGUAGE_KEY]
+
 
 def _config_summary(data):
     # keep the log useful without leaking tokens

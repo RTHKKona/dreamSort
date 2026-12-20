@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import app_logging
+from .. import i18n
 from .. import update_overview
 from ..constants import Colors, VERSION
 from ..helpers.files import open_in_file_explorer
@@ -84,15 +86,13 @@ def pick_save_file(parent, title, default_name, filetypes):
 
 
 def show_about(parent):
-    info(parent, "About dreamSort",
-         "dreamSort Mod Manager %s\n\n"
-         "A mod manager for MHGU on Ryujinx, Eden and Morerokk Recomp.\n\n"
-         "Supports Windows, Linux (Steam Deck) and macOS." % VERSION)
+    info(parent, i18n.t("dialog.about.title"),
+         i18n.t("dialog.about.body", version=VERSION))
 
 
 def show_config_notices(parent, notes):
     if notes:
-        warn(parent, "Settings Recovered", "\n\n".join(notes))
+        warn(parent, i18n.t("dialog.config_recovered.title"), "\n\n".join(notes))
 
 
 # mode selector
@@ -104,26 +104,26 @@ class ModeSelectorDialog(QDialog):
         self.mode = None
         self.remember = bool(remember)
 
-        self.setWindowTitle("dreamSort \u2014 Select Mode")
+        t = i18n.t
+        self.setWindowTitle(t("dialog.mode.title"))
         self.setModal(True)
         self.setMinimumWidth(420)
+        self._fixed_widths = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 16)
         layout.setSpacing(10)
 
-        title = QLabel("Which setup are you managing?", self)
+        title = QLabel(t("dialog.mode.heading"), self)
         font = title.font()
         font.setPointSize(13)
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
 
-        self.ryujinx_radio = QRadioButton("Ryujinx (Switch emulator)", self)
-        self.eden_radio = QRadioButton(
-            "Eden (Switch emulator — installed or portable)", self)
-        self.recomp_radio = QRadioButton(
-            "Morerokk's MHGU Recomp (native PC port)", self)
+        self.ryujinx_radio = QRadioButton(t("dialog.mode.ryujinx"), self)
+        self.eden_radio = QRadioButton(t("dialog.mode.eden"), self)
+        self.recomp_radio = QRadioButton(t("dialog.mode.recomp"), self)
         current = {"recomp": self.recomp_radio,
                    "eden": self.eden_radio}.get(current_mode, self.ryujinx_radio)
         current.setChecked(True)
@@ -131,8 +131,7 @@ class ModeSelectorDialog(QDialog):
         layout.addWidget(self.eden_radio)
         layout.addWidget(self.recomp_radio)
 
-        self.remember_box = QCheckBox("Remember this choice on next launch",
-                                      self)
+        self.remember_box = QCheckBox(t("dialog.mode.remember"), self)
         self.remember_box.setChecked(bool(remember))
         layout.addSpacing(6)
         layout.addWidget(self.remember_box)
@@ -140,9 +139,9 @@ class ModeSelectorDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.continue_btn = QPushButton("Continue", self)
+        self.continue_btn = QPushButton(t("dialog.common.continue"), self)
         self.continue_btn.setMinimumWidth(120)
-        self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn = QPushButton(t("dialog.common.cancel"), self)
         self.cancel_btn.setMinimumWidth(120)
         self.continue_btn.clicked.connect(self.accept)
         self.cancel_btn.clicked.connect(self.reject)
@@ -1133,8 +1132,9 @@ class ExitCodeDialog(QDialog):
                  on_open_folder, on_analyze, parent=None):
         super().__init__(parent)
         from ..launchers import exit_codes
-        self.setWindowTitle(
-            "MHGU Recomp closed - %s" % exit_codes.label(code))
+        t = i18n.t
+        self.setWindowTitle(t("dialog.exit.window_title",
+                              code=exit_codes.label(code)))
         self.setModal(True)
         self.resize(620, 330)
 
@@ -1151,7 +1151,7 @@ class ExitCodeDialog(QDialog):
             "color: %s; background: transparent;" % colour)
         layout.addWidget(head)
 
-        line = QLabel("Exit code %s" % exit_codes.label(code))
+        line = QLabel(t("dialog.exit.exit_code", code=exit_codes.label(code)))
         line.setStyleSheet(
             "color: %s; background: transparent;" % Colors.TEXT_MUTED)
         layout.addWidget(line)
@@ -1161,7 +1161,7 @@ class ExitCodeDialog(QDialog):
         layout.addWidget(body)
         layout.addSpacing(6)
 
-        tail = QLabel("log.txt ends with:")
+        tail = QLabel(t("dialog.exit.log_ends"))
         tail.setStyleSheet(
             "color: %s; background: transparent;" % Colors.TEXT_MUTED)
         layout.addWidget(tail)
@@ -1177,16 +1177,16 @@ class ExitCodeDialog(QDialog):
         layout.addStretch(1)
 
         row = QHBoxLayout()
-        folder_btn = QPushButton("Open log folder", self)
+        folder_btn = QPushButton(t("dialog.common.open_log_folder"), self)
         folder_btn.clicked.connect(lambda _checked=False: on_open_folder())
         row.addWidget(folder_btn)
-        analyze_btn = QPushButton("Analyze log.txt", self)
+        analyze_btn = QPushButton(t("dialog.common.analyze_log"), self)
         analyze_btn.clicked.connect(lambda _checked=False: on_analyze())
         row.addWidget(analyze_btn)
         row.addStretch(1)
-        close_btn = QPushButton("Close", self)
+        close_btn = QPushButton(t("dialog.common.close"), self)
         close_btn.setObjectName("primaryBtn")
-        close_btn.setFixedWidth(110)
+        close_btn.setMinimumWidth(110)
         close_btn.clicked.connect(self.accept)
         row.addWidget(close_btn)
         layout.addLayout(row)
@@ -1196,8 +1196,10 @@ class RecompLogDialog(QDialog):
     # recomp log findings with suggested fixes
 
     def __init__(self, report, parent=None):
+        from ..analyzers import recomp_log
         super().__init__(parent)
-        self.setWindowTitle("Recomp log.txt")
+        t = i18n.t
+        self.setWindowTitle(t("recomp.log.title"))
         self.setModal(True)
         self.resize(720, 560)
         self.report = report
@@ -1221,8 +1223,10 @@ class RecompLogDialog(QDialog):
 
         self.list = QListWidget(self)
         for finding in report.get("findings", []):
-            head = QListWidgetItem("%s   (%s)" % (finding["title"],
-                                                  finding["severity"]))
+            shown = (finding if "severity_label" in finding
+                     else recomp_log.localize_finding(finding))
+            head = QListWidgetItem("%s   (%s)" % (
+                shown["title"], shown["severity_label"]))
             head_font = head.font()
             head_font.setBold(True)
             head.setFont(head_font)
@@ -1231,16 +1235,20 @@ class RecompLogDialog(QDialog):
                 raw = QListWidgetItem("    " + finding["line"])
                 raw.setForeground(QColor(Colors.TEXT_MUTED))
                 self.list.addItem(raw)
+            count = int(finding.get("count", 1) or 1)
+            if count > 1:
+                self.list.addItem(QListWidgetItem(
+                    "    " + t("overlay.repeated", count=count)))
             self.list.addItem(QListWidgetItem(
-                "    -> " + finding["suggestion"]))
+                "    -> " + shown["suggestion"]))
         layout.addWidget(self.list, 1)
 
         buttons = QHBoxLayout()
-        self.open_btn = QPushButton("Open log folder", self)
+        self.open_btn = QPushButton(t("dialog.common.open_log_folder"), self)
         self.open_btn.clicked.connect(self._open_folder)
         buttons.addWidget(self.open_btn)
         buttons.addStretch(1)
-        self.close_btn = QPushButton("Close", self)
+        self.close_btn = QPushButton(t("dialog.common.close"), self)
         self.close_btn.setObjectName("primaryBtn")
         self.close_btn.setMinimumWidth(120)
         self.close_btn.clicked.connect(self.accept)

@@ -10,8 +10,10 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from . import app_logging
+from . import i18n
 from .constants import VERSION
 from .errors import capture, log_error
+from .i18n import qt_bridge
 from .platform import ensure_registered
 from .storage import config_path, read_config
 from .ui import dialogs
@@ -103,12 +105,33 @@ def _elapsed(start):
     return (time.monotonic() - start) * 1000
 
 
+def _take_lang_arg(args):
+    # session-only locale override; never written to config
+    value = ""
+    kept = [args[0]] if args else []
+    index = 1
+    while index < len(args):
+        arg = args[index]
+        if arg == "--lang" and index + 1 < len(args):
+            value = args[index + 1]
+            index += 2
+            continue
+        if arg.startswith("--lang="):
+            value = arg.split("=", 1)[1]
+            index += 1
+            continue
+        kept.append(arg)
+        index += 1
+    return value, kept
+
+
 def main(argv=None):
     args = list(sys.argv if argv is None else argv)
     # helper mode: no Qt, no single-instance handling
     if "--apply-update" in args:
         from .app_update import apply_update
         return apply_update(args)
+    lang_override, args = _take_lang_arg(args)
     url = next((a for a in args[1:]
                 if a.lower().startswith(PROTO_PREFIX)
                 or "gamebanana.com" in a.lower()), "")
@@ -145,6 +168,11 @@ def main(argv=None):
         app_logging.install_qt_message_handler()
         app.setApplicationName("dreamSort")
         app.setOrganizationName("dreamSort")
+        active_locale = i18n.initialize(
+            initial_config.get("language", "auto"), override=lang_override)
+        qt_ok = qt_bridge.install_qt_translations(app, active_locale)
+        app_logging.info("UI language: %s (qt_translations=%s)",
+                         active_locale, qt_ok)
         apply_theme(app, bool(read_config().get("high_contrast", False)))
         app_logging.info("Qt application ready (+%.0f ms)", _elapsed(started))
         app_logging.log_qt_environment()
@@ -192,7 +220,7 @@ def main(argv=None):
             traceback.print_exc()
         if QApplication.instance() is not None:
             try:
-                dialogs.error(None, "dreamSort failed to start", str(err))
+                dialogs.error(None, i18n.t("app.startup_failed"), str(err))
             except Exception:
                 _native_error("dreamSort failed to start", str(err))
         else:

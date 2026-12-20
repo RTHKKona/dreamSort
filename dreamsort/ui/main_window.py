@@ -11,9 +11,9 @@ import time
 import traceback
 import webbrowser
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
-    QAction, QCursor, QDesktopServices, QGuiApplication, QIcon,
+    QAction, QActionGroup, QCursor, QDesktopServices, QGuiApplication, QIcon,
 )
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QFrame,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QSplitter, QStackedWidget, QVBoxLayout, QWidget, QApplication,
 )
 from .. import app_logging
+from .. import i18n
 from .. import mod_folders
 from .. import packs
 from .. import update_overview
@@ -91,6 +92,7 @@ def dep_key(text):
     return re.sub(r"[^a-z0-9]", "", value)
 from ..security import scan_paths
 from ..storage import atomic_write_text, config_path, read_config, write_config
+from ..storage.config import language_preference, set_language_preference
 from ..toolbox import registry as tool_registry
 from ..toolbox.launch import launch_tool
 from ..workers import InstallWorker, PY7ZR_SUPPORT, QueueBridge, run_in_thread, run_worker
@@ -113,6 +115,8 @@ from .mod_list import ModListWidget, ModScrollArea
 from .mod_row import CheckMark, ChildRow, FileRow, ModRow
 from .popup_button import PopupButton
 from .profile_dialog import ModProfilesDialog
+from .recomp_issues_overlay import RecompIssuesOverlay
+from .recomp_watch import RecompWatch, snapshot_log
 from .sections import CollapsibleSection
 from .theme import apply_theme, high_contrast
 from .. import app_update
@@ -189,6 +193,15 @@ class DreamSortView(QWidget):
         self.game_info = None
         self._pack_finding = None
         self.pack_muted = set()
+        # post-launch recomp watch + overlay state
+        self._recomp_watch = None
+        self._recomp_watcher = None
+        self._recomp_overlay = None
+        self._recomp_log_root = ""
+        self._recomp_watch_shown = False
+        self._recomp_watch_closed = False
+        self._recomp_exit_info = None
+        self._pending_recomp_report = None
 
         # config
         self.ryujinx_exe_path = ""
@@ -285,8 +298,8 @@ class DreamSortView(QWidget):
         app_update_prefs = read_config().get("app_update")
         if app_update_prefs is not None:
             config["app_update"] = app_update_prefs
-        # download shelf prefs and custom GitHub repositories
-        for key in ("download_view", "github_sources"):
+        # download shelf prefs, language and custom GitHub repositories
+        for key in ("download_view", "github_sources", "language"):
             stored = read_config().get(key)
             if stored is not None:
                 config[key] = stored
@@ -614,6 +627,7 @@ class DreamSortView(QWidget):
         self._save_timer.timeout.connect(self.save_config)
 
     def _build_top_bar(self):
+        t = i18n.t
         bar = QWidget(self.main_page)
         self.top_bar = bar
         layout = QVBoxLayout(bar)
@@ -623,14 +637,14 @@ class DreamSortView(QWidget):
         path_row = QHBoxLayout()
         path_row.setSpacing(4)
         self.path_edit = QLineEdit(bar)
-        self.path_edit.setPlaceholderText("Path to Mods folder")
+        self.path_edit.setPlaceholderText(t("shell.path.mods"))
         self.path_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.path_edit.textChanged.connect(self._on_path_edited)
         path_row.addWidget(self.path_edit, 1)
 
         self.browse_btn = QPushButton("\U0001f4c1", bar)
         self.browse_btn.setFixedWidth(44)
-        self.browse_btn.setToolTip("Select mods folder")
+        self.browse_btn.setToolTip(t("shell.browse.tooltip"))
         self.browse_btn.clicked.connect(self.select_folder)
         path_row.addWidget(self.browse_btn)
         layout.addLayout(path_row)
@@ -640,23 +654,21 @@ class DreamSortView(QWidget):
         actions.setSpacing(6)
         self.action_row = actions
 
-        self.import_mods_btn = QPushButton("Import Mods", bar)
+        self.import_mods_btn = QPushButton(t("shell.import"), bar)
         set_icon(self.import_mods_btn, "folder")
-        self.import_mods_btn.setToolTip(
-            "Install mods from files, folders or archives")
+        self.import_mods_btn.setToolTip(t("shell.import.tooltip"))
         self.import_mods_btn.clicked.connect(self.import_mods_popup)
         actions.addWidget(self.import_mods_btn)
 
-        self.gamebanana_btn = QPushButton("Download", bar)
+        self.gamebanana_btn = QPushButton(t("shell.download"), bar)
         set_icon(self.gamebanana_btn, "download")
-        self.gamebanana_btn.setToolTip(
-            "Browse GameBanana mods and GitHub releases to download or install")
+        self.gamebanana_btn.setToolTip(t("shell.download.tooltip"))
         self.gamebanana_btn.clicked.connect(self.open_gamebanana_catalog)
         actions.addWidget(self.gamebanana_btn)
 
-        self.refresh_btn = QPushButton("Refresh", bar)
+        self.refresh_btn = QPushButton(t("shell.refresh"), bar)
         set_icon(self.refresh_btn, "refresh")
-        self.refresh_btn.setToolTip("Re-read this mode's mods and cheats")
+        self.refresh_btn.setToolTip(t("shell.refresh.tooltip"))
         self.refresh_btn.clicked.connect(self.refresh_mods)
         actions.addWidget(self.refresh_btn)
 
@@ -664,19 +676,17 @@ class DreamSortView(QWidget):
         self.cheat_menu = QMenu(bar)
         self.cheat_menu.setToolTipsVisible(True)
         self.cheat_menu.aboutToShow.connect(self._fill_cheat_menu)
-        self.cheat_btn = PopupButton("Cheats", self.cheat_menu, bar)
-        self.cheat_btn.setText("Cheats  \u25be")
+        self.cheat_btn = PopupButton(t("shell.cheats"), self.cheat_menu, bar)
+        self.cheat_btn.setText(t("shell.cheats.dropdown"))
         self.cheat_btn.setFixedHeight(
             self.import_mods_btn.sizeHint().height())
-        self.cheat_btn.setToolTip(
-            "Preview, import or disable cheats")
+        self.cheat_btn.setToolTip(t("shell.cheats.tooltip"))
         actions.addWidget(self.cheat_btn)
 
         # eden cheat switch
-        self.eden_settings_btn = QPushButton("Eden Settings", bar)
-        self.eden_settings_btn.setFixedWidth(140)
-        self.eden_settings_btn.setToolTip(
-            "Check Eden's own 'enable cheats by default' switch and turn it on")
+        self.eden_settings_btn = QPushButton(t("shell.eden_settings"), bar)
+        self.eden_settings_btn.setMinimumWidth(140)
+        self.eden_settings_btn.setToolTip(t("shell.eden_settings.tooltip"))
         self.eden_settings_btn.clicked.connect(self.eden_settings_popup)
         self.eden_settings_btn.hide()
         actions.addWidget(self.eden_settings_btn)
@@ -685,27 +695,26 @@ class DreamSortView(QWidget):
         self.more_menu = QMenu(bar)
         self.more_menu.setToolTipsVisible(True)
         self.more_menu.aboutToShow.connect(self._fill_more_menu)
-        self.more_btn = PopupButton("More", self.more_menu, bar)
+        self.more_btn = PopupButton(t("shell.more"), self.more_menu, bar)
         set_icon(self.more_btn, "more")
         # the tool button's own layout adds a few px; match the row's
         self.more_btn.setFixedHeight(self.import_mods_btn.sizeHint().height())
-        self.more_btn.setToolTip(
-            "Scan, open the mods folder, Auto-Find, arcBarber, Disable Mods")
+        self.more_btn.setToolTip(t("shell.more.tooltip"))
         actions.addWidget(self.more_btn)
 
         actions.addStretch(1)
 
-        self.apply_btn = QPushButton("Apply Changes", bar)
+        self.apply_btn = QPushButton(t("shell.apply"), bar)
         self.apply_btn.setObjectName("applyBtn")
         set_icon(self.apply_btn, "check")
-        self.apply_btn.setToolTip("Write the pending changes to disk")
+        self.apply_btn.setToolTip(t("shell.apply.tooltip"))
         self.apply_btn.clicked.connect(self.apply_changes)
         actions.addWidget(self.apply_btn)
 
-        self.launch_btn = QPushButton("Launch", bar)
+        self.launch_btn = QPushButton(t("shell.launch"), bar)
         self.launch_btn.setObjectName("primaryBtn")
         set_icon(self.launch_btn, "play")
-        self.launch_btn.setToolTip("Start the game with these mods")
+        self.launch_btn.setToolTip(t("shell.launch.tooltip"))
         self.launch_btn.clicked.connect(self.launch_game)
         actions.addWidget(self.launch_btn)
         layout.addLayout(actions)
@@ -802,13 +811,14 @@ class DreamSortView(QWidget):
         return holder
 
     def _build_list_panel(self):
+        t = i18n.t
         panel = QFrame(self.main_page)
         panel.setObjectName("listPanel")
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
-        header = QLabel("Mod Load Order  \u00b7  Drag files here to install", panel)
+        header = QLabel(t("shell.load_order"), panel)
         header.setObjectName("panelHeader")
         layout.addWidget(header, 0)
 
@@ -816,15 +826,15 @@ class DreamSortView(QWidget):
         view_row.setSpacing(4)
         self.view_group = QButtonGroup(self)
         self.view_group.setExclusive(True)
-        self.list_button = QPushButton("List View", panel)
+        self.list_button = QPushButton(t("shell.list_view"), panel)
         self.list_button.setObjectName("viewBtn")
         self.list_button.setCheckable(True)
         self.list_button.setChecked(True)
-        self.list_button.setFixedWidth(90)
-        self.tree_button = QPushButton("Tree View", panel)
+        self.list_button.setMinimumWidth(90)
+        self.tree_button = QPushButton(t("shell.tree_view"), panel)
         self.tree_button.setObjectName("viewBtn")
         self.tree_button.setCheckable(True)
-        self.tree_button.setFixedWidth(90)
+        self.tree_button.setMinimumWidth(90)
         self.view_group.addButton(self.list_button)
         self.view_group.addButton(self.tree_button)
         self.list_button.clicked.connect(lambda: self.switch_view("list"))
@@ -836,11 +846,12 @@ class DreamSortView(QWidget):
 
         legend = QHBoxLayout()
         legend.setSpacing(10)
-        for color, text in ((Colors.RESOLVED_CONFLICT, "Wins conflict"),
-                            (Colors.CONFLICT, "Loses conflict"),
-                            (Colors.NO_CONFLICT_FILL, "Loaded"),
-                            (Colors.DRAG_HIGHLIGHT, "Selected"),
-                            (Colors.DISABLED, "Disabled")):
+        for color, text in (
+                (Colors.RESOLVED_CONFLICT, t("shell.legend.wins")),
+                (Colors.CONFLICT, t("shell.legend.loses")),
+                (Colors.NO_CONFLICT_FILL, t("shell.legend.loaded")),
+                (Colors.DRAG_HIGHLIGHT, t("shell.legend.selected")),
+                (Colors.DISABLED, t("shell.legend.disabled"))):
             item = self._legend_item(color, text, panel)
             self._legend_items.append(item)
             legend.addWidget(item)
@@ -867,8 +878,9 @@ class DreamSortView(QWidget):
         self.selection_label = QLabel("", self.selection_bar)
         self.selection_label.setObjectName("selectionLabel")
         bar_layout.addWidget(self.selection_label, 1)
-        self.selection_clear_btn = QPushButton("Clear selection", self.selection_bar)
-        self.selection_clear_btn.setFixedWidth(130)
+        self.selection_clear_btn = QPushButton(
+            i18n.t("shell.clear_selection"), self.selection_bar)
+        self.selection_clear_btn.setMinimumWidth(130)
         self.selection_clear_btn.clicked.connect(self.clear_selection)
         bar_layout.addWidget(self.selection_clear_btn)
         self.selection_bar.hide()
@@ -882,7 +894,7 @@ class DreamSortView(QWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
 
-        header = QLabel("Details", frame)
+        header = QLabel(i18n.t("shell.details"), frame)
         header.setObjectName("panelHeader")
         layout.addWidget(header, 0)
 
@@ -1010,12 +1022,12 @@ class DreamSortView(QWidget):
         self.status_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout.addWidget(self.status_label, 1)
 
-        self.updates_btn = QPushButton("Check Updates", bar)
-        self.updates_btn.setFixedWidth(120)
-        self.updates_btn.setToolTip(
-            "Check linked GameBanana and GitHub mods for updates")
+        self.updates_btn = QPushButton(i18n.t("shell.check_updates"), bar)
+        self.updates_btn.setMinimumWidth(120)
+        self.updates_btn.setToolTip(i18n.t("shell.check_updates.tooltip"))
         self.updates_btn.clicked.connect(self.show_updates)
-        self.updates_progress_label = QLabel("Checking for updates", bar)
+        self.updates_progress_label = QLabel(
+            i18n.t("shell.checking_updates"), bar)
         self.updates_progress_label.hide()
         layout.addWidget(self.updates_progress_label, 0)
         self.updates_progress = QProgressBar(bar)
@@ -1026,13 +1038,13 @@ class DreamSortView(QWidget):
         layout.addWidget(self.updates_progress, 0)
         layout.addWidget(self.updates_btn, 0)
 
-        self.downloads_btn = QPushButton("Downloads \u25b4", bar)
-        self.downloads_btn.setFixedWidth(110)
-        self.downloads_btn.setAccessibleName("Open downloads")
+        self.downloads_btn = QPushButton(i18n.t("shell.downloads"), bar)
+        self.downloads_btn.setMinimumWidth(110)
+        self.downloads_btn.setAccessibleName(i18n.t("shell.downloads.accessible"))
         self.downloads_btn.clicked.connect(self._toggle_download_strip)
         layout.addWidget(self.downloads_btn, 0)
 
-        profile_label = QLabel("Layout:", bar)
+        profile_label = QLabel(i18n.t("shell.layout"), bar)
         profile_label.setStyleSheet("color: %s; background: transparent;"
                                     % Colors.TEXT_MUTED)
         layout.addWidget(profile_label, 0)
@@ -1042,8 +1054,8 @@ class DreamSortView(QWidget):
         self.profile_combo.activated.connect(self._on_profile_selected)
         layout.addWidget(self.profile_combo, 0)
 
-        self.profile_btn = QPushButton("Profile \u25be", bar)
-        self.profile_btn.setFixedWidth(96)
+        self.profile_btn = QPushButton(i18n.t("shell.profile"), bar)
+        self.profile_btn.setMinimumWidth(96)
         self.profile_btn.clicked.connect(self._show_profile_menu)
         layout.addWidget(self.profile_btn, 0)
         return bar
@@ -1064,7 +1076,7 @@ class DreamSortView(QWidget):
         card_layout.setContentsMargins(24, 20, 24, 20)
         card_layout.setSpacing(12)
 
-        self.progress_header = QLabel("Applying Load Order...", card)
+        self.progress_header = QLabel(i18n.t("shell.applying"), card)
         header_font = self.progress_header.font()
         header_font.setPointSize(15)
         header_font.setBold(True)
@@ -1078,7 +1090,7 @@ class DreamSortView(QWidget):
         self.progress_bar.setTextVisible(False)
         card_layout.addWidget(self.progress_bar)
 
-        self.progress_detail = QLabel("Initializing...", card)
+        self.progress_detail = QLabel(i18n.t("shell.initializing"), card)
         self.progress_detail.setWordWrap(True)
         self.progress_detail.setStyleSheet("color: %s; background: transparent;"
                                           % Colors.TEXT_MUTED)
@@ -1118,23 +1130,19 @@ class DreamSortView(QWidget):
         return ""
 
     def _apply_mode_initial(self):
+        t = i18n.t
         self.eden_settings_btn.setVisible(self.mode == "eden")
         if self.mode == "recomp":
-            self.path_edit.setPlaceholderText("Path to MHGU Recomp folder")
-            self.details.placeholder(
-                "Select a mod or a cheat to view details. Cheats are .txt "
-                "files in cheats/; a leading '_' switches one off.")
+            self.path_edit.setPlaceholderText(t("shell.path.recomp"))
+            self.details.placeholder(t("shell.placeholder.recomp"))
         elif self.mode == "eden":
-            self.path_edit.setPlaceholderText(
-                "Path to Eden load %s folder" % getattr(self.emulator,
-                                                       "TITLE_ID", ""))
-            self.details.placeholder(
-                "Select a mod or a cheat to view details. Disabled entries "
-                "sit in disabled_mods / disabled_cheats.")
+            self.path_edit.setPlaceholderText(t(
+                "shell.path.eden",
+                title=getattr(self.emulator, "TITLE_ID", "")))
+            self.details.placeholder(t("shell.placeholder.eden"))
         else:
-            self.path_edit.setPlaceholderText("Path to Ryujinx Mods folder")
-            self.details.placeholder(
-                "Select a mod to view details and manage cheats.")
+            self.path_edit.setPlaceholderText(t("shell.path.ryujinx"))
+            self.details.placeholder(t("shell.placeholder.ryujinx"))
         default_path = self._default_path_for_mode()
         if default_path:
             self._update_path_display(default_path)
@@ -1149,8 +1157,9 @@ class DreamSortView(QWidget):
     def _update_window_title(self):
         window = self.window()
         if window is not None:
-            window.setWindowTitle("dreamSort \u2014 Mod Manager %s  [%s]"
-                                  % (VERSION, self._mode_label()))
+            window.setWindowTitle(i18n.t(
+                "app.window_title_mode", version=VERSION,
+                mode=self._mode_label()))
 
     # scanning
     def refresh_mods(self):
@@ -5728,31 +5737,173 @@ class DreamSortView(QWidget):
             self.recomp_exe_path = exe
             self.save_config()
         try:
+            log_root = self._recomp_log_root_for_exe(exe)
+            log_path = os.path.join(log_root, recomp_log.LOG_NAME)
+            before = snapshot_log(log_path)
             process, _command = launch_recomp(exe)
         except Exception as exc:
-            dialogs.error(self, "Launch Failed", str(exc))
+            dialogs.error(self, i18n.t("dialog.launch_failed.title"), str(exc))
             return
         # watch for the new exit-code handling
         watcher = ProcessWatcher(self)
         watcher.process_exited.connect(self._on_recomp_process_exited)
         watcher.watch(process)
         self._recomp_watcher = watcher
+        self._begin_recomp_watch(log_root, log_path, before)
         if not self._scanned_path_matches_entry():
             self.run_scan()
 
+    @staticmethod
+    def _recomp_log_root_for_exe(exe):
+        # same folder recomp_analyzer uses; launch_recomp starts with this cwd
+        return os.path.dirname(os.path.abspath(exe))
+
+    def _stop_recomp_watch(self):
+        watch = self._recomp_watch
+        if watch is not None:
+            try:
+                watch.stop()
+            except RuntimeError:
+                pass
+
+    def _begin_recomp_watch(self, log_root, log_path, before):
+        self._stop_recomp_watch()
+        self._recomp_log_root = log_root
+        self._recomp_watch_shown = False
+        self._recomp_watch_closed = False
+        self._recomp_exit_info = None
+        self._pending_recomp_report = None
+        watch = RecompWatch(log_path, before=before, parent=self)
+        watch.ready.connect(self._on_recomp_findings_ready)
+        watch.updated.connect(self._on_recomp_findings_updated)
+        self._recomp_watch = watch
+        watch.start()
+
+    def _on_recomp_findings_ready(self, findings):
+        if self._recomp_watch_closed:
+            return
+        self._present_recomp_report(findings, self._recomp_exit_info)
+
+    def _on_recomp_findings_updated(self, findings):
+        if self._recomp_watch_closed:
+            return
+        self._pending_recomp_report = (list(findings), self._recomp_exit_info)
+        overlay = self._recomp_overlay
+        if overlay is not None and overlay.is_active():
+            overlay.set_report(findings, self._recomp_exit_info,
+                               self._recomp_log_root)
+            self._pending_recomp_report = None
+            return
+        if not self._recomp_watch_shown:
+            self._present_recomp_report(findings, self._recomp_exit_info)
+
+    def _recomp_top_window(self):
+        window = self.window()
+        return window if window is not None else self
+
+    def _present_recomp_report(self, findings, exit_info=None):
+        if self._recomp_watch_closed or not findings:
+            return
+        top = self._recomp_top_window()
+        self._recomp_watch_shown = True
+        self._pending_recomp_report = (list(findings), exit_info)
+        if not top.isVisible() or top.isMinimized():
+            QApplication.alert(top, 0)
+            return
+        if (QApplication.activeModalWidget() is not None
+                and (self._recomp_overlay is None
+                     or not self._recomp_overlay.is_active())):
+            QTimer.singleShot(500, self._maybe_present_pending_recomp_report)
+            return
+        overlay = self._recomp_overlay
+        if overlay is None:
+            overlay = RecompIssuesOverlay(
+                top, log_folder=self._recomp_log_root)
+            overlay.closed.connect(self._on_recomp_overlay_closed)
+            overlay.open_folder_requested.connect(self._open_recomp_log_folder)
+            self._recomp_overlay = overlay
+            overlay.present(findings, exit_info, self._recomp_log_root)
+        elif not overlay.is_active():
+            overlay.present(findings, exit_info, self._recomp_log_root)
+        else:
+            overlay.set_report(findings, exit_info, self._recomp_log_root)
+        self._pending_recomp_report = None
+        if not top.isActiveWindow():
+            QApplication.alert(top, 0)
+
+    def _maybe_present_pending_recomp_report(self):
+        pending = self._pending_recomp_report
+        top = self._recomp_top_window()
+        if (pending is None or self._recomp_watch_closed
+                or not top.isVisible() or top.isMinimized()):
+            return
+        findings, exit_info = pending
+        self._present_recomp_report(findings, exit_info)
+
+    def _open_recomp_log_folder(self):
+        root = self._recomp_log_root
+        if root and os.path.isdir(root):
+            open_in_file_explorer(root)
+
+    def _on_recomp_overlay_closed(self):
+        self._recomp_watch_closed = True
+        self._pending_recomp_report = None
+        overlay = self.sender()
+        if overlay is None:
+            overlay = self._recomp_overlay
+        if overlay is self._recomp_overlay:
+            self._recomp_overlay = None
+        if overlay is not None:
+            try:
+                overlay.deleteLater()
+            except RuntimeError:
+                pass
+
     def _on_recomp_process_exited(self, code):
+        root = self._recomp_log_root or self.recomp.root_path or \
+            self._saved_paths.get("recomp", "")
+        title, colour, meaning = exit_codes.describe(code)
+        self._recomp_exit_info = {
+            "code": exit_codes.label(code),
+            "title": title,
+            "meaning": meaning,
+        }
+        watch = self._recomp_watch
+        if watch is not None:
+            try:
+                popup_findings = watch.finish()
+            except Exception:
+                app_logging.exception("Recomp log watcher failed to finish")
+                popup_findings = watch.popup_findings()
+            overlay = self._recomp_overlay
+            if overlay is not None and overlay.is_active():
+                overlay.set_report(popup_findings, self._recomp_exit_info,
+                                   self._recomp_log_root)
+                self._pending_recomp_report = None
+            elif self._pending_recomp_report is not None and \
+                    not self._recomp_watch_closed:
+                self._pending_recomp_report = (
+                    list(popup_findings), self._recomp_exit_info)
+            if not exit_codes.is_quiet(code):
+                self._maybe_present_pending_recomp_report()
         if exit_codes.is_quiet(code):
             if code == 31:
-                self._status("The recomp closed to restart.")
+                self._status(i18n.t("status.recomp_restart"))
+            self._recomp_watch = None
             return
-        root = self.recomp.root_path or self._saved_paths.get("recomp", "")
-        title, colour, meaning = exit_codes.describe(code)
+        overlay = self._recomp_overlay
+        if ((overlay is not None and overlay.is_active())
+                or (self._pending_recomp_report is not None
+                    and not self._recomp_watch_closed)):
+            self._recomp_watch = None
+            return
         excerpt = self._recomp_log_tail(root, code, title)
         dialog = dialogs.ExitCodeDialog(
             code, title, colour, meaning, excerpt,
             on_open_folder=lambda: open_in_file_explorer(root) if root else None,
             on_analyze=self._analyze_current_log, parent=self)
         app_logging.info("Recomp exited with code %s (%s)" % (code, title))
+        self._recomp_watch = None
         dialog.exec()
 
     def _recomp_log_tail(self, root, code, title):
@@ -5776,18 +5927,19 @@ class DreamSortView(QWidget):
         return "[exit] code %s (%s)" % (exit_codes.label(code), title.lower())
 
     def _analyze_current_log(self):
-        root = self.recomp.root_path or self._saved_paths.get("recomp", "")
+        root = self._recomp_log_root or self.recomp.root_path or \
+            self._saved_paths.get("recomp", "")
         if not root:
             dialogs.info(
-                self, "Recomp log.txt",
-                "Set the MHGU Recomp folder first so dreamSort knows where "
-                "log.txt lives.")
+                self, i18n.t("recomp.log.title"),
+                i18n.t("recomp.log.set_folder"))
             return
         report = recomp_log.analyze(root)
         if not report["found"]:
             dialogs.info(
-                self, "Recomp log.txt",
-                report["summary"] + "\n\nExpected at:\n"
+                self, i18n.t("recomp.log.title"),
+                report["summary"] + "\n\n" +
+                i18n.t("recomp.log.expected_at")
                 + redact_path(report["path"]))
             return
         dialogs.RecompLogDialog.show_report(self, report)
@@ -6569,7 +6721,23 @@ class DreamSortView(QWidget):
             if not finished:
                 remaining.append((thread, worker))
         self._active_threads = remaining
+        if not remaining:
+            self._teardown_recomp_watch()
         return not remaining
+
+    def _teardown_recomp_watch(self):
+        self._stop_recomp_watch()
+        self._recomp_watch = None
+        self._recomp_watch_closed = True
+        self._pending_recomp_report = None
+        overlay = self._recomp_overlay
+        self._recomp_overlay = None
+        if overlay is not None:
+            try:
+                overlay.dismiss()
+                overlay.deleteLater()
+            except RuntimeError:
+                pass
 
     def closeEvent(self, event):
         # scan may still be running
@@ -6631,7 +6799,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         app_logging.debug("MainWindow init")
-        self.setWindowTitle("dreamSort \u2014 Mod Manager %s" % VERSION)
+        self.setWindowTitle(i18n.t("app.window_title", version=VERSION))
         self._apply_icon()
         self._startup_centered = False
         self._startup_area = None
@@ -6731,6 +6899,15 @@ class MainWindow(QMainWindow):
         if not self._startup_centered and self._startup_area is not None:
             self._startup_centered = True
             self._center_on_area(self._startup_area)
+        if self.view is not None:
+            self.view._maybe_present_pending_recomp_report()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowStateChange and self.view is not None:
+            if not self.isMinimized() and self.isVisible():
+                QTimer.singleShot(
+                    0, self.view._maybe_present_pending_recomp_report)
 
     # chrome
     def _apply_icon(self):
@@ -6744,62 +6921,100 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self):
         menu_bar = self.menuBar()
+        t = i18n.t
 
-        file_menu = menu_bar.addMenu("File")
-        switch = QAction("Switch Mode...", self)
+        file_menu = menu_bar.addMenu(t("menu.file"))
+        switch = QAction(t("menu.file.switch_mode"), self)
         switch.triggered.connect(self.prompt_mode_switch)
         file_menu.addAction(switch)
 
-        gb_action = QAction("Install from GameBanana link…", self)
+        gb_action = QAction(t("menu.file.install_gb"), self)
         gb_action.triggered.connect(self._install_from_gb)
         file_menu.addAction(gb_action)
 
-        token_action = QAction("GitHub token…", self)
+        token_action = QAction(t("menu.file.github_token"), self)
         token_action.triggered.connect(self._set_github_token)
         file_menu.addAction(token_action)
 
-        save = QAction("Save Config", self)
+        save = QAction(t("menu.file.save_config"), self)
         save.triggered.connect(self._save_app_config)
         file_menu.addAction(save)
 
-        self.log_toggle = QAction("Enable File Logging", self)
+        self.log_toggle = QAction(t("menu.file.file_logging"), self)
         self.log_toggle.setCheckable(True)
         self.log_toggle.setChecked(app_logging.is_enabled())
         self.log_toggle.triggered.connect(self._toggle_file_logging)
         file_menu.addAction(self.log_toggle)
 
         file_menu.addSeparator()
-        quit_action = QAction("Exit", self)
+        quit_action = QAction(t("menu.file.exit"), self)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
-        view_menu = menu_bar.addMenu("View")
-        self.contrast_toggle = QAction("High contrast mode", self)
+        view_menu = menu_bar.addMenu(t("menu.view"))
+        self.contrast_toggle = QAction(t("menu.view.high_contrast"), self)
         self.contrast_toggle.setCheckable(True)
         self.contrast_toggle.setChecked(high_contrast())
         self.contrast_toggle.toggled.connect(self._toggle_high_contrast)
         view_menu.addAction(self.contrast_toggle)
 
-        help_menu = menu_bar.addMenu("Help")
-        update_action = QAction("Check for Updates…", self)
+        self.language_menu = view_menu.addMenu(t("menu.view.language"))
+        self._language_group = QActionGroup(self)
+        self._language_group.setExclusive(True)
+        self._language_actions = {}
+        stored_pref = language_preference()
+        current_check = ("auto" if str(stored_pref).lower() == "auto"
+                         else i18n.normalize_locale(stored_pref))
+        self._add_language_action("auto", t("menu.language.auto"),
+                                  current_check == "auto")
+        for info in i18n.enabled_locales():
+            self._add_language_action(
+                info.code, info.name, current_check == info.code)
+
+        help_menu = menu_bar.addMenu(t("menu.help"))
+        update_action = QAction(t("menu.help.check_updates"), self)
         update_action.triggered.connect(self._manual_check_app_update)
         help_menu.addAction(update_action)
 
-        checker = QAction("Check MHGU Version", self)
+        checker = QAction(t("menu.help.check_game_version"), self)
         checker.triggered.connect(self._check_game_version)
         help_menu.addAction(checker)
 
-        recomp_log_action = QAction("Analyze Recomp log.txt…", self)
+        recomp_log_action = QAction(t("menu.help.analyze_recomp_log"), self)
         recomp_log_action.triggered.connect(self._analyze_recomp_log)
         help_menu.addAction(recomp_log_action)
 
-        open_log = QAction("Open dreamsort.log", self)
+        open_log = QAction(t("menu.help.open_dreamsort_log"), self)
         open_log.triggered.connect(self._open_log_file)
         help_menu.addAction(open_log)
 
-        about = QAction("About dreamSort", self)
+        about = QAction(t("menu.help.about"), self)
         about.triggered.connect(lambda: dialogs.show_about(self))
         help_menu.addAction(about)
+
+    def _add_language_action(self, code, label, checked):
+        action = QAction(label, self)
+        action.setCheckable(True)
+        action.setChecked(bool(checked))
+        action.triggered.connect(
+            lambda _checked=False, value=code: self._change_language(value))
+        self._language_group.addAction(action)
+        self.language_menu.addAction(action)
+        self._language_actions[code] = action
+        return action
+
+    def _change_language(self, code):
+        if str(language_preference()).lower() != "auto" and \
+                i18n.normalize_locale(language_preference()) == code:
+            return
+        if code == "auto" and str(language_preference()).lower() == "auto":
+            return
+        set_language_preference(code)
+        resolved = i18n.resolve_preference(code)
+        dialogs.info(
+            self, i18n.t("dialog.language.title"),
+            i18n.t("dialog.language.restart",
+                   language=i18n.language_name(resolved)))
 
     def _open_log_file(self):
         if not app_logging.is_enabled():
@@ -6957,15 +7172,15 @@ class MainWindow(QMainWindow):
         root = self._recomp_analysis_root()
         if not root:
             dialogs.info(
-                self, "Recomp log.txt",
-                "Set the MHGU Recomp folder first so dreamSort knows where "
-                "mhgurecomp.exe and log.txt live.")
+                self, i18n.t("recomp.log.title"),
+                i18n.t("recomp.log.set_folder"))
             return
         report = recomp_log.analyze(root)
         if not report["found"]:
             dialogs.info(
-                self, "Recomp log.txt",
-                report["summary"] + "\n\nExpected at:\n"
+                self, i18n.t("recomp.log.title"),
+                report["summary"] + "\n\n" +
+                i18n.t("recomp.log.expected_at")
                 + redact_path(report["path"]))
             return
         dialogs.RecompLogDialog.show_report(self, report)

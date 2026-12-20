@@ -40,6 +40,7 @@ Each mode keeps its own folder and settings. How a disabled entry is parked in e
 | [FEATURES.md](./FEATURES.md) | Full feature list, updater, tech stack |
 | [BUILDING.md](./BUILDING.md) | Build from source, PyInstaller flags |
 | [MANIFEST.md](./MANIFEST.md) | Manifest format for mod authors |
+| [TRANSLATING.md](./TRANSLATING.md) | JSON locale files and contributor translation guide |
 
 ## Logs
 
@@ -56,6 +57,8 @@ Developed by [Handburger](https://github.com/RTHKKona), presented by definitely 
 ## Contributing
 
 Fork the repo and open a pull request with a clear description of the changes.
+
+Translations are plain JSON and welcome from contributors — see [TRANSLATING.md](./TRANSLATING.md).
 
 ## License
 

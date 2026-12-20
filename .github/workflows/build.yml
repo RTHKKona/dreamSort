@@ -212,8 +212,14 @@ jobs:
                        % (tag, VERSION))
           PY
 
+      - name: Stage Qt translations
+        run: python scripts/stage_qt_translations.py build/qt_translations
+
+      - name: Validate locale catalogs
+        run: python scripts/locales.py check --strict
+
       - name: Check the sources compile
-        run: python -m compileall -q dreamSort.py dreamsort
+        run: python -m compileall -q dreamSort.py dreamsort scripts
 
       - name: Run unit tests
         env:
@@ -235,6 +241,8 @@ jobs:
           pyinstaller --onefile --windowed --noconfirm --clean
           --name dreamSort --icon "icon.ico"
           --add-data "icon.ico;." --add-data "icon.png;."
+          --add-data "dreamsort/locales;dreamsort/locales"
+          --add-data "build/qt_translations;qt_translations"
           dreamSort.py
 
       - name: Build (Linux)
@@ -243,6 +251,8 @@ jobs:
           pyinstaller --onefile --windowed --noconfirm --clean
           --name dreamSort
           --add-data "icon.ico:." --add-data "icon.png:."
+          --add-data "dreamsort/locales:dreamsort/locales"
+          --add-data "build/qt_translations:qt_translations"
           dreamSort.py
 
       - name: Build (macOS)
@@ -268,6 +278,8 @@ jobs:
             --name dreamSort \
             --osx-bundle-identifier com.rthkkona.dreamsort \
             --add-data "icon.ico:." --add-data "icon.png:." \
+            --add-data "dreamsort/locales:dreamsort/locales" \
+            --add-data "build/qt_translations:qt_translations" \
             dreamSort.py
 
       - name: Verify frozen TLS certificates

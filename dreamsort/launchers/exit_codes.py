@@ -3,41 +3,24 @@
 # mirrors docs/EXIT-CODES.md. A code says whose code was running, not who
 # caused the crash, so descriptions stay neutral.
 
+from .. import i18n
 from ..constants import Colors
 
-# code -> (title, colour, meaning)
+# code -> (translation id, colour)
 _TABLE = {
-    0: ("Closed normally", Colors.TEXT_MUTED,
-        "The window closed, Quit Game, Exit from the title screen, or the "
-        "game's own exit."),
-    20: ("Crashed in the port's own code", Colors.CONFLICT,
-         "The runtime, the renderer, or a library or driver it called."),
-    21: ("Crashed in the game's code", Colors.CONFLICT,
-         "The game's own code, or the game gave up: a failed check, an "
-         "abort, an svcBreak."),
-    22: ("Crashed in a Forge plugin's code", Colors.CONFLICT,
-         "A Forge plugin's code, or the game gave up during a plugin's "
-         "call. The code says whose code was running, not who caused it."),
-    23: ("Crashed in a mod's subsdk code", Colors.CONFLICT,
-         "A mod's subsdk code, or a mod's subsdk could not be loaded."),
-    24: ("Crashed in an engine module", Colors.CONFLICT,
-         "An engine module's native code, or a library its folder brought "
-         "along."),
-    30: ("Can't start on this PC", Colors.CONFLICT,
-         "No AVX2, no Vulkan 1.1 driver, or damaged or missing game files. "
-         "A message box said why."),
-    31: ("Closed to restart", Colors.TEXT_MUTED,
-         "The settings menu's Restart: a new process takes over, so the "
-         "code does not mean it ended."),
-    1: ("Process killed", Colors.DRAG_HIGHLIGHT,
-        "The process was ended, for example from Task Manager."),
-    3: ("C runtime abort", Colors.CONFLICT,
-        "An abort() the crash handler never saw."),
+    0: ("0", Colors.TEXT_MUTED),
+    20: ("20", Colors.CONFLICT),
+    21: ("21", Colors.CONFLICT),
+    22: ("22", Colors.CONFLICT),
+    23: ("23", Colors.CONFLICT),
+    24: ("24", Colors.CONFLICT),
+    30: ("30", Colors.CONFLICT),
+    31: ("31", Colors.TEXT_MUTED),
+    1: ("1", Colors.DRAG_HIGHLIGHT),
+    3: ("3", Colors.CONFLICT),
 }
 
-_UNKNOWN = ("Crash, cause unknown", Colors.CONFLICT,
-            "Any other nonzero code. A game that hangs never exits, so it "
-            "gets no code at all.")
+_UNKNOWN = ("unknown", Colors.CONFLICT)
 
 
 def label(code):
@@ -48,8 +31,13 @@ def label(code):
 
 
 def describe(code):
-    # title, colour, meaning for any code
-    return _TABLE.get(code, _UNKNOWN)
+    # localized title, colour, meaning for any code
+    key, colour = _TABLE.get(code, _UNKNOWN)
+    return (
+        i18n.t("exit.%s.title" % key),
+        colour,
+        i18n.t("exit.%s.meaning" % key),
+    )
 
 
 def is_quiet(code):
