@@ -187,6 +187,7 @@ class DreamSortView(QWidget):
         self.selected_mods = set()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
+        self.recomp_plugin_mods_section = None
         self.mod_section = None
         self.view_mode = "list"
         self.current_state = "idle"
@@ -1465,6 +1466,7 @@ class DreamSortView(QWidget):
         self.list_widget.clear_items()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
+        self.recomp_plugin_mods_section = None
         self.mod_section = None
         self.mod_rows = {}
         self._rows_by_id = {}
@@ -1913,6 +1915,11 @@ class DreamSortView(QWidget):
         if raw is None:
             return mod_folders.new_state()
         state = mod_folders.clean_state(raw)
+        if self.mode == "recomp":
+            mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
+            for mod_id, data in mods.items():
+                if not data.get("orderable", True):
+                    state["assign"].pop(mod_id, None)
         self.mod_folders[key] = state
         return state
 
@@ -2120,6 +2127,9 @@ class DreamSortView(QWidget):
         state = self._folder_state()
         flat_ids = container.order_ids()
         targets = [mod_id for mod_id in mod_ids if mod_id in flat_ids]
+        if self.mode == "recomp":
+            targets = [mod_id for mod_id in targets
+                       if self._is_recomp_orderable(mod_id)]
         if not targets:
             return
         before_assign = {mod_id: state["assign"].get(mod_id) for mod_id in targets}
@@ -2257,6 +2267,7 @@ class DreamSortView(QWidget):
         self.list_widget.clear_items()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
+        self.recomp_plugin_mods_section = None
         self.mod_rows = {}
         self._rows_by_id = {}
         self.mod_enabled = {}
@@ -2271,9 +2282,14 @@ class DreamSortView(QWidget):
         self._update_selection_bar()
 
         analyzer = self.recomp
-        ordered = analyzer.get_ordered_mods()
+        all_mods = analyzer.get_ordered_mods()
+        ordered = [(n, d) for n, d in all_mods if d.get("orderable", True)]
+        plugin_mods = sorted(
+            [(n, d) for n, d in all_mods
+             if not d.get("orderable", True)],
+            key=lambda item: (item[0].lower(), item[0]))
 
-        # every mod takes part in the load order, plugin-only ones included
+        # orderable content mods carry the load order; bundled plugins ride along
         order_title = "Mods (%d)" % len(ordered)
         order_section = CollapsibleSection(
             order_title, collapsed=section_states.get(order_title, False),
@@ -2314,6 +2330,21 @@ class DreamSortView(QWidget):
                 self._empty_label("(no mods with romFS content)"))
         self.list_widget.add_item(romfs_section)
         self.recomp_romfs_section = romfs_section
+
+        # plugin-only mods: still toggleable, but outside the load order
+        plugin_title = "Plugin Mods (%d)" % len(plugin_mods)
+        plugin_section = CollapsibleSection(
+            plugin_title, collapsed=section_states.get(plugin_title, False),
+            body=ModListWidget())
+        plugin_section.body.dropPaths.connect(self._on_paths_dropped)
+        self._build_recomp_mod_rows(
+            plugin_section.body, plugin_mods, analyzer,
+            draggable=False, primary=True, variant="plugin")
+        if not plugin_mods:
+            plugin_section.body.add_item(self._empty_label(
+                "(no plugin-only mods)"))
+        self.list_widget.add_item(plugin_section)
+        self.recomp_plugin_mods_section = plugin_section
 
         # forge plugins
         plugins_title = "Forge Plugins (%d)" % len(analyzer.plugins)
@@ -2428,7 +2459,7 @@ class DreamSortView(QWidget):
         return label
 
     def _build_recomp_mod_rows(self, container, entries, analyzer, *,
-                               draggable, primary):
+                               draggable, primary, variant="romfs"):
         for clean_name, data in entries:
             chips = []
             if data.get("has_romfs"):
@@ -2440,7 +2471,12 @@ class DreamSortView(QWidget):
             if data.get("has_arc"):
                 chips.append(("arc", "arc", True))
             row = ModRow(clean_name, clean_name, checkbox=True, chips=chips,
-                         draggable=draggable)
+                         variant=variant, draggable=draggable)
+            if variant == "plugin":
+                row.setToolTip(
+                    "Plugin-only mod. It does not take part in load "
+                    "ordering; its .nro files stay listed under Forge "
+                    "Plugins and can be toggled there.")
             row.set_mod_enabled(bool(data.get("enabled", True)))
             if primary:
                 row.toggled.connect(self._recomp_mod_toggled)
@@ -2490,7 +2526,8 @@ class DreamSortView(QWidget):
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
-        order_adjusted = self._apply_manifest_load_order()
+        order_adjusted = (self._apply_manifest_load_order()
+                          if self._is_recomp_orderable(mod_id) else False)
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         if self.view_mode == "tree":
@@ -2539,6 +2576,21 @@ class DreamSortView(QWidget):
         if self.recomp_mods_section is None:
             return []
         return self.recomp_mods_section.body.order_ids()
+
+    def _is_recomp_orderable(self, mod_id):
+        mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
+        data = mods.get(mod_id)
+        return True if data is None else bool(data.get("orderable", True))
+
+    def _recomp_plugin_mod_ids(self):
+        section = getattr(self, "recomp_plugin_mods_section", None)
+        if section is not None:
+            return section.body.order_ids()
+        mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
+        return sorted(
+            (mid for mid, data in mods.items()
+             if not data.get("orderable", True)),
+            key=lambda name: (name.lower(), name))
 
     def _recomp_enabled(self, mod_id):
         return bool(self.mod_enabled.get(mod_id, True))
@@ -2680,6 +2732,8 @@ class DreamSortView(QWidget):
 
     def _on_reorder_requested(self, mod_id, index, container):
         if container is None:
+            return
+        if self.mode == "recomp" and not self._is_recomp_orderable(mod_id):
             return
         if index is not None and index < 0:
             # dropped beside a stack: end of the row's own stack
@@ -3009,8 +3063,7 @@ class DreamSortView(QWidget):
                        lambda: self._new_folder(None, targets))
 
     # context menus
-    def _on_row_context_menu(self, mod_id, global_pos, reorder_body=None):
-        menu = QMenu(self)
+    def _build_row_context_menu(self, menu, mod_id, reorder_body=None):
         multi = len(self.selected_mods) > 1 and mod_id in self.selected_mods
         if multi:
             menu.addAction("Enable Selected (%d)" % len(self.selected_mods),
@@ -3049,7 +3102,8 @@ class DreamSortView(QWidget):
             menu.addAction("Link to GitHub…",
                            lambda: self._link_github(mod_id))
 
-        if self.mode == "recomp" and mod_id in self._orderable_ids():
+        if self.mode == "recomp" and mod_id in self._orderable_ids() \
+                and self._is_recomp_orderable(mod_id):
             body = reorder_body or self._reorder_container()
             ids = body.order_ids() if body is not None else []
             if mod_id in ids:
@@ -3069,9 +3123,15 @@ class DreamSortView(QWidget):
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
             menu.addSeparator()
 
-        if mod_id in self._orderable_ids():
+        can_folder = mod_id in self._orderable_ids()
+        if self.mode == "recomp":
+            can_folder = can_folder and self._is_recomp_orderable(mod_id)
+        if can_folder:
             targets = ([m for m in self._reorder_container().order_ids()
                         if m in self.selected_mods] if multi else [mod_id])
+            if self.mode == "recomp":
+                targets = [item for item in targets
+                           if self._is_recomp_orderable(item)]
             self._add_folder_menu(menu, targets)
 
         if multi:
@@ -3079,6 +3139,10 @@ class DreamSortView(QWidget):
                            self._bulk_delete)
         else:
             menu.addAction("Delete mod", lambda: self._delete_mod(mod_id))
+
+    def _on_row_context_menu(self, mod_id, global_pos, reorder_body=None):
+        menu = QMenu(self)
+        self._build_row_context_menu(menu, mod_id, reorder_body)
         menu.exec(global_pos)
 
     def _delete_mod(self, mod_id):
@@ -3720,6 +3784,10 @@ class DreamSortView(QWidget):
             self._dep_fields("Requires", requires_rows, "None")
             + self._conflict_fields(conflict_rows, clean_name)
             + order + [("Load order", self._load_order_text(rule), {})])
+        if not data.get("orderable", True):
+            self.details.sheet_text(
+                "Plugin-only mods load outside the mod order.",
+                top=4, colour=Colors.TEXT_MUTED, wrap=True)
 
         contents = []
         if data.get("has_romfs"):
@@ -5807,7 +5875,11 @@ class DreamSortView(QWidget):
             return
 
         ordered_mods = list(self._recomp_order_ids())
-        mod_enabled = {name: self._is_mod_enabled(name) for name in ordered_mods}
+        all_mod_ids = list(getattr(self.recomp, "mods", {}) or {})
+        for mod_id in self._recomp_plugin_mod_ids():
+            if mod_id not in all_mod_ids:
+                all_mod_ids.append(mod_id)
+        mod_enabled = {name: self._is_mod_enabled(name) for name in all_mod_ids}
         cheat_states = {name: row.checkbox.isChecked()
                         for name, row in self.cheat_rows.items()
                         if row.checkbox is not None}
@@ -5837,7 +5909,8 @@ class DreamSortView(QWidget):
                  "Enabled plugins: %d\n"
                  "Enabled engine modules: %d\n\n"
                  "This will:\n"
-                 "  \u2022 write mods/load_order.txt (native settings-menu format)\n"
+                 "  \u2022 write mods/load_order.txt (native settings-menu format; "
+                 "plugin-only mods follow content mods)\n"
                  "  \u2022 write engine_modules/enabled.txt (module load list)\n"
                  "  \u2022 rename cheat .txt files with '_' to match their state\n"
                  "  \u2022 move patches/plugins into/out of a 'disabled/' subfolder\n"
@@ -6471,8 +6544,12 @@ class DreamSortView(QWidget):
         container = self._reorder_container()
         if container is None:
             return {}
-        return {mod_id: self._is_mod_enabled(mod_id)
-                for mod_id in container.order_ids()}
+        snapshot = {mod_id: self._is_mod_enabled(mod_id)
+                    for mod_id in container.order_ids()}
+        if self.mode == "recomp":
+            for mod_id in self._recomp_plugin_mod_ids():
+                snapshot.setdefault(mod_id, self._is_mod_enabled(mod_id))
+        return snapshot
 
     def save_profile(self):
         if self._reorder_container() is None:
@@ -6502,7 +6579,10 @@ class DreamSortView(QWidget):
             self._status("Scan a folder before loading a layout profile.")
             return
         known = set(container.order_ids())
-        order = [mod_id for mod_id in profile.keys() if mod_id in known]
+        content_known = set(known)
+        if self.mode == "recomp":
+            known.update(self._recomp_plugin_mod_ids())
+        order = [mod_id for mod_id in profile.keys() if mod_id in content_known]
         applied = True
         if order:
             applied = self._apply_flat_order(container, order)
@@ -6714,8 +6794,11 @@ class DreamSortView(QWidget):
         # one node per mod, or every folder alias reports the same error
         installed = {aliases.get(identity, identity) for identity in installed}
         enabled = {aliases.get(identity, identity) for identity in enabled}
+        order = self._order_ids()
+        if self.mode == "recomp" and hasattr(self, "_recomp_order_ids"):
+            order = self._recomp_order_ids()
         return rules_resolver.validate(installed, enabled, rules, aliases,
-                                       self._order_ids())
+                                       order)
 
     def _rule_gate(self):
         # None blocks apply; empty string means clean; otherwise notes text

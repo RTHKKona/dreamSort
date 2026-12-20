@@ -757,13 +757,27 @@ class RecompAnalyzer:
             and not p.get("ignored_by_recomp")
             for p in plugin_entries
         )
+        exefs_files = False
+        if exefs_dir:
+            try:
+                for _root, _dirs, files in os.walk(exefs_dir):
+                    if files:
+                        exefs_files = True
+                        break
+            except OSError:
+                pass
+        has_exefs_content = exefs_files or any(
+            not p.get("ignored_by_recomp") for p in patch_entries)
+        orderable = bool(non_plugin_romfs or has_exefs_content)
+        plugin_only = bool(plugins_dir or plugin_entries) and not orderable
 
         mod.update({
             "has_romfs": non_plugin_romfs,
             "has_exefs": bool(exefs_dir),
             "has_plugins": bool(plugins_dir),
             "has_nro": has_nro,
-            "is_pure_plugin": has_nro and not non_plugin_romfs,
+            "orderable": orderable,
+            "plugin_only": plugin_only,
             "has_arc": has_arc,
             "files": conflict_files,
         })
@@ -956,14 +970,21 @@ class RecompAnalyzer:
             raw = raw_by_clean.get(clean, raw_name)
             on = mod_enabled_map.get(raw_name, mod_enabled_map.get(clean, True))
             (enabled_raw if on else disabled_raw).append(raw)
-        # mods not in the list
+        # plugin-only mods ride at the tail, sorted, so content order stays clean
         listed_cleans = {self._strip_number_prefix(e)
                          for e in enabled_raw + disabled_raw}
-        for raw in sorted(raw_by_clean, key=str.lower):
+        remaining = []
+        for raw in raw_by_clean:
             clean = self._strip_number_prefix(raw)
-            if clean in listed_cleans:
-                continue
-            enabled_raw.append(raw)
+            if clean not in listed_cleans:
+                remaining.append((clean, raw))
+        for clean, raw in sorted(
+                remaining, key=lambda item: (item[0].lower(), item[1].lower())):
+            info = self.mods.get(clean)
+            default_on = bool(info.get("enabled", True)) if info else True
+            on = mod_enabled_map.get(clean,
+                                     mod_enabled_map.get(raw, default_on))
+            (enabled_raw if on else disabled_raw).append(raw)
         if not self._write_load_order(enabled_raw, disabled_raw, progress_queue):
             return
 
