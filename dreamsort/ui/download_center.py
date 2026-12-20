@@ -7,6 +7,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from html import escape
+import math
 from string import Template
 
 from PySide6.QtCore import (
@@ -14,8 +15,8 @@ from PySide6.QtCore import (
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QImageReader,
-    QPainter, QPixmap,
+    QColor, QDesktopServices, QFont, QFontMetrics, QFontMetricsF, QIcon,
+    QImage, QImageReader, QPainter, QPixmap,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
@@ -198,12 +199,17 @@ def _repolish(widget):
 
 
 def _fit_seg_button(button):
-    # checked state paints bold; the regular size hint only fits the regular
-    # font, so reserve the bold advance and the 2px border of the focus ring
-    font = QFont(button.font())
-    font.setBold(True)
-    advance = QFontMetrics(font).horizontalAdvance(button.text())
-    button.setMinimumWidth(advance + 2 * SEG_PAD_X + 4)
+    # checked state paints bold; reserve the bold advance, scaled padding and
+    # spare room so stylesheet borders never clip the label
+    def apply():
+        font = ui_scale.make_font(bold=True)
+        advance = QFontMetricsF(font).horizontalAdvance(button.text())
+        pad = ui_scale.px(SEG_PAD_X)
+        slack = ui_scale.px(8)
+        button.setMinimumWidth(
+            int(math.ceil(advance)) + 2 * pad + ui_scale.px(4) + slack)
+    apply()
+    ui_scale._register(button, apply)
 
 
 def _clear_card_rows(layout):
@@ -2680,9 +2686,6 @@ class DownloadCenterDialog(QDialog):
             self.deleteLater()
 
     def closeEvent(self, event):
-        if any(thread.isRunning() for thread, _worker in self._all_threads()):
-            self.count_label.setText("Waiting for the request to finish…")
-            event.ignore()
-            return
+        self._cancel_panes()
         super().closeEvent(event)
 

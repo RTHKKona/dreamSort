@@ -1,5 +1,6 @@
 # 2/3-column card grid: sizes stay exact and the scroll area settles
 
+import math
 import os
 import time
 import unittest
@@ -8,10 +9,13 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetrics, QFontMetricsF, QImage,
+)
 from PySide6.QtWidgets import QApplication
 
 from dreamsort.ui import download_center
+from dreamsort.ui import scale as ui_scale
 
 
 def _png(width=640, height=360):
@@ -211,6 +215,48 @@ class DownloadCenterCardsTest(unittest.TestCase):
                         - scroll.verticalScrollBar().sizeHint().width())
         self.assertEqual(state["cards"],
                          [self.expected_card(stable_width - 8, 2)])
+        dialog.dispose()
+        self.pump(0.2)
+
+    def test_seg_buttons_stay_wide_after_zoom(self):
+        old = ui_scale.current_percent()
+        dialog = self.open_dialog("cards3")
+        try:
+            buttons = [dialog.gb_btn, dialog.gh_btn,
+                       dialog.gb_pane.kind_buttons["mods"],
+                       dialog.gb_pane.kind_buttons["tools"]]
+            buttons.extend(dialog.layout_buttons.values())
+            for percent in (100, 125, 150):
+                ui_scale.apply_scale(percent, self.app)
+                self.app.processEvents()
+                for button in buttons:
+                    font = ui_scale.make_font(bold=True)
+                    advance = QFontMetricsF(font).horizontalAdvance(
+                        button.text())
+                    need = (int(math.ceil(advance))
+                            + 2 * ui_scale.px(download_center.SEG_PAD_X)
+                            + ui_scale.px(4) + ui_scale.px(8))
+                    self.assertGreaterEqual(
+                        button.width(), need,
+                        "segBtn %r clips its checked bold label at %d%%"
+                        % (button.text(), percent))
+        finally:
+            ui_scale.apply_scale(old, self.app)
+            dialog.dispose()
+            self.pump(0.2)
+
+    def test_titlebar_close_works_with_running_threads(self):
+        dialog = self.open_dialog("cards3")
+
+        class RunningThread:
+            def isRunning(self):
+                return True
+
+        with patch.object(dialog, "_all_threads",
+                          return_value=[(RunningThread(), None)]):
+            dialog.close()
+            self.pump(0.05)
+            self.assertFalse(dialog.isVisible())
         dialog.dispose()
         self.pump(0.2)
 

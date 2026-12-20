@@ -689,8 +689,6 @@ class DreamSortView(QWidget):
         self.cheat_menu.aboutToShow.connect(self._fill_cheat_menu)
         self.cheat_btn = PopupButton(t("shell.cheats"), self.cheat_menu, bar)
         self.cheat_btn.setText(t("shell.cheats.dropdown"))
-        self.cheat_btn.setFixedHeight(
-            self.import_mods_btn.sizeHint().height())
         self.cheat_btn.setToolTip(t("shell.cheats.tooltip"))
         actions.addWidget(self.cheat_btn)
 
@@ -708,8 +706,6 @@ class DreamSortView(QWidget):
         self.more_menu.aboutToShow.connect(self._fill_more_menu)
         self.more_btn = PopupButton(t("shell.more"), self.more_menu, bar)
         set_icon(self.more_btn, "more")
-        # the tool button's own layout adds a few px; match the row's
-        self.more_btn.setFixedHeight(self.import_mods_btn.sizeHint().height())
         self.more_btn.setToolTip(t("shell.more.tooltip"))
         actions.addWidget(self.more_btn)
 
