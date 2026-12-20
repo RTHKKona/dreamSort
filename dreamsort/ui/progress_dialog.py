@@ -1,5 +1,7 @@
 # small modal progress windows
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
@@ -18,8 +20,8 @@ class AutoFindProgressDialog(QDialog):
         self.resize(470, 190)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(9)
+        ui_scale.set_margins(layout, 18, 14, 18, 14)
+        ui_scale.set_spacing(layout, 9)
 
         head = QLabel("Searching this PC for the mods folder…")
         font = head.font()
@@ -45,7 +47,7 @@ class AutoFindProgressDialog(QDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         cancel = QPushButton("Cancel", self)
-        cancel.setFixedWidth(100)
+        ui_scale.set_fixed(cancel, w=100)
         cancel.clicked.connect(self.reject)
         row.addWidget(cancel)
         layout.addLayout(row)

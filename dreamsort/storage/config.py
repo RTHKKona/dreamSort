@@ -22,6 +22,23 @@ def config_path():
 CONFIG_NOTICES = []
 
 LANGUAGE_KEY = "language"
+UI_SCALE_KEY = "ui_scale"
+
+
+def ui_scale_preference(config=None):
+    # app-wide zoom percent; unknown values fall back to 100
+    from ..ui.scale import sanitize_percent
+    data = read_config() if config is None else config
+    value = data.get(UI_SCALE_KEY, 100) if isinstance(data, dict) else 100
+    return sanitize_percent(value)
+
+
+def set_ui_scale_preference(percent):
+    from ..ui.scale import sanitize_percent
+    config = read_config()
+    config[UI_SCALE_KEY] = sanitize_percent(percent)
+    write_config(config)
+    return config[UI_SCALE_KEY]
 
 
 def language_preference(config=None):

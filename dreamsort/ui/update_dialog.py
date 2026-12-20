@@ -1,5 +1,7 @@
 # self-updater dialogs
 
+from . import scale as ui_scale
+
 import threading
 
 from PySide6.QtCore import QObject, Signal
@@ -31,16 +33,16 @@ class UpdateAvailableDialog(QDialog):
         self.info = info
         self.setWindowTitle("dreamSort Update")
         self.setModal(False)
-        self.setMinimumWidth(420)
+        ui_scale.set_limits(self, min_w=420)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 16)
-        layout.setSpacing(10)
+        ui_scale.set_margins(layout, 22, 18, 22, 16)
+        ui_scale.set_spacing(layout, 10)
 
         head = QLabel("A new version of dreamSort is available", self)
         font = head.font()
         font.setBold()
-        font.setPointSize(12)
+        font.setPointSizeF(ui_scale.pt(12))
         head.setFont(font)
         layout.addWidget(head)
 
@@ -53,7 +55,7 @@ class UpdateAvailableDialog(QDialog):
         layout.addWidget(body)
 
         row = QHBoxLayout()
-        row.setSpacing(8)
+        ui_scale.set_spacing(row, 8)
         self.update_btn = QPushButton("Update now", self)
         self.update_btn.setDefault(True)
         self.skip_btn = QPushButton("Skip this version", self)
@@ -80,11 +82,11 @@ class UpdateProgressDialog(QDialog):
         self.cancel_event = cancel_event
         self.setWindowTitle("Downloading update")
         self.setModal(True)
-        self.setMinimumWidth(440)
+        ui_scale.set_limits(self, min_w=440)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 16)
-        layout.setSpacing(10)
+        ui_scale.set_margins(layout, 22, 18, 22, 16)
+        ui_scale.set_spacing(layout, 10)
 
         head = QLabel("Downloading dreamSort %s…" % info.version_text, self)
         font = head.font()
@@ -105,7 +107,7 @@ class UpdateProgressDialog(QDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         self.cancel_btn = QPushButton("Cancel", self)
-        self.cancel_btn.setFixedWidth(100)
+        ui_scale.set_fixed(self.cancel_btn, w=100)
         self.cancel_btn.clicked.connect(self._cancel)
         row.addWidget(self.cancel_btn)
         layout.addLayout(row)

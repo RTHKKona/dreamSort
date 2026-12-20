@@ -17,7 +17,6 @@
     "menu.file.exit": "退出",
     "menu.view": "视图",
     "menu.view.high_contrast": "高对比度",
-    "menu.view.language": "语言",
     "menu.language.auto": "系统默认",
     "menu.help": "帮助",
     "menu.help.check_updates": "检查 dreamSort 更新…",
@@ -186,6 +185,14 @@
     "recomp.issue.exit.crashed.title": "进程以代码 {code} 退出",
     "recomp.issue.exit.crashed.suggestion": "请查看退出行之前的内容，并在重试前更新模组或插件。",
     "recomp.issue.generic.error.title": "日志中记录了错误",
-    "recomp.issue.generic.error.suggestion": "请查看上方的日志行。如果游戏运行异常，请更新运行时和模组，然后禁用最近添加的内容以查找原因。"
+    "recomp.issue.generic.error.suggestion": "请查看上方的日志行。如果游戏运行异常，请更新运行时和模组，然后禁用最近添加的内容以查找原因。",
+    "menu.language": "语言",
+    "locale.name.zh-Hans": "简体中文 (chS)",
+    "locale.name.zh-Hant": "繁體中文 (chT)",
+    "menu.view.zoom_in": "放大",
+    "menu.view.zoom_out": "缩小",
+    "menu.view.zoom_reset": "重置缩放",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "界面缩放：{percent}%"
   }
 }

@@ -17,7 +17,6 @@
     "menu.file.exit": "종료",
     "menu.view": "보기(&V)",
     "menu.view.high_contrast": "고대비",
-    "menu.view.language": "언어",
     "menu.language.auto": "시스템 기본값",
     "menu.help": "도움말(&H)",
     "menu.help.check_updates": "dreamSort 업데이트 확인…",
@@ -186,6 +185,14 @@
     "recomp.issue.exit.crashed.title": "프로세스가 코드 {code}(으)로 종료됨",
     "recomp.issue.exit.crashed.suggestion": "종료 줄 앞의 내용을 확인하고 다시 시도하기 전에 모드나 플러그인을 업데이트하세요.",
     "recomp.issue.generic.error.title": "오류가 로그에 기록됨",
-    "recomp.issue.generic.error.suggestion": "위의 로그 줄을 확인하세요. 게임이 제대로 동작하지 않으면 런타임과 모드를 업데이트한 다음, 최근 추가 항목을 비활성화하여 원인을 찾으세요."
+    "recomp.issue.generic.error.suggestion": "위의 로그 줄을 확인하세요. 게임이 제대로 동작하지 않으면 런타임과 모드를 업데이트한 다음, 최근 추가 항목을 비활성화하여 원인을 찾으세요.",
+    "menu.language": "언어",
+    "locale.name.zh-Hans": "중국어 간체 (chS)",
+    "locale.name.zh-Hant": "중국어 번체 (chT)",
+    "menu.view.zoom_in": "확대",
+    "menu.view.zoom_out": "축소",
+    "menu.view.zoom_reset": "확대/축소 초기화",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "UI 배율: {percent}%"
   }
 }

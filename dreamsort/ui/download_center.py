@@ -1,5 +1,7 @@
 # download shelf: GameBanana catalog and GitHub releases, swappable layouts
 
+from . import scale as ui_scale
+
 import os
 import re
 import time
@@ -259,12 +261,12 @@ def _fill_card_rows(layout, host_widget, cards, columns, spacing,
             label = QLabel(empty_text, host_widget)
             label.setObjectName("mutedLabel")
             label.setAlignment(Qt.AlignCenter)
-            label.setMinimumHeight(140)
+            ui_scale.set_limits(label, min_h=140)
             layout.addWidget(label)
         for start in range(0, len(cards), columns):
             row = QWidget(host_widget)
             row_box = QHBoxLayout(row)
-            row_box.setContentsMargins(0, 0, 0, 0)
+            ui_scale.set_margins(row_box, 0, 0, 0, 0)
             row_box.setSpacing(spacing)
             for card in cards[start:start + columns]:
                 card.setParent(row)
@@ -373,13 +375,13 @@ class _ModCard(QFrame):
         self.setProperty("selected", "false")
         self.setCursor(Qt.PointingHandCursor)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        ui_scale.set_margins(layout, 8, 8, 8, 8)
+        ui_scale.set_spacing(layout, 6)
         self.image = QLabel(self)
         self.image.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.image)
         row = QHBoxLayout()
-        row.setSpacing(6)
+        ui_scale.set_spacing(row, 6)
         self.title = QLabel(self)
         self.title.setObjectName("cardTitle")
         font = self.title.font()
@@ -463,7 +465,7 @@ class ImageCarousel(QFrame):
         self._next = QPushButton("›", self)
         self._next.setObjectName("carouselArrow")
         for button in (self._prev, self._next):
-            button.setFixedSize(30, 30)
+            ui_scale.set_fixed(button, w=30, h=30)
             button.setCursor(Qt.PointingHandCursor)
         self._prev.clicked.connect(lambda: self._step(-1))
         self._next.clicked.connect(lambda: self._step(1))
@@ -646,10 +648,10 @@ class GameBananaPane(QWidget):
         self._resize_watcher = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        ui_scale.set_margins(root, 0, 0, 0, 0)
+        ui_scale.set_spacing(root, 10)
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        ui_scale.set_spacing(toolbar, 8)
         self.kind_group = QButtonGroup(self)
         self.kind_group.setExclusive(True)
         self.kind_buttons = {}
@@ -691,7 +693,7 @@ class GameBananaPane(QWidget):
         toolbar.addStretch(1)
         root.addLayout(toolbar)
         self._body_holder = QVBoxLayout()
-        self._body_holder.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(self._body_holder, 0, 0, 0, 0)
         root.addLayout(self._body_holder, 1)
         self.body = None
         self._rebuild_body()
@@ -752,7 +754,7 @@ class GameBananaPane(QWidget):
         self._clear_body()
         self.body = QWidget(self)
         splitter = _PanelSplitter(Qt.Horizontal, self.body)
-        splitter.setHandleWidth(6)
+        ui_scale.set_handle_width(splitter, 6)
         splitter.setChildrenCollapsible(False)
         if self.layout_mode == "list":
             self._build_list_body(splitter)
@@ -762,7 +764,7 @@ class GameBananaPane(QWidget):
         splitter.setStretchFactor(1, 0)
         splitter.setSizes([760, 520])
         body_layout = QVBoxLayout(self.body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(body_layout, 0, 0, 0, 0)
         body_layout.addWidget(splitter)
         self._body_holder.addWidget(self.body)
         if self._items:
@@ -772,7 +774,7 @@ class GameBananaPane(QWidget):
 
     def _build_pager(self, parent_layout):
         pager = QHBoxLayout()
-        pager.setSpacing(10)
+        ui_scale.set_spacing(pager, 10)
         pager.addStretch(1)
         self.previous_btn = QPushButton("Previous", self.body)
         self.previous_btn.clicked.connect(lambda: self._change_page(-1))
@@ -790,14 +792,14 @@ class GameBananaPane(QWidget):
     def _build_cards_body(self, splitter):
         left = QWidget(splitter)
         left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(0, 0, 0, 0)
-        left_box.setSpacing(8)
+        ui_scale.set_margins(left_box, 0, 0, 0, 0)
+        ui_scale.set_spacing(left_box, 8)
         self._scroll = QScrollArea(left)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._grid_host = QWidget(self._scroll)
         self._grid = QVBoxLayout(self._grid_host)
-        self._grid.setContentsMargins(2, 2, 6, 2)
+        ui_scale.set_margins(self._grid, 2, 2, 6, 2)
         self._scroll.setWidget(self._grid_host)
         left_box.addWidget(self._scroll, 1)
         self._build_pager(left_box)
@@ -807,8 +809,8 @@ class GameBananaPane(QWidget):
 
         rail = QWidget(splitter)
         rail_box = QVBoxLayout(rail)
-        rail_box.setContentsMargins(10, 0, 0, 3)
-        rail_box.setSpacing(8)
+        ui_scale.set_margins(rail_box, 10, 0, 0, 3)
+        ui_scale.set_spacing(rail_box, 8)
         self._rail_box = rail_box
         self.carousel = ImageCarousel(rail)
         self.carousel.image_clicked.connect(self._open_full_at)
@@ -816,7 +818,7 @@ class GameBananaPane(QWidget):
         rail_box.addWidget(self.carousel)
 
         dots_row = QHBoxLayout()
-        dots_row.setSpacing(3)
+        ui_scale.set_spacing(dots_row, 3)
         self.dot_labels = []
         for _index in range(12):
             dot = QLabel("●", rail)
@@ -834,8 +836,8 @@ class GameBananaPane(QWidget):
         title_card = QFrame(rail)
         title_card.setObjectName("railCard")
         title_box = QVBoxLayout(title_card)
-        title_box.setContentsMargins(12, 8, 12, 8)
-        title_box.setSpacing(2)
+        ui_scale.set_margins(title_box, 12, 8, 12, 8)
+        ui_scale.set_spacing(title_box, 2)
         self.title = _ClickableLabel(title_card)
         self.title.setObjectName("railTitle")
         self.title.setProperty("link", "false")
@@ -860,7 +862,7 @@ class GameBananaPane(QWidget):
     def _build_description_block(self, rail, rail_box, with_header):
         if with_header:
             head = QHBoxLayout()
-            head.setContentsMargins(2, 0, 2, 0)
+            ui_scale.set_margins(head, 2, 0, 2, 0)
             head.addWidget(self._small_caption("Description", rail))
             head.addStretch(1)
             self.desc_toggle = QPushButton(rail)
@@ -891,7 +893,7 @@ class GameBananaPane(QWidget):
 
     def _options_heading(self, parent):
         head = QHBoxLayout()
-        head.setContentsMargins(2, 0, 2, 0)
+        ui_scale.set_margins(head, 2, 0, 2, 0)
         heading = QLabel("Download options", parent)
         heading.setObjectName("sectionHeading")
         head.addWidget(heading)
@@ -921,8 +923,8 @@ class GameBananaPane(QWidget):
         self.results.itemSelectionChanged.connect(self._selection_changed)
         left = QWidget(splitter)
         left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(0, 0, 0, 0)
-        left_box.setSpacing(8)
+        ui_scale.set_margins(left_box, 0, 0, 0, 0)
+        ui_scale.set_spacing(left_box, 8)
         self.results.setParent(left)
         left_box.addWidget(self.results, 1)
         self._build_pager(left_box)
@@ -930,8 +932,8 @@ class GameBananaPane(QWidget):
 
         details = QWidget(splitter)
         detail_layout = QVBoxLayout(details)
-        detail_layout.setContentsMargins(10, 0, 0, 3)
-        detail_layout.setSpacing(6)
+        ui_scale.set_margins(detail_layout, 10, 0, 0, 3)
+        ui_scale.set_spacing(detail_layout, 6)
         self.title = _ClickableLabel(details)
         self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
@@ -943,14 +945,14 @@ class GameBananaPane(QWidget):
         detail_layout.addWidget(self.title)
         self.gallery = QWidget(details)
         self.gallery_layout = QHBoxLayout(self.gallery)
-        self.gallery_layout.setContentsMargins(2, 2, 2, 2)
-        self.gallery_layout.setSpacing(8)
+        ui_scale.set_margins(self.gallery_layout, 2, 2, 2, 2)
+        ui_scale.set_spacing(self.gallery_layout, 8)
         self.gallery_scroll = QScrollArea(details)
         self.gallery_scroll.setWidgetResizable(True)
         self.gallery_scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarAsNeeded)
         self.gallery_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.gallery_scroll.setFixedHeight(112)
+        ui_scale.set_fixed(self.gallery_scroll, h=112)
         self.gallery_scroll.setWidget(self.gallery)
         detail_layout.addWidget(self.gallery_scroll)
         self.gallery_hint = QLabel(
@@ -959,7 +961,7 @@ class GameBananaPane(QWidget):
         self.description = QTextBrowser(details)
         self.description.setOpenLinks(False)
         self.description.setOpenExternalLinks(False)
-        self.description.setMaximumHeight(240)
+        ui_scale.set_limits(self.description, max_h=240)
         detail_layout.addWidget(self.description, 1)
         self.file_hint = QLabel("Available downloads", details)
         detail_layout.addWidget(self.file_hint)
@@ -1563,7 +1565,7 @@ class GameBananaPane(QWidget):
                 image = _blur_image(image)
             thumbnail = _ClickableLabel(self.gallery)
             thumbnail.setPixmap(QPixmap.fromImage(image))
-            thumbnail.setFixedSize(148, 88)
+            ui_scale.set_fixed(thumbnail, w=148, h=88)
             thumbnail.setAlignment(Qt.AlignCenter)
             thumbnail.setCursor(Qt.PointingHandCursor)
             thumbnail.setToolTip("Click to view the full-size image.")
@@ -1653,12 +1655,12 @@ class GameBananaPane(QWidget):
                 metrics.lineSpacing() * DESC_COLLAPSED_LINES + 14)
             self.desc_toggle.setText("Expand")
             self._rail_box.setStretchFactor(self.description, 0)
-            self.files.setMinimumHeight(0)
-            self.files.setMaximumHeight(16777215)
+            ui_scale.set_limits(self.files, min_h=0)
+            ui_scale.set_limits(self.files, max_h=16777215)
             self._rail_box.setStretchFactor(self.files, 1)
         else:
-            self.description.setMinimumHeight(60)
-            self.description.setMaximumHeight(16777215)
+            ui_scale.set_limits(self.description, min_h=60)
+            ui_scale.set_limits(self.description, max_h=16777215)
             self.desc_toggle.setText("Minimise")
             self._rail_box.setStretchFactor(self.description, 1)
             self.files.setFixedHeight(OPTIONS_HEIGHT)
@@ -1767,13 +1769,13 @@ class GitHubPane(QWidget):
         self._resize_watcher = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        ui_scale.set_margins(root, 0, 0, 0, 0)
+        ui_scale.set_spacing(root, 10)
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        ui_scale.set_spacing(toolbar, 8)
         toolbar.addWidget(QLabel("Repository:", self))
         self.repo_combo = QComboBox(self)
-        self.repo_combo.setMinimumWidth(360)
+        ui_scale.set_limits(self.repo_combo, min_w=360)
         toolbar.addWidget(self.repo_combo)
         self.add_btn = QPushButton("Add repository…", self)
         self.add_btn.clicked.connect(self._add_repository)
@@ -1784,7 +1786,7 @@ class GitHubPane(QWidget):
         toolbar.addStretch(1)
         root.addLayout(toolbar)
         self._body_holder = QVBoxLayout()
-        self._body_holder.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(self._body_holder, 0, 0, 0, 0)
         root.addLayout(self._body_holder, 1)
         self.body = None
         self._fill_source_combo()
@@ -2017,12 +2019,12 @@ class GitHubPane(QWidget):
         self._clear_body()
         self.body = QWidget(self)
         splitter = _PanelSplitter(Qt.Horizontal, self.body)
-        splitter.setHandleWidth(6)
+        ui_scale.set_handle_width(splitter, 6)
         splitter.setChildrenCollapsible(False)
         if self.layout_mode == "list":
             left = QWidget(splitter)
             left_box = QVBoxLayout(left)
-            left_box.setContentsMargins(0, 0, 0, 0)
+            ui_scale.set_margins(left_box, 0, 0, 0, 0)
             self.results = QTableWidget(0, 4, left)
             self.results.setHorizontalHeaderLabels(
                 ("Release", "Tag", "Published", "Assets"))
@@ -2041,14 +2043,14 @@ class GitHubPane(QWidget):
         else:
             left = QWidget(splitter)
             left_box = QVBoxLayout(left)
-            left_box.setContentsMargins(0, 0, 0, 0)
+            ui_scale.set_margins(left_box, 0, 0, 0, 0)
             self._scroll = QScrollArea(left)
             self._scroll.setWidgetResizable(True)
             self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             host = QWidget(self._scroll)
             self._grid_host = host
             self._grid = QVBoxLayout(host)
-            self._grid.setContentsMargins(2, 2, 6, 2)
+            ui_scale.set_margins(self._grid, 2, 2, 6, 2)
             self._scroll.setWidget(host)
             left_box.addWidget(self._scroll, 1)
             splitter.addWidget(left)
@@ -2057,14 +2059,14 @@ class GitHubPane(QWidget):
 
         rail = QWidget(splitter)
         rail_box = QVBoxLayout(rail)
-        rail_box.setContentsMargins(10, 0, 0, 3)
-        rail_box.setSpacing(8)
+        ui_scale.set_margins(rail_box, 10, 0, 0, 3)
+        ui_scale.set_spacing(rail_box, 8)
         self._rail_box = rail_box
         self.carousel = ImageCarousel(rail)
         self.carousel.image_clicked.connect(lambda _index: None)
         rail_box.addWidget(self.carousel)
         dots_row = QHBoxLayout()
-        dots_row.setSpacing(3)
+        ui_scale.set_spacing(dots_row, 3)
         self.dot_labels = []
         for _index in range(12):
             dot = QLabel("●", rail)
@@ -2083,8 +2085,8 @@ class GitHubPane(QWidget):
         title_card = QFrame(rail)
         title_card.setObjectName("railCard")
         title_box = QVBoxLayout(title_card)
-        title_box.setContentsMargins(12, 8, 12, 8)
-        title_box.setSpacing(2)
+        ui_scale.set_margins(title_box, 12, 8, 12, 8)
+        ui_scale.set_spacing(title_box, 2)
         self.title = _ClickableLabel(title_card)
         self.title.setObjectName("railTitle")
         self.title.setProperty("link", "true")
@@ -2099,7 +2101,7 @@ class GitHubPane(QWidget):
 
         # description / release notes, same minimisable box as GameBanana
         head = QHBoxLayout()
-        head.setContentsMargins(2, 0, 2, 0)
+        ui_scale.set_margins(head, 2, 0, 2, 0)
         self._notes_caption = QLabel("Release notes", rail)
         self._notes_caption.setObjectName("optionHeader")
         head.addWidget(self._notes_caption)
@@ -2140,7 +2142,7 @@ class GitHubPane(QWidget):
         splitter.setStretchFactor(1, 0)
         splitter.setSizes([760, 520])
         body_layout = QVBoxLayout(self.body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(body_layout, 0, 0, 0, 0)
         body_layout.addWidget(splitter)
         self._body_holder.addWidget(self.body)
         self._apply_notes_state()
@@ -2218,8 +2220,8 @@ class GitHubPane(QWidget):
                             max(OPTIONS_HEIGHT, room - notes_min))
             self.options.setFixedHeight(options_h)
             if notes_visible:
-                self.notes_box.setMinimumHeight(46)
-                self.notes_box.setMaximumHeight(16777215)
+                ui_scale.set_limits(self.notes_box, min_h=46)
+                ui_scale.set_limits(self.notes_box, max_h=16777215)
 
     def _options_count(self):
         return len([1 for _row, check in self._option_rows
@@ -2315,8 +2317,8 @@ class GitHubPane(QWidget):
             widget = QWidget(self.options)
             widget.setStyleSheet("background: transparent;")
             box = QHBoxLayout(widget)
-            box.setContentsMargins(6, 3, 8, 3)
-            box.setSpacing(8)
+            ui_scale.set_margins(box, 6, 3, 8, 3)
+            ui_scale.set_spacing(box, 8)
             if row["role"] == "header":
                 label = QLabel(row["title"], widget)
                 label.setObjectName("optionHeader")
@@ -2333,9 +2335,9 @@ class GitHubPane(QWidget):
             check.toggled.connect(self._options_changed)
             box.addWidget(check, 0, Qt.AlignTop)
             texts = QVBoxLayout()
-            texts.setSpacing(0)
+            ui_scale.set_spacing(texts, 0)
             top = QHBoxLayout()
-            top.setSpacing(8)
+            ui_scale.set_spacing(top, 8)
             role_label = QLabel(row["title"], widget)
             role_label.setObjectName("optionRole")
             role_label.setProperty("disabled", "false" if enabled else "true")
@@ -2504,16 +2506,16 @@ class DownloadCenterDialog(QDialog):
                             | Qt.WindowMaximizeButtonHint)
         self.resize(1320, 840)
         self.setMinimumSize(1080, 680)
-        self.setStyleSheet(DIALOG_QSS.substitute(**theme.tokens()))
+        ui_scale.track_style(self, DIALOG_QSS.substitute(**theme.tokens()))
 
         sources = github_sources if github_sources is not None else [
             dict(source) for source in github_catalog.BUILTIN_SOURCES]
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(10)
+        ui_scale.set_margins(root, 14, 12, 14, 12)
+        ui_scale.set_spacing(root, 10)
 
         header = QHBoxLayout()
-        header.setSpacing(6)
+        ui_scale.set_spacing(header, 6)
         self.source_group = QButtonGroup(self)
         self.source_group.setExclusive(True)
         self.gb_btn = QPushButton("GameBanana", self)
@@ -2558,13 +2560,13 @@ class DownloadCenterDialog(QDialog):
         root.addWidget(self.stack, 1)
 
         bottom = QHBoxLayout()
-        bottom.setSpacing(12)
+        ui_scale.set_spacing(bottom, 12)
         self.count_label = QLabel("", self)
         self.count_label.setObjectName("statusLabel")
         bottom.addWidget(self.count_label)
         rule = QFrame(self)
         rule.setObjectName("dividerRule")
-        rule.setFixedSize(1, 16)
+        ui_scale.set_fixed(rule, w=1, h=16)
         bottom.addSpacing(4)
         bottom.addWidget(rule)
         bottom.addSpacing(4)

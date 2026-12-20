@@ -1,5 +1,7 @@
 # mod list
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -25,8 +27,8 @@ class ModListWidget(QWidget):
         self.setObjectName("modContainer")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(5, 2, 5, 2)
-        self._layout.setSpacing(4)
+        ui_scale.set_margins(self._layout, 5, 2, 5, 2)
+        ui_scale.set_spacing(self._layout, 4)
         self._layout.addStretch(1)
 
         self._items = []          # rows and folder items
@@ -213,7 +215,7 @@ class ModListWidget(QWidget):
         if self._indicator is None:
             self._indicator = QFrame(self)
             self._indicator.setObjectName("dropIndicator")
-            self._indicator.setFixedHeight(2)
+            ui_scale.set_fixed(self._indicator, h=2)
             self._indicator.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         entries = self._visible_entries()
         y = None

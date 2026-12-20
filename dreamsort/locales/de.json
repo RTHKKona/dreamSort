@@ -17,7 +17,6 @@
     "menu.file.exit": "Beenden",
     "menu.view": "&Ansicht",
     "menu.view.high_contrast": "Hoher Kontrast",
-    "menu.view.language": "Sprache",
     "menu.language.auto": "Systemstandard",
     "menu.help": "&Hilfe",
     "menu.help.check_updates": "Nach dreamSort-Updates suchen…",
@@ -190,6 +189,14 @@
     "recomp.issue.exit.crashed.title": "Prozess mit Code {code} beendet",
     "recomp.issue.exit.crashed.suggestion": "Prüfen Sie die Zeilen vor der Exit-Zeile und aktualisieren Sie Ihre Mods oder Plugins, bevor Sie es erneut versuchen.",
     "recomp.issue.generic.error.title": "Ein Fehler wurde protokolliert",
-    "recomp.issue.generic.error.suggestion": "Lesen Sie die Protokollzeile oben. Wenn das Spiel Fehler zeigt, aktualisieren Sie Laufzeit und Mods und deaktivieren Sie dann kürzlich hinzugefügte Inhalte, um die Ursache zu finden."
+    "recomp.issue.generic.error.suggestion": "Lesen Sie die Protokollzeile oben. Wenn das Spiel Fehler zeigt, aktualisieren Sie Laufzeit und Mods und deaktivieren Sie dann kürzlich hinzugefügte Inhalte, um die Ursache zu finden.",
+    "menu.language": "Sprache",
+    "locale.name.zh-Hans": "Vereinfachtes Chinesisch (chS)",
+    "locale.name.zh-Hant": "Traditionelles Chinesisch (chT)",
+    "menu.view.zoom_in": "Vergrößern",
+    "menu.view.zoom_out": "Verkleinern",
+    "menu.view.zoom_reset": "Zoom zurücksetzen",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "UI-Skalierung: {percent}%"
   }
 }

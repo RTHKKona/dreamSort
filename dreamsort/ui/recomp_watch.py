@@ -1,6 +1,7 @@
 # debounced post-launch watcher around one recomp log session
 
 from __future__ import annotations
+from . import scale as ui_scale
 
 import time
 

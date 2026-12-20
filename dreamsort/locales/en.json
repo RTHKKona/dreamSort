@@ -17,7 +17,6 @@
     "menu.file.exit": "Exit",
     "menu.view": "&View",
     "menu.view.high_contrast": "High Contrast",
-    "menu.view.language": "Language",
     "menu.language.auto": "System default",
     "menu.help": "&Help",
     "menu.help.check_updates": "Check for dreamSort Updates…",
@@ -190,6 +189,14 @@
     "recomp.issue.exit.crashed.title": "Process exited with code {code}",
     "recomp.issue.exit.crashed.suggestion": "Check the lines before the exit line and update your mods or plugins before trying again.",
     "recomp.issue.generic.error.title": "An error was logged",
-    "recomp.issue.generic.error.suggestion": "Read the log line above. If the game misbehaves, update your runtime and mods, then disable recent additions to find the cause."
+    "recomp.issue.generic.error.suggestion": "Read the log line above. If the game misbehaves, update your runtime and mods, then disable recent additions to find the cause.",
+    "menu.language": "Language",
+    "locale.name.zh-Hans": "Simplified Chinese (chS)",
+    "locale.name.zh-Hant": "Traditional Chinese (chT)",
+    "menu.view.zoom_in": "Zoom In",
+    "menu.view.zoom_out": "Zoom Out",
+    "menu.view.zoom_reset": "Reset Zoom",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "UI scale: {percent}%"
   }
 }

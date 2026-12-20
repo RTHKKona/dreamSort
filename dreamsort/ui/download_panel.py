@@ -1,5 +1,7 @@
 # download queue panel
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -48,8 +50,8 @@ class DownloadQueuePanel(QWidget):
         self._rows = {}
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        ui_scale.set_margins(layout, 4, 4, 4, 4)
+        ui_scale.set_spacing(layout, 4)
 
         header = QHBoxLayout()
         self.title = QLabel("DOWNLOADS", self)
@@ -61,7 +63,7 @@ class DownloadQueuePanel(QWidget):
         self.start_btn.clicked.connect(self.service.start_waiting)
         header.addWidget(self.start_btn)
         self.clear_btn = QPushButton("Clear finished", self)
-        self.clear_btn.setFixedWidth(120)
+        ui_scale.set_fixed(self.clear_btn, w=120)
         self.clear_btn.clicked.connect(self.service.clear_finished)
         header.addWidget(self.clear_btn)
         layout.addLayout(header)
@@ -114,12 +116,12 @@ class DownloadQueuePanel(QWidget):
         item.setData(Qt.UserRole, entry["id"])
         row = QWidget(self.list)
         row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(6, 3, 6, 3)
-        row_layout.setSpacing(8)
+        ui_scale.set_margins(row_layout, 6, 3, 6, 3)
+        ui_scale.set_spacing(row_layout, 8)
 
         name = QLabel(entry.get("label", ""), row)
         status = QLabel(STATE_TEXT.get(entry["status"], entry["status"]), row)
-        status.setFixedWidth(92)
+        ui_scale.set_fixed(status, w=92)
         bar = QProgressBar(row)
         bar.setTextVisible(False)
         total = entry.get("total") or 0
@@ -132,10 +134,10 @@ class DownloadQueuePanel(QWidget):
         percent = QLabel(_percent_text(entry), row)
         percent.setStyleSheet("color: %s; background: transparent;"
                               % Colors.TEXT)
-        percent.setFixedWidth(44)
+        ui_scale.set_fixed(percent, w=44)
         percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         size = QLabel(_format_size(received), row)
-        size.setFixedWidth(90)
+        ui_scale.set_fixed(size, w=90)
 
         row_layout.addWidget(name, 1)
         row_layout.addWidget(status, 0)
@@ -190,6 +192,6 @@ class DownloadsDialog(QDialog):
         self.setWindowTitle("dreamSort \u2014 Downloads")
         self.resize(580, 380)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
+        ui_scale.set_margins(layout, 6, 6, 6, 6)
         self.panel = DownloadQueuePanel(service, self)
         layout.addWidget(self.panel)

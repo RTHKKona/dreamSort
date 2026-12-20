@@ -1,5 +1,7 @@
 # mod profile dialog
 
+from . import scale as ui_scale
+
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
     QPushButton, QVBoxLayout,
@@ -28,8 +30,8 @@ class ModProfilesDialog(QDialog):
         self.resize(720, 460)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(10)
+        ui_scale.set_margins(layout, 10, 10, 10, 10)
+        ui_scale.set_spacing(layout, 10)
 
         left = QVBoxLayout()
         self.list = QListWidget(self)
@@ -45,12 +47,12 @@ class ModProfilesDialog(QDialog):
                            ("Export...", self._export),
                            ("Import...", self._import)):
             button = QPushButton(text, self)
-            button.setFixedWidth(130)
+            ui_scale.set_fixed(button, w=130)
             button.clicked.connect(slot)
             buttons.addWidget(button)
         buttons.addStretch(1)
         close_btn = QPushButton("Close", self)
-        close_btn.setFixedWidth(130)
+        ui_scale.set_fixed(close_btn, w=130)
         close_btn.clicked.connect(self.reject)
         buttons.addWidget(close_btn)
 

@@ -2,6 +2,8 @@
 #
 # plugin inis live beside the save, not next to the .nro.
 
+from . import scale as ui_scale
+
 import os
 
 from PySide6.QtCore import Qt
@@ -93,8 +95,8 @@ class IniEditorDialog(QDialog):
         self.resize(660, 540)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 14, 12, 14, 12)
+        ui_scale.set_spacing(layout, 8)
 
         path = QLabel(redact_path(ini_path))
         path.setWordWrap(True)
@@ -105,7 +107,7 @@ class IniEditorDialog(QDialog):
         self.editor = QPlainTextEdit(self)
         font = QFont("Consolas")
         font.setStyleHint(QFont.Monospace)
-        font.setPointSize(9)
+        font.setPointSizeF(ui_scale.pt(9))
         self.editor.setFont(font)
         self.editor.setPlainText(self._read())
         layout.addWidget(self.editor, 1)
@@ -119,11 +121,11 @@ class IniEditorDialog(QDialog):
         row.addStretch(1)
         save_btn = QPushButton("Save", self)
         save_btn.setObjectName("primaryBtn")
-        save_btn.setFixedWidth(110)
+        ui_scale.set_fixed(save_btn, w=110)
         save_btn.clicked.connect(self._save)
         row.addWidget(save_btn)
         cancel_btn = QPushButton("Cancel", self)
-        cancel_btn.setFixedWidth(110)
+        ui_scale.set_fixed(cancel_btn, w=110)
         cancel_btn.clicked.connect(self.reject)
         row.addWidget(cancel_btn)
         layout.addLayout(row)

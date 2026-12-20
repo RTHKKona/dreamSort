@@ -530,8 +530,9 @@ def high_contrast():
     return _high_contrast
 
 
-def build_qss(values, hc=False):
+def build_qss(values, hc=False, scale_factor=1.0):
     # the stylesheet for one theme
+    from . import scale as ui_scale
     pad = dict(values)
     wide = pad["controlBorder"] == "2px"
     # a thicker border takes the room back from the padding
@@ -541,7 +542,7 @@ def build_qss(values, hc=False):
     qss = QSS.substitute(**pad)
     if hc:
         qss += HIGH_CONTRAST_QSS.substitute(**pad)
-    return qss
+    return ui_scale.scale_qss(qss, scale_factor)
 
 
 class _KeyboardFocus(QObject):
@@ -623,11 +624,12 @@ def apply_theme(app, hc=False):
     _tokens = dict(DEFAULT_TOKENS)
     if _high_contrast:
         _tokens.update(HIGH_CONTRAST_TOKENS)
+    from . import scale as ui_scale
     font = QFont()
-    font.setPointSize(9)
+    font.setPointSizeF(ui_scale.pt(ui_scale.BASE_FONT_PT))
     app.setFont(font)
     app.setStyle("Fusion")
-    app.setStyleSheet(build_qss(_tokens, _high_contrast))
+    app.setStyleSheet(build_qss(_tokens, _high_contrast, ui_scale.factor()))
     if _focus_filter is None:
         _focus_filter = _KeyboardFocus(app)
         app.installEventFilter(_focus_filter)

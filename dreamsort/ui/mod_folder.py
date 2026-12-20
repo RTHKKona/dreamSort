@@ -1,5 +1,7 @@
 # folder rows for the load order panel
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import QMimeData, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -15,7 +17,7 @@ class _FolderGlyph(QWidget):
     # small outline folder, drawn in code like the other icons
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(16, 14)
+        ui_scale.set_fixed(self, w=16, h=14)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, _event):
@@ -60,16 +62,16 @@ class ModFolderHeader(QFrame):
         self.setObjectName("folderRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setProperty("dropTarget", False)
-        self.setFixedHeight(30)
+        ui_scale.set_fixed(self, h=30)
         self.setCursor(Qt.PointingHandCursor)
 
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(8, 4, 8, 4)
-        self._layout.setSpacing(6)
+        ui_scale.set_margins(self._layout, 8, 4, 8, 4)
+        ui_scale.set_spacing(self._layout, 6)
 
         self.arrow = QLabel("", self)
         self.arrow.setObjectName("folderArrow")
-        self.arrow.setFixedWidth(10)
+        ui_scale.set_fixed(self.arrow, w=10)
         self.arrow.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._layout.addWidget(self.arrow)
 
@@ -89,7 +91,7 @@ class ModFolderHeader(QFrame):
 
         self.handle = QLabel("\u2261", self)
         self.handle.setObjectName("dragHandle")
-        self.handle.setFixedWidth(18)
+        ui_scale.set_fixed(self.handle, w=18)
         self.handle.setAlignment(Qt.AlignCenter)
         self.handle.setCursor(Qt.SizeAllCursor)
         self.handle.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -123,7 +125,7 @@ class ModFolderHeader(QFrame):
         self.edit = _RenameEdit(self)
         self.edit.setObjectName("folderRename")
         self.edit.setText(self._name)
-        self.edit.setFixedHeight(22)
+        ui_scale.set_fixed(self.edit, h=22)
         self.name_label.hide()
         self._layout.insertWidget(2, self.edit, 1)
         self.edit.selectAll()
@@ -208,8 +210,8 @@ class ModFolderItem(QWidget):
         self.collapsed = bool(folder.get("collapsed"))
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(3)
+        ui_scale.set_margins(layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(layout, 3)
         self.header = ModFolderHeader(folder["id"], folder["name"], count,
                                       self.collapsed, self)
         layout.addWidget(self.header)

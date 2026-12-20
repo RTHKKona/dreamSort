@@ -1,5 +1,7 @@
 # main window
 
+from . import scale as ui_scale
+
 import json
 import os
 import re
@@ -14,12 +16,13 @@ import webbrowser
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction, QActionGroup, QCursor, QDesktopServices, QGuiApplication, QIcon,
+    QKeySequence,
 )
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QFrame,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
-    QSplitter, QStackedWidget, QVBoxLayout, QWidget, QApplication,
+    QSplitter, QStackedWidget, QToolTip, QVBoxLayout, QWidget, QApplication,
 )
 from .. import app_logging
 from .. import i18n
@@ -92,16 +95,20 @@ def dep_key(text):
     return re.sub(r"[^a-z0-9]", "", value)
 from ..security import scan_paths
 from ..storage import atomic_write_text, config_path, read_config, write_config
-from ..storage.config import language_preference, set_language_preference
+from ..storage.config import (
+    language_preference, set_language_preference,
+    set_ui_scale_preference, ui_scale_preference,
+)
 from ..toolbox import registry as tool_registry
 from ..toolbox.launch import launch_tool
 from ..workers import InstallWorker, PY7ZR_SUPPORT, QueueBridge, run_in_thread, run_worker
 from . import dialogs
 from .arcbarber_dialog import ArcBarberDialog
 from .details_panel import (
-    ACTION, ChipCell, ClickLabel, DetailsPanel, LocationRow, SheetRow,
-    middle_ellipsis, page_link, wrap_path_text,
+    ACTION, ChipCell, ClickLabel, ConflictGroupCell, DetailsPanel,
+    LocationRow, SheetRow, middle_ellipsis, page_link, wrap_path_text,
 )
+from .conflict_groups import plan_conflicts
 from .download_panel import DownloadsDialog, DownloadQueuePanel
 from .download_center import (
     DownloadCenterDialog, read_github_sources, read_view_prefs,
@@ -117,6 +124,7 @@ from .popup_button import PopupButton
 from .profile_dialog import ModProfilesDialog
 from .recomp_issues_overlay import RecompIssuesOverlay
 from .recomp_watch import RecompWatch, snapshot_log
+from .reorder import project_subset_move, target_for_move
 from .sections import CollapsibleSection
 from .theme import apply_theme, high_contrast
 from .. import app_update
@@ -162,6 +170,7 @@ class DreamSortView(QWidget):
         self._manifest_cache = {}     # mod_id -> raw manifest dict
         self.current_details_mod = None
         self._pending_details_cheat = None
+        self._conflict_expanded = {}
         self.mod_rows = {}            # rows
         self._rows_by_id = {}         # rows
         self.mod_enabled = {}         # enabled
@@ -177,6 +186,7 @@ class DreamSortView(QWidget):
         self.selected_files = set()
         self.selected_mods = set()
         self.recomp_mods_section = None
+        self.recomp_romfs_section = None
         self.mod_section = None
         self.view_mode = "list"
         self.current_state = "idle"
@@ -299,7 +309,7 @@ class DreamSortView(QWidget):
         if app_update_prefs is not None:
             config["app_update"] = app_update_prefs
         # download shelf prefs, language and custom GitHub repositories
-        for key in ("download_view", "github_sources", "language"):
+        for key in ("download_view", "github_sources", "language", "ui_scale"):
             stored = read_config().get(key)
             if stored is not None:
                 config[key] = stored
@@ -577,21 +587,21 @@ class DreamSortView(QWidget):
     # ui
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
+        ui_scale.set_margins(root, 0, 0, 0, 0)
+        ui_scale.set_spacing(root, 0)
 
         self.stack = QStackedWidget(self)
         root.addWidget(self.stack)
 
         self.main_page = QWidget(self.stack)
         page = QVBoxLayout(self.main_page)
-        page.setContentsMargins(10, 8, 10, 8)
-        page.setSpacing(6)
+        ui_scale.set_margins(page, 10, 8, 10, 8)
+        ui_scale.set_spacing(page, 6)
 
         page.addWidget(self._build_top_bar(), 0)
 
         self.splitter = QSplitter(Qt.Horizontal, self.main_page)
-        self.splitter.setHandleWidth(6)
+        ui_scale.set_handle_width(self.splitter, 6)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self._build_list_panel())
         self.splitter.addWidget(self._build_details_column())
@@ -602,7 +612,7 @@ class DreamSortView(QWidget):
 
         # list area over the strip, so the strip's edge can be dragged
         self.content_splitter = QSplitter(Qt.Vertical, self.main_page)
-        self.content_splitter.setHandleWidth(6)
+        ui_scale.set_handle_width(self.content_splitter, 6)
         self.content_splitter.setChildrenCollapsible(False)
         self.content_splitter.addWidget(self.splitter)
         self.content_splitter.addWidget(self.download_strip)
@@ -631,11 +641,11 @@ class DreamSortView(QWidget):
         bar = QWidget(self.main_page)
         self.top_bar = bar
         layout = QVBoxLayout(bar)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        ui_scale.set_margins(layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(layout, 4)
 
         path_row = QHBoxLayout()
-        path_row.setSpacing(4)
+        ui_scale.set_spacing(path_row, 4)
         self.path_edit = QLineEdit(bar)
         self.path_edit.setPlaceholderText(t("shell.path.mods"))
         self.path_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -643,7 +653,7 @@ class DreamSortView(QWidget):
         path_row.addWidget(self.path_edit, 1)
 
         self.browse_btn = QPushButton("\U0001f4c1", bar)
-        self.browse_btn.setFixedWidth(44)
+        ui_scale.set_fixed(self.browse_btn, w=44)
         self.browse_btn.setToolTip(t("shell.browse.tooltip"))
         self.browse_btn.clicked.connect(self.select_folder)
         path_row.addWidget(self.browse_btn)
@@ -651,7 +661,7 @@ class DreamSortView(QWidget):
 
         # one row: the four buttons in use, the rest under More
         actions = QHBoxLayout()
-        actions.setSpacing(6)
+        ui_scale.set_spacing(actions, 6)
         self.action_row = actions
 
         self.import_mods_btn = QPushButton(t("shell.import"), bar)
@@ -685,7 +695,7 @@ class DreamSortView(QWidget):
 
         # eden cheat switch
         self.eden_settings_btn = QPushButton(t("shell.eden_settings"), bar)
-        self.eden_settings_btn.setMinimumWidth(140)
+        ui_scale.set_limits(self.eden_settings_btn, min_w=140)
         self.eden_settings_btn.setToolTip(t("shell.eden_settings.tooltip"))
         self.eden_settings_btn.clicked.connect(self.eden_settings_popup)
         self.eden_settings_btn.hide()
@@ -798,10 +808,10 @@ class DreamSortView(QWidget):
     def _legend_item(self, color, text, parent):
         holder = QWidget(parent)
         box = QHBoxLayout(holder)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(4)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 4)
         swatch = QLabel(holder)
-        swatch.setFixedSize(10, 10)
+        ui_scale.set_fixed(swatch, w=10, h=10)
         swatch.setStyleSheet("background:%s; border:1px solid %s; border-radius:2px;"
                              % (color, color))
         box.addWidget(swatch)
@@ -815,26 +825,26 @@ class DreamSortView(QWidget):
         panel = QFrame(self.main_page)
         panel.setObjectName("listPanel")
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        ui_scale.set_margins(layout, 4, 4, 4, 4)
+        ui_scale.set_spacing(layout, 4)
 
         header = QLabel(t("shell.load_order"), panel)
         header.setObjectName("panelHeader")
         layout.addWidget(header, 0)
 
         view_row = QHBoxLayout()
-        view_row.setSpacing(4)
+        ui_scale.set_spacing(view_row, 4)
         self.view_group = QButtonGroup(self)
         self.view_group.setExclusive(True)
         self.list_button = QPushButton(t("shell.list_view"), panel)
         self.list_button.setObjectName("viewBtn")
         self.list_button.setCheckable(True)
         self.list_button.setChecked(True)
-        self.list_button.setMinimumWidth(90)
+        ui_scale.set_limits(self.list_button, min_w=90)
         self.tree_button = QPushButton(t("shell.tree_view"), panel)
         self.tree_button.setObjectName("viewBtn")
         self.tree_button.setCheckable(True)
-        self.tree_button.setMinimumWidth(90)
+        ui_scale.set_limits(self.tree_button, min_w=90)
         self.view_group.addButton(self.list_button)
         self.view_group.addButton(self.tree_button)
         self.list_button.clicked.connect(lambda: self.switch_view("list"))
@@ -845,7 +855,7 @@ class DreamSortView(QWidget):
         layout.addLayout(view_row, 0)
 
         legend = QHBoxLayout()
-        legend.setSpacing(10)
+        ui_scale.set_spacing(legend, 10)
         for color, text in (
                 (Colors.RESOLVED_CONFLICT, t("shell.legend.wins")),
                 (Colors.CONFLICT, t("shell.legend.loses")),
@@ -873,14 +883,14 @@ class DreamSortView(QWidget):
         self.selection_bar = QFrame(panel)
         self.selection_bar.setObjectName("selectionBar")
         bar_layout = QHBoxLayout(self.selection_bar)
-        bar_layout.setContentsMargins(10, 4, 8, 4)
-        bar_layout.setSpacing(8)
+        ui_scale.set_margins(bar_layout, 10, 4, 8, 4)
+        ui_scale.set_spacing(bar_layout, 8)
         self.selection_label = QLabel("", self.selection_bar)
         self.selection_label.setObjectName("selectionLabel")
         bar_layout.addWidget(self.selection_label, 1)
         self.selection_clear_btn = QPushButton(
             i18n.t("shell.clear_selection"), self.selection_bar)
-        self.selection_clear_btn.setMinimumWidth(130)
+        ui_scale.set_limits(self.selection_clear_btn, min_w=130)
         self.selection_clear_btn.clicked.connect(self.clear_selection)
         bar_layout.addWidget(self.selection_clear_btn)
         self.selection_bar.hide()
@@ -891,8 +901,8 @@ class DreamSortView(QWidget):
         frame = QFrame(self.main_page)
         frame.setObjectName("detailsPanel")
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        ui_scale.set_margins(layout, 4, 4, 4, 4)
+        ui_scale.set_spacing(layout, 4)
 
         header = QLabel(i18n.t("shell.details"), frame)
         header.setObjectName("panelHeader")
@@ -926,17 +936,17 @@ class DreamSortView(QWidget):
         # the strip sits flush under the splitter handle
         holder = QWidget(self.main_page)
         holder.setObjectName("downloadStripHolder")
-        holder.setMinimumHeight(104)
+        ui_scale.set_limits(holder, min_h=104)
         box = QVBoxLayout(holder)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 0)
 
         frame = QFrame(holder)
         frame.setObjectName("listPanel")
         service = getattr(self.window(), "gb_service", None)
         self.download_panel = None
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(4, 4, 4, 4)
+        ui_scale.set_margins(layout, 4, 4, 4, 4)
         if service is not None:
             self._known_download_ids = {entry["id"] for entry in service.entries()}
             self.download_panel = DownloadQueuePanel(service, frame)
@@ -1014,8 +1024,8 @@ class DreamSortView(QWidget):
     def _build_bottom_bar(self):
         bar = QWidget(self.main_page)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(2, 2, 2, 0)
-        layout.setSpacing(6)
+        ui_scale.set_margins(layout, 2, 2, 2, 0)
+        ui_scale.set_spacing(layout, 6)
 
         self.status_label = QLabel("", bar)
         self.status_label.setObjectName("statusLabel")
@@ -1023,7 +1033,7 @@ class DreamSortView(QWidget):
         layout.addWidget(self.status_label, 1)
 
         self.updates_btn = QPushButton(i18n.t("shell.check_updates"), bar)
-        self.updates_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.updates_btn, min_w=120)
         self.updates_btn.setToolTip(i18n.t("shell.check_updates.tooltip"))
         self.updates_btn.clicked.connect(self.show_updates)
         self.updates_progress_label = QLabel(
@@ -1033,13 +1043,13 @@ class DreamSortView(QWidget):
         self.updates_progress = QProgressBar(bar)
         self.updates_progress.setRange(0, 0)
         self.updates_progress.setTextVisible(False)
-        self.updates_progress.setFixedWidth(80)
+        ui_scale.set_fixed(self.updates_progress, w=80)
         self.updates_progress.hide()
         layout.addWidget(self.updates_progress, 0)
         layout.addWidget(self.updates_btn, 0)
 
         self.downloads_btn = QPushButton(i18n.t("shell.downloads"), bar)
-        self.downloads_btn.setMinimumWidth(110)
+        ui_scale.set_limits(self.downloads_btn, min_w=110)
         self.downloads_btn.setAccessibleName(i18n.t("shell.downloads.accessible"))
         self.downloads_btn.clicked.connect(self._toggle_download_strip)
         layout.addWidget(self.downloads_btn, 0)
@@ -1050,12 +1060,12 @@ class DreamSortView(QWidget):
         layout.addWidget(profile_label, 0)
 
         self.profile_combo = QComboBox(bar)
-        self.profile_combo.setFixedWidth(180)
+        ui_scale.set_fixed(self.profile_combo, w=180)
         self.profile_combo.activated.connect(self._on_profile_selected)
         layout.addWidget(self.profile_combo, 0)
 
         self.profile_btn = QPushButton(i18n.t("shell.profile"), bar)
-        self.profile_btn.setMinimumWidth(96)
+        ui_scale.set_limits(self.profile_btn, min_w=96)
         self.profile_btn.clicked.connect(self._show_profile_menu)
         layout.addWidget(self.profile_btn, 0)
         return bar
@@ -1064,21 +1074,21 @@ class DreamSortView(QWidget):
         overlay = QFrame(self.main_page)
         overlay.setObjectName("progressOverlay")
         layout = QVBoxLayout(overlay)
-        layout.setContentsMargins(40, 40, 40, 40)
-        layout.setSpacing(10)
+        ui_scale.set_margins(layout, 40, 40, 40, 40)
+        ui_scale.set_spacing(layout, 10)
         layout.addStretch(1)
 
         card = QFrame(overlay)
         card.setObjectName("progressCard")
-        card.setMinimumWidth(460)
-        card.setMaximumWidth(560)
+        ui_scale.set_limits(card, min_w=460)
+        ui_scale.set_limits(card, max_w=560)
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(24, 20, 24, 20)
-        card_layout.setSpacing(12)
+        ui_scale.set_margins(card_layout, 24, 20, 24, 20)
+        ui_scale.set_spacing(card_layout, 12)
 
         self.progress_header = QLabel(i18n.t("shell.applying"), card)
         header_font = self.progress_header.font()
-        header_font.setPointSize(15)
+        header_font.setPointSizeF(ui_scale.pt(15))
         header_font.setBold(True)
         self.progress_header.setFont(header_font)
         self.progress_header.setWordWrap(True)
@@ -1418,6 +1428,7 @@ class DreamSortView(QWidget):
     def _clear_scan_results(self):
         self.list_widget.clear_items()
         self.recomp_mods_section = None
+        self.recomp_romfs_section = None
         self.mod_section = None
         self.mod_rows = {}
         self._rows_by_id = {}
@@ -1618,13 +1629,13 @@ class DreamSortView(QWidget):
             label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             box.addWidget(label, 1)
             view_btn = QPushButton("View Code", holder)
-            view_btn.setFixedWidth(100)
+            ui_scale.set_fixed(view_btn, w=100)
             view_btn.clicked.connect(
                 lambda _checked=False, t=title, b=block:
                 dialogs.CheatCodeDialog.view(self, t, b))
             box.addWidget(view_btn, 0)
             edit_btn = QPushButton("Edit", holder)
-            edit_btn.setFixedWidth(70)
+            ui_scale.set_fixed(edit_btn, w=70)
             edit_btn.clicked.connect(
                 lambda _checked=False, n=name, p=path, i=index, t=title:
                 self._edit_eden_cheat_block(n, p, i, t))
@@ -2163,6 +2174,7 @@ class DreamSortView(QWidget):
     def populate_recomp_list(self):
         self.list_widget.clear_items()
         self.recomp_mods_section = None
+        self.recomp_romfs_section = None
         self.mod_rows = {}
         self._rows_by_id = {}
         self.mod_enabled = {}
@@ -2207,12 +2219,16 @@ class DreamSortView(QWidget):
             "romFS Mods (%d)" % len(romfs_mods), collapsed=True,
             body=ModListWidget())
         romfs_section.body.dropPaths.connect(self._on_paths_dropped)
+        romfs_section.body.reorderRequested.connect(
+            lambda mod_id, index, body=romfs_section.body:
+            self._apply_recomp_visible_move(mod_id, index, body))
         self._build_recomp_mod_rows(romfs_section.body, romfs_mods, analyzer,
-                                    draggable=False, primary=False)
+                                    draggable=True, primary=False)
         if not romfs_mods:
             romfs_section.body.add_item(
                 self._empty_label("(no mods with romFS content)"))
         self.list_widget.add_item(romfs_section)
+        self.recomp_romfs_section = romfs_section
 
         # forge plugins
         plugins_section = CollapsibleSection(
@@ -2313,8 +2329,9 @@ class DreamSortView(QWidget):
 
     def _empty_label(self, text):
         label = QLabel(text, self.list_widget)
-        label.setStyleSheet("color: %s; background: transparent; padding: 2px 6px;"
-                            % Colors.DISABLED)
+        ui_scale.track_style(
+            label, "color: %s; background: transparent; padding: 2px 6px;"
+            % Colors.DISABLED)
         return label
 
     def _build_recomp_mod_rows(self, container, entries, analyzer, *,
@@ -2340,6 +2357,10 @@ class DreamSortView(QWidget):
             else:
                 row.toggled.connect(self._recomp_mod_toggled)
                 row.activated.connect(self._on_row_activated)
+                row.ctrlClicked.connect(self._on_row_ctrl_clicked)
+                row.contextRequested.connect(
+                    lambda mid, pos, body=container:
+                    self._on_row_context_menu(mid, pos, reorder_body=body))
             container.add_row(row)
             self._register_row(row, primary=primary)
             if primary:
@@ -2604,10 +2625,73 @@ class DreamSortView(QWidget):
         self._after_order_change(
             "Moved '%s'. Click 'Apply Changes' to save." % mod_id)
 
+    def _on_recomp_romfs_reorder(self, mod_id, index, container):
+        self._apply_recomp_visible_move(mod_id, index, container)
+
+    def _apply_recomp_visible_move(self, mod_id, index, container):
+        root = self._reorder_container()
+        if root is None or container is None:
+            return
+        full_ids = root.order_ids()
+        visible_ids = container.order_ids()
+        target = target_for_move(visible_ids, mod_id, index)
+        if target is None:
+            return
+        new_full = project_subset_move(full_ids, visible_ids, mod_id, index)
+        if new_full == full_ids:
+            return
+        state = self._folder_state()
+        if state["folders"]:
+            anchor_id, anchor_after = target
+            folder_id = state["assign"].get(anchor_id)
+            moved_ids = mod_folders.move_mod(
+                state, full_ids, mod_id, folder_id,
+                anchor_id=anchor_id, anchor_after=anchor_after)
+            new_ids = mod_folders.order_ids(state, moved_ids)
+            if new_ids == full_ids:
+                return
+            self._save_folder_state(state)
+            self._render_folder_tree(root, new_ids)
+        else:
+            root.reorder_to(new_full)
+        self._after_order_change(
+            "Moved '%s'. Click 'Apply Changes' to save." % mod_id)
+
+    def _move_recomp_visible(self, mod_id, action, container):
+        visible = container.order_ids() if container is not None else []
+        if mod_id not in visible:
+            return
+        at = visible.index(mod_id)
+        if action == "up":
+            index = at - 1
+        elif action == "down":
+            index = at + 2
+        elif action == "top":
+            index = 0
+        else:
+            index = len(visible)
+        self._apply_recomp_visible_move(mod_id, index, container)
+
+    def _sync_recomp_romfs_order(self):
+        section = self.recomp_romfs_section
+        if section is None:
+            return
+        body = section.body
+        current = body.order_ids()
+        if not current:
+            return
+        visible = set(current)
+        wanted = [item for item in self._recomp_order_ids() if item in visible]
+        if wanted != current:
+            body.reorder_to(wanted)
+
     def _after_order_change(self, status_text=None):
         if self.mode == "recomp":
+            self._sync_recomp_romfs_order()
             self._recomp_recolor_all()
             self._renumber_mod_rows()
+            if self.current_details_mod is not None:
+                self.refresh_details()
             if self.view_mode == "tree":
                 self.populate_recomp_tree()
         else:
@@ -2832,7 +2916,7 @@ class DreamSortView(QWidget):
                        lambda: self._new_folder(None, targets))
 
     # context menus
-    def _on_row_context_menu(self, mod_id, global_pos):
+    def _on_row_context_menu(self, mod_id, global_pos, reorder_body=None):
         menu = QMenu(self)
         multi = len(self.selected_mods) > 1 and mod_id in self.selected_mods
         if multi:
@@ -2871,6 +2955,20 @@ class DreamSortView(QWidget):
         else:
             menu.addAction("Link to GitHub…",
                            lambda: self._link_github(mod_id))
+
+        if self.mode == "recomp" and mod_id in self._orderable_ids():
+            body = reorder_body or self._reorder_container()
+            ids = body.order_ids() if body is not None else []
+            if mod_id in ids:
+                menu.addAction("Move up", lambda: self._move_recomp_visible(
+                    mod_id, "up", body))
+                menu.addAction("Move down", lambda: self._move_recomp_visible(
+                    mod_id, "down", body))
+                menu.addAction("Move to top", lambda: self._move_recomp_visible(
+                    mod_id, "top", body))
+                menu.addAction("Move to bottom", lambda: self._move_recomp_visible(
+                    mod_id, "bottom", body))
+                menu.addSeparator()
 
         if self.mode == "ryujinx" and mod_id in self._orderable_ids():
             menu.addAction("Move to top", lambda: self._move_mod_to_edge(mod_id, "top"))
@@ -3058,7 +3156,7 @@ class DreamSortView(QWidget):
         self.details.sheet_fields(
             self._order_fields(mod_name, rule)
             + self._dep_fields("Requires", requires_rows, "None")
-            + self._dep_fields("Conflicts", conflict_rows, "None declared"))
+            + self._conflict_fields(conflict_rows, mod_name))
 
         stats = (getattr(self.emulator, "mod_stats", None) or {}).get(mod_name)
         if stats is None:
@@ -3217,6 +3315,8 @@ class DreamSortView(QWidget):
                          % (have, "\u26a0" if warn else "\u2715", need),
                          Colors.DRAG_HIGHLIGHT if warn else Colors.CONFLICT,
                          canonical))
+        conflict_by = {}
+        conflict_order = []
         for ref, constraint in (rule.conflicts or {}).items():
             canonical = aliases.get(ref, ref)
             if canonical == rule.mod_id:
@@ -3224,26 +3324,33 @@ class DreamSortView(QWidget):
             dep = rules.get(canonical)
             folder = folders.get(canonical)
             name = self._friendly_name(dep, canonical)
-            counts["conflicts"] += 1
+            active = False
             if folder is None:
-                conflict_rows.append((name, "not installed \u2713",
-                                      Colors.RESOLVED_CONFLICT, canonical))
-                continue
-            if canonical not in enabled:
-                conflict_rows.append((name, "disabled \u2713",
-                                      Colors.RESOLVED_CONFLICT, canonical))
-                continue
-            match, _warn = satisfies(dep.version if dep else None, constraint)
-            if match:
-                counts["active"] += 1
-                conflict_rows.append((name, "active \u2715",
-                                      Colors.CONFLICT, canonical))
+                text, colour = "not installed \u2713", Colors.RESOLVED_CONFLICT
+            elif canonical not in enabled:
+                text, colour = "disabled \u2713", Colors.RESOLVED_CONFLICT
             else:
-                have = dep.version if dep else ""
-                note = ("%s \u2713 outside range" % have if have
-                        else "outside range \u2713")
-                conflict_rows.append((name, note,
-                                      Colors.RESOLVED_CONFLICT, canonical))
+                match, _warn = satisfies(dep.version if dep else None, constraint)
+                if match:
+                    active = True
+                    text, colour = "active \u2715", Colors.CONFLICT
+                else:
+                    have = dep.version if dep else ""
+                    text = ("%s \u2713 outside range" % have if have
+                            else "outside range \u2713")
+                    colour = Colors.RESOLVED_CONFLICT
+            row = ConflictRow(
+                name=name, text=text, colour=colour,
+                ident="" if name == canonical else canonical,
+                active=active, ref=canonical)
+            if canonical not in conflict_by:
+                conflict_by[canonical] = row
+                conflict_order.append(canonical)
+            elif active and not conflict_by[canonical].active:
+                conflict_by[canonical] = row
+        conflict_rows = [conflict_by[key] for key in conflict_order]
+        counts["conflicts"] = len(conflict_rows)
+        counts["active"] = sum(1 for row in conflict_rows if row.active)
 
         if raw:
             # Forge is filtered out of the rules on Recomp, so say why it is
@@ -3261,7 +3368,7 @@ class DreamSortView(QWidget):
             return [(name, text, color, "" if name == ident else ident)
                     for name, text, color, ident in rows]
 
-        return _dedupe(requires_rows), _dedupe(conflict_rows), counts
+        return _dedupe(requires_rows), conflict_rows, counts
 
     def _rule_names(self, refs, rules, aliases, enabled, folders):
         names = []
@@ -3353,9 +3460,9 @@ class DreamSortView(QWidget):
                 label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
                 label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
                 box.addWidget(label, 1)
-                view_btn.setFixedWidth(100)
+                ui_scale.set_fixed(view_btn, w=100)
                 box.addWidget(view_btn, 0)
-                edit_btn.setFixedWidth(70)
+                ui_scale.set_fixed(edit_btn, w=70)
                 box.addWidget(edit_btn, 0)
 
     def _on_cheat_toggled(self, path, key, checked):
@@ -3518,7 +3625,7 @@ class DreamSortView(QWidget):
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
             self._dep_fields("Requires", requires_rows, "None")
-            + self._dep_fields("Conflicts", conflict_rows, "None declared")
+            + self._conflict_fields(conflict_rows, clean_name)
             + order + [("Load order", self._load_order_text(rule), {})])
 
         contents = []
@@ -3647,13 +3754,13 @@ class DreamSortView(QWidget):
                 label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
                 box.addWidget(label, 1)
                 view_btn = QPushButton("View Code", holder)
-                view_btn.setFixedWidth(100)
+                ui_scale.set_fixed(view_btn, w=100)
                 view_btn.clicked.connect(
                     lambda _checked=False, t=title, b=block:
                     dialogs.CheatCodeDialog.view(self, t, b))
                 box.addWidget(view_btn, 0)
                 edit_btn = QPushButton("Edit", holder)
-                edit_btn.setFixedWidth(70)
+                ui_scale.set_fixed(edit_btn, w=70)
                 edit_btn.clicked.connect(
                     lambda _checked=False, n=clean_name, t=title:
                     self._edit_recomp_cheat_block(n, t))
@@ -3807,7 +3914,7 @@ class DreamSortView(QWidget):
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
             self._dep_fields("Requires", requires_rows, "None")
-            + self._dep_fields("Conflicts", conflict_rows, "None declared")
+            + self._conflict_fields(conflict_rows, str(entry.get("mod") or name))
             + [("Load order", self._load_order_text(rule), {})])
 
         self.details.sheet_group("Installed")
@@ -3871,6 +3978,43 @@ class DreamSortView(QWidget):
         row = self.plugin_rows.get((entry["mod"], entry["rel_path"]))
         if row is not None and row.checkbox is not None:
             row.checkbox.setChecked(not row.checkbox.isChecked())
+
+    def _toggle_conflict_group(self, mod_id, key, expanded):
+        opened = self._conflict_expanded.setdefault(str(mod_id), set())
+        if expanded:
+            opened.add(key)
+        else:
+            opened.discard(key)
+        QTimer.singleShot(0, self.details.refit)
+
+    def _conflict_fields(self, status_rows, mod_id):
+        if not status_rows:
+            return [("Conflicts", "None declared", {"placeholder": True})]
+        active, families = plan_conflicts(status_rows)
+        fields = []
+        for row in active:
+            mark = DEP_MARKS.get(row.colour, "\u2713")
+            fields.append((
+                "Conflicts" if not fields else "",
+                ChipCell([("%s %s" % (mark, row.ident or row.name), row.colour)],
+                         dep_note(row.text)), {}))
+        opened = self._conflict_expanded.get(str(mod_id), set())
+        for family in families:
+            chips = []
+            for row in family.rows:
+                mark = DEP_MARKS.get(row.colour, "\u2713")
+                chips.append((
+                    "%s %s" % (mark, row.ident or row.name),
+                    "%s \u2014 %s" % (row.ref or row.name, row.text),
+                    row.colour))
+            cell = ConflictGroupCell(
+                family.label, len(family.rows), chips,
+                expanded=family.key in opened,
+                on_toggle=lambda checked, key=family.key:
+                self._toggle_conflict_group(mod_id, key, checked))
+            fields.append((
+                "Conflicts" if not fields else "", cell, {}))
+        return fields
 
     @staticmethod
     def _dep_fields(title, status_rows, empty):
@@ -6806,8 +6950,8 @@ class MainWindow(QMainWindow):
 
         self.container = QWidget(self)
         self.container_layout = QVBoxLayout(self.container)
-        self.container_layout.setContentsMargins(0, 0, 0, 0)
-        self.container_layout.setSpacing(0)
+        ui_scale.set_margins(self.container_layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(self.container_layout, 0)
         self.setCentralWidget(self.container)
 
         config = read_config()
@@ -6840,6 +6984,11 @@ class MainWindow(QMainWindow):
         self.github.statuses_ready.connect(self._on_updater_statuses)
         self.github.busy_changed.connect(self._on_updater_busy)
         self.github.failed.connect(self._on_github_failed)
+        saved_scale = ui_scale.sanitize_percent(
+            config.get("ui_scale", ui_scale.current_percent()))
+        if saved_scale != ui_scale.current_percent():
+            ui_scale._percent = saved_scale
+            apply_theme(QApplication.instance(), high_contrast())
         self._build_view(mode)
         app_logging.debug("MainWindow view built")
 
@@ -6849,6 +6998,9 @@ class MainWindow(QMainWindow):
 
         self._build_menus()
         app_logging.debug("MainWindow menus built")
+        self._scale_filter = ui_scale.WheelScaleFilter(
+            self._apply_ui_scale, self)
+        QApplication.instance().installEventFilter(self._scale_filter)
 
         # startup prompts
         self._startup_timer = QTimer(self)
@@ -6957,8 +7109,26 @@ class MainWindow(QMainWindow):
         self.contrast_toggle.setChecked(high_contrast())
         self.contrast_toggle.toggled.connect(self._toggle_high_contrast)
         view_menu.addAction(self.contrast_toggle)
+        view_menu.addSeparator()
+        self.zoom_in_action = QAction(t("menu.view.zoom_in"), self)
+        self.zoom_in_action.setShortcut(QKeySequence("Ctrl+="))
+        self.zoom_in_action.triggered.connect(lambda: self._zoom_step(1))
+        view_menu.addAction(self.zoom_in_action)
+        self.zoom_out_action = QAction(t("menu.view.zoom_out"), self)
+        self.zoom_out_action.setShortcut(QKeySequence("Ctrl+-"))
+        self.zoom_out_action.triggered.connect(lambda: self._zoom_step(-1))
+        view_menu.addAction(self.zoom_out_action)
+        self.zoom_reset_action = QAction(t("menu.view.zoom_reset"), self)
+        self.zoom_reset_action.setShortcut(QKeySequence("Ctrl+0"))
+        self.zoom_reset_action.triggered.connect(self._reset_ui_scale)
+        view_menu.addAction(self.zoom_reset_action)
+        self.scale_percent_action = QAction(
+            t("menu.view.zoom_percent",
+              percent=ui_scale.current_percent()), self)
+        self.scale_percent_action.setEnabled(False)
+        view_menu.addAction(self.scale_percent_action)
 
-        self.language_menu = view_menu.addMenu(t("menu.view.language"))
+        self.language_menu = menu_bar.addMenu(t("menu.language"))
         self._language_group = QActionGroup(self)
         self._language_group.setExclusive(True)
         self._language_actions = {}
@@ -6968,8 +7138,10 @@ class MainWindow(QMainWindow):
         self._add_language_action("auto", t("menu.language.auto"),
                                   current_check == "auto")
         for info in i18n.enabled_locales():
+            localized = t("locale.name." + info.code)
+            label = info.name if localized == "locale.name." + info.code else localized
             self._add_language_action(
-                info.code, info.name, current_check == info.code)
+                info.code, label, current_check == info.code)
 
         help_menu = menu_bar.addMenu(t("menu.help"))
         update_action = QAction(t("menu.help.check_updates"), self)
@@ -7065,6 +7237,64 @@ class MainWindow(QMainWindow):
         if self.view is not None:
             self.view.logging_enabled = app_logging.is_enabled()
             self.view.save_config()
+
+    def _zoom_step(self, direction):
+        target = ui_scale.step_percent(ui_scale.current_percent(), direction)
+        if target != ui_scale.current_percent():
+            self._apply_ui_scale(target)
+
+    def _reset_ui_scale(self):
+        self._apply_ui_scale(ui_scale.DEFAULT_PERCENT)
+
+    def _apply_ui_scale(self, percent):
+        target = ui_scale.sanitize_percent(percent)
+        view = self.view
+        sizes = None
+        content_sizes = None
+        if view is not None:
+            try:
+                sizes = list(view.splitter.sizes())
+                content_sizes = list(view.content_splitter.sizes())
+            except Exception:
+                sizes = content_sizes = None
+            view.details.quiet = True
+
+        def finish(_value):
+            set_ui_scale_preference(target)
+            if getattr(self, "scale_percent_action", None) is not None:
+                self.scale_percent_action.setText(i18n.t(
+                    "menu.view.zoom_percent", percent=target))
+            if view is not None:
+                def settle():
+                    try:
+                        if sizes and sum(sizes) > 0:
+                            total = view.splitter.width() - view.splitter.handleWidth()
+                            left = int(round(total * sizes[0] / sum(sizes)))
+                            view.splitter.setSizes([left, total - left])
+                        if content_sizes and sum(content_sizes) > 0:
+                            total = (view.content_splitter.height()
+                                     - view.content_splitter.handleWidth())
+                            top = int(round(total * content_sizes[0] / sum(content_sizes)))
+                            view.content_splitter.setSizes([top, total - top])
+                        view._wide_actions = None
+                        view._fit_action_row()
+                        view.details.quiet = False
+                        view.details._fresh = True
+                        view.details._fit()
+                        view.refresh_details()
+                        area = self.screen().availableGeometry() if self.screen() else None
+                        if area is not None:
+                            self.setMinimumSize(
+                                min(ui_scale.px(1000), area.width()),
+                                min(ui_scale.px(640), area.height()))
+                    finally:
+                        if view is not None:
+                            view.details.quiet = False
+                QTimer.singleShot(0, settle)
+            text = i18n.t("status.ui_scale", percent=target)
+            QToolTip.showText(QCursor.pos(), text, self)
+
+        ui_scale.apply_scale(target, QApplication.instance(), on_done=finish)
 
     def _toggle_high_contrast(self, checked):
         # live: no restart, and the choice is kept with the other settings

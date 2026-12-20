@@ -1,5 +1,7 @@
 # mod row
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -87,13 +89,13 @@ class ModRow(QFrame):
         self.setCursor(Qt.PointingHandCursor)
 
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(8, 4, 8, 4)
-        self._layout.setSpacing(8)
+        ui_scale.set_margins(self._layout, 8, 4, 8, 4)
+        ui_scale.set_spacing(self._layout, 8)
 
         # order gutter
         self.index_label = QLabel("", self)
         self.index_label.setObjectName("modIndex")
-        self.index_label.setFixedWidth(18)
+        ui_scale.set_fixed(self.index_label, w=18)
         self.index_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.index_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.index_label.hide()
@@ -124,10 +126,10 @@ class ModRow(QFrame):
         for spec in chips:
             self._add_chip(spec)
 
-        if checkbox:
+        if draggable:
             self.handle = QLabel("\u2261", self)   # drag handle
             self.handle.setObjectName("dragHandle")
-            self.handle.setFixedWidth(18)
+            ui_scale.set_fixed(self.handle, w=18)
             self.handle.setAlignment(Qt.AlignCenter)
             self.handle.setCursor(Qt.SizeAllCursor)
             self.handle.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -287,7 +289,7 @@ class ChildRow(ModRow):
     def __init__(self, mod_id, name, *, glyph="\u2514", parent=None):
         super().__init__(mod_id, "  %s %s" % (glyph, name), checkbox=False,
                          variant="child", draggable=False, parent=parent)
-        self._layout.setContentsMargins(8, 2, 8, 2)
+        ui_scale.set_margins(self._layout, 8, 2, 8, 2)
 
 
 class FileRow(QFrame):
@@ -310,8 +312,8 @@ class FileRow(QFrame):
         self.setCursor(Qt.PointingHandCursor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 2, 8, 2)
-        layout.setSpacing(6)
+        ui_scale.set_margins(layout, 8, 2, 8, 2)
+        ui_scale.set_spacing(layout, 6)
 
         self.checkbox = CheckMark(self, size=16)
         self.checkbox.setChecked(bool(checked) and enabled)

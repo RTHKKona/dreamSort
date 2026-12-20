@@ -1,5 +1,7 @@
 # sections
 
+from . import scale as ui_scale
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton, QVBoxLayout, QWidget
 
@@ -15,19 +17,19 @@ class CollapsibleSection(QWidget):
         if body is None:
             body = QWidget(self)
             body_layout = QVBoxLayout(body)
-            body_layout.setContentsMargins(0, 0, 0, 0)
-            body_layout.setSpacing(4)
+            ui_scale.set_margins(body_layout, 0, 0, 0, 0)
+            ui_scale.set_spacing(body_layout, 4)
         else:
             body_layout = body.layout()
             if body_layout is None:
                 body_layout = QVBoxLayout(body)
-                body_layout.setContentsMargins(0, 0, 0, 0)
+                ui_scale.set_margins(body_layout, 0, 0, 0, 0)
         self.body = body
         self.body_layout = body_layout
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        ui_scale.set_margins(layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(layout, 2)
 
         self.header = QToolButton(self)
         self.header.setObjectName("sectionHeader")

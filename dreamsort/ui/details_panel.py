@@ -1,5 +1,7 @@
 # details pane
 
+from . import scale as ui_scale
+
 import html
 import math
 import urllib.parse
@@ -13,7 +15,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton,
-    QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..constants import Colors
@@ -205,7 +207,7 @@ class SheetIcon(QWidget):
         self._kind = kind
         self._colour = QColor(colour)
         self.setObjectName("sheetIcon")
-        self.setFixedSize(14, 14)
+        ui_scale.set_fixed(self, w=14, h=14)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -220,7 +222,7 @@ class IconButton(QPushButton):
         super().__init__(parent)
         self._kind = kind
         self.setObjectName("sheetIconButton")
-        self.setFixedSize(26, ACTION)
+        self.setFixedSize(26, ui_scale.px(ACTION))
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("padding: 0;")
 
@@ -235,22 +237,25 @@ class IconButton(QPushButton):
 class Chip(QWidget):
     # rounded status pill: a tinted background with coloured text
     def __init__(self, text, colour, background, *, icon=None, radius=12,
-                 pad=9, mono=False, height=CHIP, parent=None):
+                 pad=9, mono=False, height=None, parent=None):
         super().__init__(parent)
         self.setObjectName("sheetChip")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet("#sheetChip { background: %s; border-radius: %dpx; }"
-                           % (background, radius))
+        ui_scale.track_style(
+            self, "#sheetChip { background: %s; border-radius: %dpx; }"
+            % (background, radius))
         box = QHBoxLayout(self)
         box.setContentsMargins(pad, 0, pad, 0)
-        box.setSpacing(6)
+        ui_scale.set_spacing(box, 6)
         if icon:
             box.addWidget(SheetIcon(icon, colour, self), 0, Qt.AlignVCenter)
         label = QLabel(text, self)
         label.setObjectName("sheetLabel")
         label.setStyleSheet("color: %s; background: transparent;" % colour)
-        label.setFont(QFont("Consolas", 10) if mono else label.font())
+        label.setFont(ui_scale.make_font("Consolas", 10) if mono else label.font())
         box.addWidget(label, 0, Qt.AlignVCenter)
+        if height is None:
+            height = ui_scale.px(CHIP)
         self.setFixedHeight(height)
 
 
@@ -291,7 +296,7 @@ class FieldCell(QWidget):
         if mono:
             font = QFont("Consolas")
             font.setStyleHint(QFont.Monospace)
-            font.setPointSize(10)
+            font.setPointSizeF(ui_scale.pt(10))
             self.label.setFont(font)
         self.label.setTextFormat(Qt.PlainText)
         self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -304,12 +309,12 @@ class FieldCell(QWidget):
         if tooltip:
             self.label.setToolTip(tooltip)
         self._label_top = round(
-            (ACTION - self.label.fontMetrics().lineSpacing()) / 2)
+            (ui_scale.px(ACTION) - self.label.fontMetrics().lineSpacing()) / 2)
         self.label.setContentsMargins(0, self._label_top, 0, 0)
         self.path = self.label
         self._controls = list(controls)
         box = QHBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
         box.setSpacing(self.CONTROL_GAP)
         if lead is not None:
             box.addWidget(lead, 0, Qt.AlignTop)
@@ -317,7 +322,7 @@ class FieldCell(QWidget):
         for control in self._controls:
             self._prepare(control)
             box.addWidget(control, 0, Qt.AlignTop)
-        self.setMinimumHeight(ACTION)
+        self.setMinimumHeight(ui_scale.px(ACTION))
         policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
@@ -325,11 +330,11 @@ class FieldCell(QWidget):
     @staticmethod
     def _prepare(control):
         if isinstance(control, QLabel):
-            control.setMinimumHeight(ACTION)
+            control.setMinimumHeight(ui_scale.px(ACTION))
             control.setAlignment(control.alignment() | Qt.AlignVCenter)
         elif isinstance(control, QPushButton):
-            if control.height() != ACTION:
-                control.setFixedHeight(ACTION)
+            if control.height() != ui_scale.px(ACTION):
+                control.setFixedHeight(ui_scale.px(ACTION))
 
     def _lead_width(self):
         layout = self.layout()
@@ -355,14 +360,14 @@ class FieldCell(QWidget):
     def heightForWidth(self, width):
         label_w = self._label_width(width)
         if self.label.wordWrap():
-            return max(ACTION, self.label.heightForWidth(label_w))
-        return max(ACTION, self.label.sizeHint().height())
+            return max(ui_scale.px(ACTION), self.label.heightForWidth(label_w))
+        return max(ui_scale.px(ACTION), self.label.sizeHint().height())
 
     def sizeHint(self):
-        return QSize(240, ACTION)
+        return QSize(240, ui_scale.px(ACTION))
 
     def minimumSizeHint(self):
-        return QSize(0, ACTION)
+        return QSize(0, ui_scale.px(ACTION))
 
     def resizeEvent(self, event):
         if self._elide:
@@ -407,14 +412,122 @@ class ChipCell:
         self.note = note
 
 
+class ChipWrap(QWidget):
+    # compact pills flowing across lines
+    def __init__(self, chips, parent=None):
+        super().__init__(parent)
+        self.setObjectName("chipHost")
+        self._labels = []
+        for text, tip, colour in chips:
+            label = QLabel(text, self)
+            label.setObjectName("sheetLabel")
+            label.setToolTip(tip)
+            label.setStyleSheet(
+                "color: %s; background: %s; border-radius: %dpx; "
+                "padding: %dpx %dpx;" % (
+                    colour, tint(colour), ui_scale.px(5),
+                    ui_scale.px(2), ui_scale.px(6)))
+            label.adjustSize()
+            self._labels.append(label)
+        self._gap = ui_scale.px(5)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def _rows(self, width):
+        width = max(1, int(width))
+        x = y = row_h = 0
+        placed = []
+        for label in self._labels:
+            size = label.sizeHint()
+            if x and x + size.width() > width:
+                y += row_h + self._gap
+                x = row_h = 0
+            placed.append((x, y, size))
+            x += size.width() + self._gap
+            row_h = max(row_h, size.height())
+        return placed, y + row_h
+
+    def heightForWidth(self, width):
+        return self._rows(width)[1]
+
+    def sizeHint(self):
+        return QSize(120, self.heightForWidth(120))
+
+    def resizeEvent(self, event):
+        placed, _height = self._rows(self.width())
+        for label, (x, y, size) in zip(self._labels, placed):
+            label.setGeometry(x, y, size.width(), size.height())
+        super().resizeEvent(event)
+
+
+class ConflictGroupCell(QWidget):
+    # collapsed resolved-conflict family that opens to wrapped chips
+    def __init__(self, label, count, chips, expanded=False, on_toggle=None,
+                 parent=None):
+        super().__init__(parent)
+        self.setObjectName("sheetHost")
+        self._expanded = bool(expanded)
+        self._on_toggle = on_toggle
+        box = QVBoxLayout(self)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 4)
+        self.toggle = QToolButton(self)
+        self.toggle.setObjectName("sectionHeader")
+        self.toggle.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.toggle.setCheckable(True)
+        self.toggle.setChecked(self._expanded)
+        self.toggle.setCursor(Qt.PointingHandCursor)
+        self._base = ("Other resolved (%d)" % count if not label else
+                      "%d resolved" % count + " \u00b7 " + label)
+        self._refresh_text()
+        self.toggle.toggled.connect(self._toggled)
+        box.addWidget(self.toggle, 0)
+        self.wrap = ChipWrap(chips, self)
+        self.wrap.setVisible(self._expanded)
+        box.addWidget(self.wrap, 0)
+
+    def _refresh_text(self):
+        arrow = "\u25be" if self._expanded else "\u25b8"
+        self.toggle.setText("%s  %s" % (arrow, self._base))
+
+    def _toggled(self, checked):
+        self._expanded = bool(checked)
+        self._refresh_text()
+        self.wrap.setVisible(self._expanded)
+        self.updateGeometry()
+        parent = self.parentWidget()
+        while parent is not None:
+            parent.updateGeometry()
+            parent = parent.parentWidget()
+        if self._on_toggle is not None:
+            self._on_toggle(self._expanded)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        height = self.toggle.sizeHint().height()
+        if self._expanded:
+            height += ui_scale.px(4) + self.wrap.heightForWidth(width)
+        return height
+
+    def sizeHint(self):
+        return QSize(180, self.heightForWidth(180))
+
+    def minimumSizeHint(self):
+        return QSize(0, self.toggle.sizeHint().height())
+
+
 class RowGroup(QWidget):
     # zero-spacing rows with overlaid boundary separators
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("sheetHost")
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 0)
         self.rows = []
         self.rules = []
 
@@ -440,8 +553,8 @@ class SectionHeader(QWidget):
         super().__init__(parent)
         self.setObjectName("detailSection")
         box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(0)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 0)
         label = QLabel(title, self)
         label.setObjectName("sheetLabel")
         label.setProperty("role", "section")
@@ -504,20 +617,20 @@ class FieldRow(QWidget):
         cell_w = self._cell_width(width)
         cell_h = self._cell_height(cell_w)
         pad = self._pad()
-        return 2 * pad + max(ACTION, cell_h)
+        return 2 * pad + max(ui_scale.px(ACTION), cell_h)
 
     def sizeHint(self):
-        return QSize(240, 2 * self._pad() + ACTION)
+        return QSize(240, 2 * self._pad() + ui_scale.px(ACTION))
 
     def minimumSizeHint(self):
-        return QSize(0, 2 * self._pad() + ACTION)
+        return QSize(0, 2 * self._pad() + ui_scale.px(ACTION))
 
     def resizeEvent(self, event):
         pad = self._pad()
         cell_w = self._cell_width(self.width())
         cell_h = self._cell_height(cell_w)
         key_y = round(
-            pad + (ACTION - self._key.fontMetrics().lineSpacing()) / 2)
+            pad + (ui_scale.px(ACTION) - self._key.fontMetrics().lineSpacing()) / 2)
         self._key.setGeometry(0, key_y, self._key_width, self._key.height())
         self._cell.setGeometry(
             self._key_width + self.SPACING, pad, cell_w, cell_h)
@@ -534,8 +647,8 @@ class DetailsPanel(QFrame):
         self.setObjectName("detailsPanel")
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
+        ui_scale.set_margins(outer, 0, 0, 0, 0)
+        ui_scale.set_spacing(outer, 0)
 
         self._scroll = QScrollArea(self)
         self._scroll.setWidgetResizable(True)
@@ -547,8 +660,8 @@ class DetailsPanel(QFrame):
         # its height comes from _fit, not from the width-blind size hint
         self._body.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._layout = QVBoxLayout(self._body)
-        self._layout.setContentsMargins(8, 6, 8, 8)
-        self._layout.setSpacing(6)
+        ui_scale.set_margins(self._layout, 8, 6, 8, 8)
+        ui_scale.set_spacing(self._layout, 6)
         self._layout.addStretch(1)
         self._box = None      # layout of the open sheet
         self._overhang = 0    # how far the sheet's last row drops past its line
@@ -603,6 +716,13 @@ class DetailsPanel(QFrame):
                 widget.setParent(None)
                 widget.deleteLater()
         self._layout.addStretch(1)
+
+    def refit(self):
+        # re-run after an inline disclosure changes height
+        self._fit_tries = 0
+        self._fit()
+        self._scroll.widget().updateGeometry()
+        self._scroll.updateGeometry()
 
     def add_widget(self, widget):
         if self._box is not None:
@@ -659,7 +779,7 @@ class DetailsPanel(QFrame):
         if mono:
             font = QFont("Consolas")
             font.setStyleHint(QFont.Monospace)
-            font.setPointSize(10)
+            font.setPointSizeF(ui_scale.pt(10))
             label.setFont(font)
         if bold:
             font = label.font()
@@ -675,12 +795,12 @@ class DetailsPanel(QFrame):
         # name with an optional version pill, id underneath
         holder = QWidget(self._body)
         box = QHBoxLayout(holder)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(8)
+        ui_scale.set_margins(box, 0, 0, 0, 0)
+        ui_scale.set_spacing(box, 8)
         title = QLabel(name, holder)
         title.setTextFormat(Qt.PlainText)
         font = title.font()
-        font.setPointSize(13)
+        font.setPointSizeF(ui_scale.pt(13))
         font.setBold(True)
         title.setFont(font)
         title.setWordWrap(True)
@@ -703,7 +823,7 @@ class DetailsPanel(QFrame):
     def section(self, title):
         # a little air above each bold header
         spacer = QWidget(self._body)
-        spacer.setFixedHeight(4)
+        ui_scale.set_fixed(spacer, h=4)
         self.add_widget(spacer)
         return self.label(title, bold=True)
 
@@ -719,7 +839,7 @@ class DetailsPanel(QFrame):
         toggle = QPushButton("Show more", self._body)
         toggle.setCursor(Qt.PointingHandCursor)
         toggle.setFlat(True)
-        toggle.setFixedWidth(96)
+        ui_scale.set_fixed(toggle, w=96)
         toggle.setStyleSheet(
             "color: %s; background: transparent; border: none; "
             "text-align: left; padding: 0;" % Colors.NO_CONFLICT_TEXT)
@@ -742,7 +862,7 @@ class DetailsPanel(QFrame):
         card = QFrame(self._body)
         card.setObjectName("detailsCard")
         grid = QGridLayout(card)
-        grid.setContentsMargins(12, 10, 12, 10)
+        ui_scale.set_margins(grid, 12, 10, 12, 10)
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(1, 1)
@@ -781,12 +901,12 @@ class DetailsPanel(QFrame):
             if opts.get("tooltip"):
                 val.setToolTip(opts["tooltip"])
             # indent with a margin, not padding
-            val.setContentsMargins(6, 0, 0, 0)
+            ui_scale.set_margins(val, 6, 0, 0, 0)
             grid.addWidget(val, index, 1)
 
         if open_path:
             button = QPushButton(open_label, card)
-            button.setFixedWidth(140)
+            ui_scale.set_fixed(button, w=140)
             button.clicked.connect(
                 lambda _checked=False, p=open_path: open_in_file_explorer(p))
             grid.addWidget(button, len(rows), 0, 1, 2, Qt.AlignRight)
@@ -809,7 +929,7 @@ class DetailsPanel(QFrame):
         label.setCursor(Qt.PointingHandCursor)
         label.setTextInteractionFlags(Qt.TextBrowserInteraction)
         label.setToolTip(str(url))
-        label.setContentsMargins(0, 0, 0, 0)
+        ui_scale.set_margins(label, 0, 0, 0, 0)
         self.add_widget(label)
         return label
 
@@ -818,8 +938,8 @@ class DetailsPanel(QFrame):
         card = QFrame(self._body)
         card.setObjectName("detailsCard")
         box = QVBoxLayout(card)
-        box.setContentsMargins(12, 10, 12, 10)
-        box.setSpacing(6)
+        ui_scale.set_margins(box, 12, 10, 12, 10)
+        ui_scale.set_spacing(box, 6)
         head = None
         if title:
             head = QLabel(str(title), card)
@@ -834,8 +954,8 @@ class DetailsPanel(QFrame):
             secondary = row[3] if len(row) > 3 else ""
             holder = QWidget(card)
             line = QHBoxLayout(holder)
-            line.setContentsMargins(0, 0, 0, 0)
-            line.setSpacing(8)
+            ui_scale.set_margins(line, 0, 0, 0, 0)
+            ui_scale.set_spacing(line, 8)
             name = QLabel(holder)
             name.setTextFormat(Qt.RichText)
             name.setWordWrap(True)
@@ -872,7 +992,7 @@ class DetailsPanel(QFrame):
         editor = QPlainTextEdit(self._body)
         font = QFont("Consolas")
         font.setStyleHint(QFont.Monospace)
-        font.setPointSize(10)
+        font.setPointSizeF(ui_scale.pt(10))
         editor.setFont(font)
         editor.setPlainText(content)
         editor.setReadOnly(not editable)
@@ -906,14 +1026,16 @@ class DetailsPanel(QFrame):
         widget.setObjectName("sheetHost")
         box = (QHBoxLayout if horizontal else QVBoxLayout)(widget)
         box.setContentsMargins(left, top, 0, 0)
-        box.setSpacing(0)
+        ui_scale.set_spacing(box, 0)
         return widget
 
-    def _line(self, text, parent, *, colour=None, height=LINE,
+    def _line(self, text, parent, *, colour=None, height=None,
               mono=False, bold=False, size=0, italic=False, wrap=False,
               cls=QLabel, role=None):
         # one text line, centred in its box; a role leaves its colour to
         # the theme
+        if height is None:
+            height = ui_scale.px(LINE)
         label = cls(str(text), parent)
         label.setObjectName("sheetLabel")
         label.setTextFormat(Qt.PlainText)
@@ -923,7 +1045,7 @@ class DetailsPanel(QFrame):
         if mono:
             font.setStyleHint(QFont.Monospace)
             # match the default line height so mono rows are not squished
-            font.setPointSize(10)
+            font.setPointSizeF(ui_scale.pt(10))
         if bold:
             font.setBold(True)
         if italic:
@@ -943,7 +1065,7 @@ class DetailsPanel(QFrame):
             look.append("font-weight: bold")
         if italic:
             look.append("font-style: italic")
-        label.setStyleSheet("; ".join(look) + ";")
+        ui_scale.track_style(label, "; ".join(look) + ";")
         if wrap:
             label.setMinimumHeight(height)
         else:
@@ -955,8 +1077,8 @@ class DetailsPanel(QFrame):
         card = QFrame(self._body)
         card.setObjectName("detailsSheet")
         box = QVBoxLayout(card)
-        box.setContentsMargins(14, 12, 14, 12)
-        box.setSpacing(0)
+        ui_scale.set_margins(box, 14, 12, 14, 12)
+        ui_scale.set_spacing(box, 0)
         self.add_widget(card)
         self._box = box
         return card
@@ -966,8 +1088,8 @@ class DetailsPanel(QFrame):
         # title, version and state pills, then the switch and an overflow menu
         holder = self._host(horizontal=True)
         box = holder.layout()
-        box.setSpacing(8)
-        title = self._line(name, holder, height=ACTION, bold=True, size=13,
+        ui_scale.set_spacing(box, 8)
+        title = self._line(name, holder, height=ui_scale.px(ACTION), bold=True, size=13,
                            cls=SheetTitle)
         title.setToolTip(str(name))
         box.addWidget(title, 0)
@@ -983,13 +1105,13 @@ class DetailsPanel(QFrame):
         box.addStretch(1)
         if on_toggle:
             button = QPushButton("Disable" if enabled else "Enable", holder)
-            button.setFixedHeight(ACTION)
+            button.setFixedHeight(ui_scale.px(ACTION))
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(lambda _checked=False: on_toggle())
             box.addWidget(button, 0, Qt.AlignVCenter)
         if menu:
             button = QPushButton("\u00b7\u00b7\u00b7", holder)
-            button.setFixedSize(30, ACTION)
+            button.setFixedSize(30, ui_scale.px(ACTION))
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet("padding: 5px 0; font-weight: bold;")
             button.clicked.connect(lambda _checked=False: self._popup(button, menu))
@@ -1013,7 +1135,7 @@ class DetailsPanel(QFrame):
             return None
         holder = self._host(top=top, horizontal=True)
         box = holder.layout()
-        box.setSpacing(4)
+        ui_scale.set_spacing(box, 4)
         for index, part in enumerate(parts):
             if index:
                 box.addWidget(self._line("\u00b7", holder), 0, Qt.AlignVCenter)
@@ -1022,7 +1144,7 @@ class DetailsPanel(QFrame):
                 link = ClickLabel(
                     text, lambda _checked=False, target=url: webbrowser.open(target),
                     holder, color=Colors.NO_CONFLICT_TEXT, underline=False)
-                link.setMinimumHeight(LINE)
+                link.setMinimumHeight(ui_scale.px(LINE))
                 link.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 link.setToolTip(str(url))
                 link.setWordWrap(True)
@@ -1062,7 +1184,9 @@ class DetailsPanel(QFrame):
         section = SectionHeader(title, self._box.parentWidget())
         self._box.addWidget(section)
 
-    def sheet_block(self, widget, *, top=GAP):
+    def sheet_block(self, widget, *, top=None):
+        if top is None:
+            top = ui_scale.px(GAP)
         holder = self._host(top=top)
         widget.setParent(holder)
         holder.layout().addWidget(widget)
@@ -1089,23 +1213,25 @@ class DetailsPanel(QFrame):
 
     def _cell(self, value, opts, parent):
         if isinstance(value, (LocationRow, SheetRow, FieldCell)):
-            return value, ACTION, 0
+            return value, ui_scale.px(ACTION), 0
         if isinstance(value, ChipCell):
             chip_host = QWidget(parent)
             chip_host.setObjectName("chipHost")
             chip_box = QHBoxLayout(chip_host)
-            chip_box.setContentsMargins(0, 0, 0, 0)
-            chip_box.setSpacing(10)
+            ui_scale.set_margins(chip_box, 0, 0, 0, 0)
+            ui_scale.set_spacing(chip_box, 10)
             for text, colour in value.chips:
                 chip_box.addWidget(Chip(
                     text, colour, tint(colour), radius=6, pad=8, mono=True,
-                    height=ACTION, parent=chip_host), 0, Qt.AlignTop)
+                    height=ui_scale.px(ACTION), parent=chip_host), 0, Qt.AlignTop)
             cell = FieldCell(
                 value.note, wrap=bool(value.note), lead=chip_host,
                 parent=parent)
-            return cell, ACTION, 0
+            return cell, ui_scale.px(ACTION), 0
         if isinstance(value, QWidget):
-            return value, LINE, 0
+            if value.hasHeightForWidth():
+                return value, ui_scale.px(LINE), 0
+            return value, ui_scale.px(LINE), 0
         cell = FieldCell(
             value, mono=opts.get("mono", False), color=opts.get("color"),
             wrap=True, tooltip=opts.get("tooltip", ""), parent=parent)
@@ -1114,5 +1240,5 @@ class DetailsPanel(QFrame):
                 "color: %s; background: transparent;" % PLACEHOLDER)
         elif not opts.get("color"):
             cell.label.setProperty("role", "value")
-        return cell, ACTION, 0
+        return cell, ui_scale.px(ACTION), 0
 

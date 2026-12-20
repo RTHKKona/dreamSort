@@ -1,6 +1,8 @@
 # post-launch recomp findings over a soft-blurred main window
 
+
 from __future__ import annotations
+from . import scale as ui_scale
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
@@ -75,15 +77,15 @@ class RecompIssuesOverlay(QWidget):
         self.card.setObjectName("recompOverlayCard")
         self.card.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(24, 20, 24, 18)
-        card_layout.setSpacing(10)
+        ui_scale.set_margins(card_layout, 24, 20, 24, 18)
+        ui_scale.set_spacing(card_layout, 10)
 
         self.title_label = QLabel("", self.card)
         self.title_label.setObjectName("recompOverlayTitle")
         self.title_label.setWordWrap(True)
         self.title_label.setTextFormat(Qt.PlainText)
         title_font = self.title_label.font()
-        title_font.setPointSize(14)
+        title_font.setPointSizeF(ui_scale.pt(14))
         title_font.setBold(True)
         self.title_label.setFont(title_font)
         card_layout.addWidget(self.title_label)
@@ -109,14 +111,14 @@ class RecompIssuesOverlay(QWidget):
         self.findings_host = QWidget(self.scroll)
         self.findings_host.setObjectName("recompOverlayFindings")
         self.findings_layout = QVBoxLayout(self.findings_host)
-        self.findings_layout.setContentsMargins(0, 0, 4, 0)
-        self.findings_layout.setSpacing(8)
+        ui_scale.set_margins(self.findings_layout, 0, 0, 4, 0)
+        ui_scale.set_spacing(self.findings_layout, 8)
         self.scroll.setWidget(self.findings_host)
         card_layout.addWidget(self.scroll, 1)
 
         footer = QHBoxLayout()
-        footer.setContentsMargins(0, 2, 0, 0)
-        footer.setSpacing(8)
+        ui_scale.set_margins(footer, 0, 2, 0, 0)
+        ui_scale.set_spacing(footer, 8)
         self.open_btn = QPushButton(i18n.t("overlay.open_folder"), self.card)
         self.open_btn.setAutoDefault(False)
         self.open_btn.setDefault(False)
@@ -127,7 +129,7 @@ class RecompIssuesOverlay(QWidget):
         footer.addStretch(1)
         self.close_btn = QPushButton(i18n.t("dialog.common.close"), self.card)
         self.close_btn.setObjectName("primaryBtn")
-        self.close_btn.setMinimumWidth(112)
+        ui_scale.set_limits(self.close_btn, min_w=112)
         self.close_btn.setAutoDefault(True)
         self.close_btn.setDefault(True)
         self.close_btn.clicked.connect(lambda _checked=False: self.dismiss())
@@ -147,7 +149,7 @@ class RecompIssuesOverlay(QWidget):
         rule = colors.get("divider", "#505050")
         surface = colors.get("surface", "#363636")
         border_width = "2px" if theme.high_contrast() else "1px"
-        self.card.setStyleSheet("""
+        ui_scale.track_style(self.card, """
 QFrame#recompOverlayCard {
     background: %(card)s;
     border: %(bw)s solid %(border)s;
@@ -208,14 +210,14 @@ QFrame#recompFindingRule {
         row = QFrame(self.findings_host)
         row.setObjectName("recompFindingRow")
         layout = QVBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        ui_scale.set_margins(layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(layout, 4)
 
         top = QHBoxLayout()
-        top.setSpacing(8)
+        ui_scale.set_spacing(top, 8)
         bar = QFrame(row)
         bar.setObjectName("recompFindingBar")
-        bar.setFixedWidth(3)
+        ui_scale.set_fixed(bar, w=3)
         bar.setStyleSheet("background: %s; border: none; border-radius: 1px;"
                           % self._severity_colour(finding.get("severity")))
         top.addWidget(bar)
@@ -241,7 +243,7 @@ QFrame#recompFindingRule {
         suggestion.setObjectName("recompFindingSuggestion")
         suggestion.setWordWrap(True)
         suggestion.setTextFormat(Qt.PlainText)
-        suggestion.setContentsMargins(11, 0, 0, 0)
+        ui_scale.set_margins(suggestion, 11, 0, 0, 0)
         layout.addWidget(suggestion)
 
         if finding.get("line"):
@@ -253,9 +255,9 @@ QFrame#recompFindingRule {
             raw.setTextInteractionFlags(Qt.TextSelectableByMouse)
             raw_font = QFont("Consolas")
             raw_font.setStyleHint(QFont.Monospace)
-            raw_font.setPointSize(8)
+            raw_font.setPointSizeF(ui_scale.pt(8))
             raw.setFont(raw_font)
-            raw.setContentsMargins(11, 0, 0, 0)
+            ui_scale.set_margins(raw, 11, 0, 0, 0)
             layout.addWidget(raw)
 
         count = int(finding.get("count", 1) or 1)
@@ -263,7 +265,7 @@ QFrame#recompFindingRule {
             more = QLabel(i18n.t("overlay.repeated", count=count), row)
             more.setObjectName("recompFindingCount")
             more.setTextFormat(Qt.PlainText)
-            more.setContentsMargins(11, 0, 0, 0)
+            ui_scale.set_margins(more, 11, 0, 0, 0)
             layout.addWidget(more)
         return row
 
@@ -276,7 +278,7 @@ QFrame#recompFindingRule {
             if index:
                 rule = QFrame(self.findings_host)
                 rule.setObjectName("recompFindingRule")
-                rule.setFixedHeight(1)
+                ui_scale.set_fixed(rule, h=1)
                 self.findings_layout.addWidget(rule)
             self.findings_layout.addWidget(self._add_finding(finding))
         self.findings_layout.addStretch(1)

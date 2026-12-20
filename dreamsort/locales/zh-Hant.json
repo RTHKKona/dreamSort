@@ -17,7 +17,6 @@
     "menu.file.exit": "結束",
     "menu.view": "檢視",
     "menu.view.high_contrast": "高對比度",
-    "menu.view.language": "語言",
     "menu.language.auto": "系統預設",
     "menu.help": "說明",
     "menu.help.check_updates": "檢查 dreamSort 更新…",
@@ -186,6 +185,14 @@
     "recomp.issue.exit.crashed.title": "處理程序以代碼 {code} 結束",
     "recomp.issue.exit.crashed.suggestion": "請查看結束行之前的內容，並在重試前更新模組或外掛。",
     "recomp.issue.generic.error.title": "日誌中記錄了錯誤",
-    "recomp.issue.generic.error.suggestion": "請查看上方的日誌行。如果遊戲運作異常，請更新執行環境和模組，然後停用最近新增的內容以找出原因。"
+    "recomp.issue.generic.error.suggestion": "請查看上方的日誌行。如果遊戲運作異常，請更新執行環境和模組，然後停用最近新增的內容以找出原因。",
+    "menu.language": "語言",
+    "locale.name.zh-Hans": "简体中文 (chS)",
+    "locale.name.zh-Hant": "繁體中文 (chT)",
+    "menu.view.zoom_in": "放大",
+    "menu.view.zoom_out": "縮小",
+    "menu.view.zoom_reset": "重設縮放",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "介面縮放：{percent}%"
   }
 }

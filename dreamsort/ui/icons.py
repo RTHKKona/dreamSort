@@ -108,16 +108,18 @@ def _draw(painter, name, colour):
 
 
 def pixmap(name, colour, ratio=1.0):
-    # a tinted icon, crisp on the given screen
+    # a tinted icon, crisp on the given screen and current ui scale
+    from . import scale as ui_scale
     ratio = max(1.0, float(ratio or 1.0))
-    key = (name, colour, ratio)
+    size = SIZE * ui_scale.factor()
+    key = (name, colour, ratio, ui_scale.current_percent())
     if key not in _cache:
-        image = QPixmap(math.ceil(SIZE * ratio), math.ceil(SIZE * ratio))
+        image = QPixmap(math.ceil(size * ratio), math.ceil(size * ratio))
         image.fill(Qt.transparent)
         image.setDevicePixelRatio(ratio)
         painter = QPainter(image)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.scale(SIZE / 24.0, SIZE / 24.0)
+        painter.scale(size / 24.0, size / 24.0)
         _draw(painter, name, colour)
         painter.end()
         _cache[key] = image
@@ -152,7 +154,9 @@ def _apply(widget, name):
     colour = values["primaryText"] if on_primary else values["text"]
     dim = values["primaryText"] if on_primary else values["textDisabled"]
     widget.setIcon(icon(name, colour, dim, widget.devicePixelRatioF()))
-    widget.setIconSize(QSize(SIZE, SIZE))
+    from . import scale as ui_scale
+    icon_px = ui_scale.px(SIZE)
+    widget.setIconSize(QSize(icon_px, icon_px))
 
 
 def refresh_icons():

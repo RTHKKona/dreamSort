@@ -1,4 +1,6 @@
 from html import escape
+
+from . import scale as ui_scale
 from html.parser import HTMLParser
 
 from PySide6.QtCore import Qt
@@ -127,7 +129,7 @@ class GameBananaPackageDialog(QDialog):
             item = QListWidgetItem(self.group_list)
             row = QWidget(self.group_list)
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(6, 2, 6, 2)
+            ui_scale.set_margins(row_layout, 6, 2, 6, 2)
             label = root_group_label(profile, group)
             check = QCheckBox(label, row)
             check.setChecked(group.get("default_enabled", True))
@@ -145,7 +147,7 @@ class GameBananaPackageDialog(QDialog):
                 type_picker.addItem("Choose type", "")
                 type_picker.addItem("Mod", "mod")
                 type_picker.addItem("Recomp Module", "module")
-                type_picker.setMinimumWidth(150)
+                ui_scale.set_limits(type_picker, min_w=150)
                 row_layout.addWidget(type_picker)
             self.group_list.setItemWidget(item, row)
             item.setSizeHint(row.sizeHint())

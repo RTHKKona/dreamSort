@@ -2,6 +2,8 @@
 # one window over the five cuts; the engine runs on a worker thread and its
 # console lines stream into the log pane
 
+from . import scale as ui_scale
+
 import os
 
 from PySide6.QtCore import Qt, Signal
@@ -58,8 +60,8 @@ class _ModeForm(QWidget):
         self._order = [field["key"] for field in spec["fields"]]
 
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(10)
+        ui_scale.set_margins(self._layout, 0, 0, 0, 0)
+        ui_scale.set_spacing(self._layout, 10)
         for field in spec["fields"]:
             self._add_field(field)
         self._layout.addStretch(1)
@@ -94,21 +96,21 @@ class _ModeForm(QWidget):
             self._entries[field["key"]] = {
                 "kind": kind, "check": box, "focus": box, "widgets": [box]}
             right = QVBoxLayout()
-            right.setContentsMargins(0, 0, 0, 0)
-            right.setSpacing(3)
+            ui_scale.set_margins(right, 0, 0, 0, 0)
+            ui_scale.set_spacing(right, 3)
             right.addWidget(box, 0, Qt.AlignLeft)
             if hint:
                 right.addWidget(self._hint_label(hint))
             row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
+            ui_scale.set_margins(row, 0, 0, 0, 0)
             row.addSpacing(self._label_width + 8)
             row.addLayout(right, 1)
             self._layout.addLayout(row)
             return
 
         right = QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(3)
+        ui_scale.set_margins(right, 0, 0, 0, 0)
+        ui_scale.set_spacing(right, 3)
 
         if kind == "sources":
             lister = QListWidget(self)
@@ -119,8 +121,8 @@ class _ModeForm(QWidget):
             if field.get("hint"):
                 lister.setToolTip(field["hint"])
             side = QVBoxLayout()
-            side.setContentsMargins(0, 0, 0, 0)
-            side.setSpacing(4)
+            ui_scale.set_margins(side, 0, 0, 0, 0)
+            ui_scale.set_spacing(side, 4)
             add_files = QPushButton("Add files\u2026", self)
             add_folder = QPushButton("Add folder\u2026", self)
             remove = QPushButton("Remove", self)
@@ -136,8 +138,8 @@ class _ModeForm(QWidget):
             remove.clicked.connect(
                 lambda _=False, w=lister: self._remove_sources(w))
             controls = QHBoxLayout()
-            controls.setContentsMargins(0, 0, 0, 0)
-            controls.setSpacing(6)
+            ui_scale.set_margins(controls, 0, 0, 0, 0)
+            ui_scale.set_spacing(controls, 6)
             controls.addWidget(lister, 1)
             controls.addLayout(side)
             right.addLayout(controls)
@@ -151,8 +153,8 @@ class _ModeForm(QWidget):
             if field.get("hint"):
                 edit.setToolTip(field["hint"])
             controls = QHBoxLayout()
-            controls.setContentsMargins(0, 0, 0, 0)
-            controls.setSpacing(6)
+            ui_scale.set_margins(controls, 0, 0, 0, 0)
+            ui_scale.set_spacing(controls, 6)
             controls.addWidget(edit, 1)
             if kind == "file":
                 button = QPushButton("Browse\u2026", self)
@@ -194,8 +196,8 @@ class _ModeForm(QWidget):
         label = self._field_label(field["label"])
         self._entries[field["key"]]["label"] = label
         row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        ui_scale.set_margins(row, 0, 0, 0, 0)
+        ui_scale.set_spacing(row, 8)
         row.addWidget(label, 0, Qt.AlignTop)
         row.addLayout(right, 1)
         self._layout.addLayout(row)
@@ -368,14 +370,14 @@ class ArcBarberDialog(QDialog):
         self._label_width = widest + 12
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(8)
+        ui_scale.set_margins(root, 16, 14, 16, 12)
+        ui_scale.set_spacing(root, 8)
 
         head = QHBoxLayout()
-        head.setSpacing(8)
+        ui_scale.set_spacing(head, 8)
         title = QLabel("arcBarber", self)
         font = title.font()
-        font.setPointSize(13)
+        font.setPointSizeF(ui_scale.pt(13))
         font.setBold(True)
         title.setFont(font)
         head.addWidget(title, 0, Qt.AlignVCenter)
@@ -396,7 +398,7 @@ class ArcBarberDialog(QDialog):
         root.addWidget(blurb)
 
         mode_row = QHBoxLayout()
-        mode_row.setSpacing(6)
+        ui_scale.set_spacing(mode_row, 6)
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
         self.mode_buttons = {}
@@ -428,7 +430,7 @@ class ArcBarberDialog(QDialog):
             "own arcs. Only use this when the mod sits on top of that pack: "
             "the output then holds only differences from the pack.")
         override_row = QHBoxLayout()
-        override_row.setSpacing(8)
+        ui_scale.set_spacing(override_row, 8)
         self.override_check = QCheckBox(
             "Advanced: use a modpack as the base root", self)
         self.override_check.setCursor(Qt.PointingHandCursor)
@@ -466,7 +468,7 @@ class ArcBarberDialog(QDialog):
         mono.setStyleHint(QFont.Monospace)
         mono.setPointSize(9)
         self.log.setFont(mono)
-        self.log.setMinimumHeight(130)
+        ui_scale.set_limits(self.log, min_h=130)
         root.addWidget(self.log, 1)
 
         self.bar = QProgressBar(self)
@@ -484,7 +486,7 @@ class ArcBarberDialog(QDialog):
         root.addWidget(self.status)
 
         footer = QHBoxLayout()
-        footer.setSpacing(8)
+        ui_scale.set_spacing(footer, 8)
         self.open_btn = QPushButton("Open output folder", self)
         self.open_btn.setFixedHeight(self._control_height)
         self.open_btn.setEnabled(False)
@@ -493,13 +495,13 @@ class ArcBarberDialog(QDialog):
         footer.addStretch(1)
         self.close_btn = QPushButton("Close", self)
         self.close_btn.setFixedHeight(self._control_height)
-        self.close_btn.setMinimumWidth(96)
+        ui_scale.set_limits(self.close_btn, min_w=96)
         self.close_btn.clicked.connect(self.reject)
         footer.addWidget(self.close_btn)
         self.run_btn = QPushButton("Run", self)
         self.run_btn.setObjectName("primaryBtn")
         self.run_btn.setFixedHeight(self._control_height)
-        self.run_btn.setMinimumWidth(110)
+        ui_scale.set_limits(self.run_btn, min_w=110)
         self.run_btn.clicked.connect(self._run)
         footer.addWidget(self.run_btn)
         root.addLayout(footer)

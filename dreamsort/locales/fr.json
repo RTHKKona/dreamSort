@@ -17,7 +17,6 @@
     "menu.file.exit": "Quitter",
     "menu.view": "&Affichage",
     "menu.view.high_contrast": "Contraste élevé",
-    "menu.view.language": "Langue",
     "menu.language.auto": "Langue du système",
     "menu.help": "&Aide",
     "menu.help.check_updates": "Rechercher des mises à jour de dreamSort…",
@@ -190,6 +189,14 @@
     "recomp.issue.exit.crashed.title": "Le processus s'est terminé avec le code {code}",
     "recomp.issue.exit.crashed.suggestion": "Examinez les lignes précédant la ligne de sortie et mettez à jour vos mods ou plugins avant de réessayer.",
     "recomp.issue.generic.error.title": "Une erreur a été journalisée",
-    "recomp.issue.generic.error.suggestion": "Lisez la ligne de journal ci-dessus. Si le jeu fonctionne mal, mettez à jour le runtime et les mods, puis désactivez les ajouts récents pour trouver la cause."
+    "recomp.issue.generic.error.suggestion": "Lisez la ligne de journal ci-dessus. Si le jeu fonctionne mal, mettez à jour le runtime et les mods, puis désactivez les ajouts récents pour trouver la cause.",
+    "menu.language": "Langue",
+    "locale.name.zh-Hans": "Chinois simplifié (chS)",
+    "locale.name.zh-Hant": "Chinois traditionnel (chT)",
+    "menu.view.zoom_in": "Zoom avant",
+    "menu.view.zoom_out": "Zoom arrière",
+    "menu.view.zoom_reset": "Réinitialiser le zoom",
+    "menu.view.zoom_percent": "{percent}%",
+    "status.ui_scale": "Échelle de l’interface : {percent} %"
   }
 }

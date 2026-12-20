@@ -173,7 +173,10 @@ def main(argv=None):
         qt_ok = qt_bridge.install_qt_translations(app, active_locale)
         app_logging.info("UI language: %s (qt_translations=%s)",
                          active_locale, qt_ok)
-        apply_theme(app, bool(read_config().get("high_contrast", False)))
+        from .ui import scale as ui_scale
+        ui_scale._percent = ui_scale.sanitize_percent(
+            initial_config.get("ui_scale", 100))
+        apply_theme(app, bool(initial_config.get("high_contrast", False)))
         app_logging.info("Qt application ready (+%.0f ms)", _elapsed(started))
         app_logging.log_qt_environment()
 

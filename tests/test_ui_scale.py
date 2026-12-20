@@ -1,0 +1,196 @@
+# ui scale helpers and live geometry
+
+import json
+import os
+import tempfile
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
+
+from dreamsort.storage import config
+from dreamsort.ui import scale
+
+
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+class ScaleMathTests(unittest.TestCase):
+    def setUp(self):
+        self.old = scale.current_percent()
+        scale._records.clear()
+        scale._percent = 100
+
+    def tearDown(self):
+        scale._percent = self.old
+
+    def test_presets_and_sanitize(self):
+        self.assertEqual(scale.sanitize_percent("bad"), 100)
+        self.assertEqual(scale.sanitize_percent(0), 100)
+        self.assertEqual(scale.sanitize_percent(132), 125)
+        self.assertEqual(scale.step_percent(100, 1), 110)
+        self.assertEqual(scale.step_percent(100, -1), 90)
+        self.assertEqual(scale.step_percent(150, 1), 150)
+        self.assertEqual(scale.step_percent(75, -1), 75)
+
+    def test_qss_scaling_keeps_colours_and_urls(self):
+        qss = ("QLabel { color: #ffebcd; padding: 4px 10px; "
+               "font-size: 10px; border: 1px solid #555555; "
+               "background: rgba(20, 20, 20, 170); width: 50%; "
+               "image: url(icon_2px.png); }")
+        scaled = scale.scale_qss(qss, 1.5)
+        self.assertIn("color: #ffebcd", scaled)
+        self.assertIn("padding: 6px 15px", scaled)
+        self.assertIn("font-size: 15px", scaled)
+        self.assertIn("border: 1px solid #555555", scaled)
+        self.assertIn("rgba(20, 20, 20, 170)", scaled)
+        self.assertIn("url(icon_2px.png)", scaled)
+
+    def test_config_round_trip(self):
+        tmp = tempfile.mkdtemp()
+        old_path = config.config_path
+        config.config_path = lambda: os.path.join(tmp, "config.json")
+        try:
+            self.assertEqual(config.ui_scale_preference({}), 100)
+            self.assertEqual(config.ui_scale_preference({"ui_scale": 125}), 125)
+            self.assertEqual(config.set_ui_scale_preference(132), 125)
+            self.assertEqual(config.ui_scale_preference(), 125)
+            with open(config.config_path(), encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle)["ui_scale"], 125)
+        finally:
+            config.config_path = old_path
+
+
+class ScaleLiveTests(unittest.TestCase):
+    def setUp(self):
+        self.app = app()
+        self.old = scale.current_percent()
+        scale._records.clear()
+        scale._percent = 100
+
+    def tearDown(self):
+        scale.apply_scale(self.old, self.app)
+        scale._records.clear()
+        scale._percent = self.old
+
+    def test_live_geometry_and_style_update(self):
+        holder = QWidget()
+        label = QLabel("test", holder)
+        scale.set_fixed(label, w=100, h=24)
+        scale.track_style(label, "padding: 2px 6px; color: #ffebcd;")
+        self.assertEqual(label.width(), 100)
+        self.assertEqual(label.height(), 24)
+        scale.apply_scale(150, self.app)
+        self.assertEqual(label.width(), 150)
+        self.assertEqual(label.height(), 36)
+        self.assertIn("padding: 3px 9px", label.styleSheet())
+        self.assertIn("#ffebcd", label.styleSheet())
+        holder.deleteLater()
+
+    def test_wheel_filter_consumes_ctrl_only_and_coalesces(self):
+        seen = []
+        filt = scale.WheelScaleFilter(seen.append)
+        self.app.installEventFilter(filt)
+        try:
+            def wheel(delta, mods):
+                return QWheelEvent(
+                    QPointF(10, 10), QPointF(10, 10), QPoint(0, 0),
+                    QPoint(0, delta), Qt.NoButton, mods, Qt.NoScrollPhase,
+                    False)
+            plain = wheel(120, Qt.NoModifier)
+            self.assertFalse(filt.eventFilter(None, plain))
+            ctrl = wheel(120, Qt.ControlModifier)
+            self.assertTrue(filt.eventFilter(None, ctrl))
+            self.assertTrue(ctrl.isAccepted())
+            self.assertEqual(filt._pending, 110)
+            self.assertTrue(filt.eventFilter(
+                None, wheel(120, Qt.ControlModifier)))
+            self.assertEqual(filt._pending, 125)
+            filt._flush()
+            self.assertEqual(seen, [125])
+        finally:
+            self.app.removeEventFilter(filt)
+
+
+class MainWindowScaleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = app()
+
+    def setUp(self):
+        self.old = scale.current_percent()
+        scale._percent = 100
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "config.json")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({"remember_mode": True, "mode": "recomp",
+                       "logging_enabled": False}, handle)
+        self.old_path = config.config_path
+        config.config_path = lambda: self.path
+
+    def tearDown(self):
+        config.config_path = self.old_path
+        scale.apply_scale(self.old, self.app)
+        scale._percent = self.old
+
+    def test_menu_zoom_ratio_and_contrast(self):
+        from dreamsort.ui import theme
+        from dreamsort.ui.main_window import MainWindow
+        w = MainWindow()
+        w.show()
+        self.app.processEvents()
+        try:
+            titles = [action.text().replace("&", "")
+                      for action in w.menuBar().actions()]
+            self.assertEqual(titles, ["File", "View", "Language", "Help"])
+            view_actions = [action.text() for action in
+                            w.menuBar().actions()[1].menu().actions()]
+            self.assertIn("High Contrast", view_actions)
+            self.assertNotIn("Language", view_actions)
+            lang_actions = [action.text() for action in
+                            w.language_menu.actions()]
+            self.assertIn("Simplified Chinese (chS)", lang_actions)
+            self.assertIn("Traditional Chinese (chT)", lang_actions)
+            self.assertEqual(len([a for a in w.language_menu.actions()
+                                  if a.isChecked()]), 1)
+            self.assertTrue(w.view.list_widget is not None)
+
+            w.view.splitter.setSizes([300, 300])
+            before = list(w.view.splitter.sizes())
+            w.view._status("unsaved order")
+            w._apply_ui_scale(150)
+            self.app.processEvents()
+            self.app.processEvents()
+            self.assertEqual(scale.current_percent(), 150)
+            self.assertEqual(w.view.status_label.text(), "unsaved order")
+            after = list(w.view.splitter.sizes())
+            self.assertAlmostEqual(before[0] / sum(before),
+                                   after[0] / sum(after), delta=0.05)
+            self.assertEqual(w.view.browse_btn.width(), 66)
+            self.assertEqual(w.minimumWidth() <= 800, True)
+
+            w._toggle_high_contrast(True)
+            self.assertTrue(theme.high_contrast())
+            self.assertIn("#000000", theme.build_qss(theme.tokens(), True))
+            w._toggle_high_contrast(False)
+            self.assertFalse(theme.high_contrast())
+            self.assertIn("#ffebcd", theme.build_qss(
+                theme.tokens(), False, 1.0))
+            w._reset_ui_scale()
+            self.app.processEvents()
+            self.app.processEvents()
+            self.assertEqual(scale.current_percent(), 100)
+            self.assertEqual(w.view.browse_btn.width(), 44)
+        finally:
+            w.view.shutdown(1000)
+            w.hide()
+            w.deleteLater()
+            self.app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

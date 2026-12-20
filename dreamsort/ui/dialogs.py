@@ -1,5 +1,7 @@
 # dialogs
 
+from . import scale as ui_scale
+
 import os
 import re
 import sys
@@ -107,16 +109,16 @@ class ModeSelectorDialog(QDialog):
         t = i18n.t
         self.setWindowTitle(t("dialog.mode.title"))
         self.setModal(True)
-        self.setMinimumWidth(420)
+        ui_scale.set_limits(self, min_w=420)
         self._fixed_widths = []
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 16)
-        layout.setSpacing(10)
+        ui_scale.set_margins(layout, 24, 20, 24, 16)
+        ui_scale.set_spacing(layout, 10)
 
         title = QLabel(t("dialog.mode.heading"), self)
         font = title.font()
-        font.setPointSize(13)
+        font.setPointSizeF(ui_scale.pt(13))
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
@@ -140,9 +142,9 @@ class ModeSelectorDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         self.continue_btn = QPushButton(t("dialog.common.continue"), self)
-        self.continue_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.continue_btn, min_w=120)
         self.cancel_btn = QPushButton(t("dialog.common.cancel"), self)
-        self.cancel_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.continue_btn.clicked.connect(self.accept)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.continue_btn)
@@ -187,8 +189,8 @@ class FolderPickerDialog(QDialog):
         self.selected = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 10)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 12, 12, 12, 10)
+        ui_scale.set_spacing(layout, 8)
 
         label = QLabel(caption, self)
         font = label.font()
@@ -245,22 +247,22 @@ class ImportModsDialog(QDialog):
         self.result_items = []
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         title = QLabel("Import mods from:", self)
         font = title.font()
-        font.setPointSize(10)
+        font.setPointSizeF(ui_scale.pt(10))
         font.setBold(True)
         title.setFont(font)
         layout.addWidget(title)
 
         row = QHBoxLayout()
         archives_btn = QPushButton("Archive (zip / 7z)", self)
-        archives_btn.setFixedWidth(160)
+        ui_scale.set_fixed(archives_btn, w=160)
         archives_btn.clicked.connect(self._pick_archives)
         folder_btn = QPushButton("Folder", self)
-        folder_btn.setFixedWidth(160)
+        ui_scale.set_fixed(folder_btn, w=160)
         folder_btn.clicked.connect(self._pick_folder)
         row.addWidget(archives_btn)
         row.addWidget(folder_btn)
@@ -309,8 +311,8 @@ class ImportCheatDialog(QDialog):
         self.result_body = ""
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 10)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 12, 12, 12, 10)
+        ui_scale.set_spacing(layout, 8)
 
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("Cheat name:", self), 0)
@@ -372,8 +374,8 @@ class CheatCodeDialog(QDialog):
         self.edited_content = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 10, 10, 10, 10)
+        ui_scale.set_spacing(layout, 8)
 
         self.editor = QPlainTextEdit(self)
         self.editor.setPlainText(content)
@@ -430,8 +432,8 @@ class UpdatesDialog(QDialog):
         self.resize(680, 440)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 14, 12, 14, 12)
+        ui_scale.set_spacing(layout, 8)
 
         self.head = QLabel("", self)
         self.head.setWordWrap(True)
@@ -455,7 +457,7 @@ class UpdatesDialog(QDialog):
 
         buttons = QHBoxLayout()
         self.check_btn = QPushButton("Check now", self)
-        self.check_btn.setFixedWidth(120)
+        ui_scale.set_fixed(self.check_btn, w=120)
         self.check_btn.clicked.connect(self._on_check)
         buttons.addWidget(self.check_btn)
         self.update_all_btn = QPushButton("Update all", self)
@@ -465,7 +467,7 @@ class UpdatesDialog(QDialog):
         buttons.addWidget(self.update_all_btn)
         buttons.addStretch(1)
         close_btn = QPushButton("Close", self)
-        close_btn.setFixedWidth(100)
+        ui_scale.set_fixed(close_btn, w=100)
         close_btn.clicked.connect(self.accept)
         buttons.addWidget(close_btn)
         layout.addLayout(buttons)
@@ -527,7 +529,7 @@ class UpdatesDialog(QDialog):
     def _row_widget(self, row):
         widget = QWidget(self.list)
         layout = QHBoxLayout(widget)
-        layout.setContentsMargins(8, 5, 8, 5)
+        ui_scale.set_margins(layout, 8, 5, 8, 5)
         status = row["status"]
         icon_name, color = {
             "up_to_date": ("check", Colors.RESOLVED_CONFLICT),
@@ -543,7 +545,7 @@ class UpdatesDialog(QDialog):
         mark.setToolTip(row["detail"])
         layout.addWidget(mark)
         text = QVBoxLayout()
-        text.setSpacing(2)
+        ui_scale.set_spacing(text, 2)
         name = QLabel(row["name"], widget)
         name.setStyleSheet("font-weight: bold;")
         detail = QLabel("%s  ·  %s" % (
@@ -817,14 +819,14 @@ class ScriptRiskDialog(QDialog):
         self.resize(660, 470)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         count = len(findings)
         self.head = QLabel("This mod ships %d script file%s."
                            % (count, "" if count == 1 else "s"), self)
         font = self.head.font()
-        font.setPointSize(11)
+        font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         self.head.setFont(font)
         layout.addWidget(self.head)
@@ -855,12 +857,12 @@ class ScriptRiskDialog(QDialog):
         buttons.addStretch(1)
         self.install_btn = QPushButton("Install Anyway", self)
         self.install_btn.setObjectName("primaryBtn")
-        self.install_btn.setMinimumWidth(160)
+        ui_scale.set_limits(self.install_btn, min_w=160)
         self.install_btn.setEnabled(False)
         self.install_btn.clicked.connect(self.accept)
         buttons.addWidget(self.install_btn)
         self.cancel_btn = QPushButton("Cancel", self)
-        self.cancel_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
         layout.addLayout(buttons)
@@ -901,14 +903,14 @@ class TrimmedArcDialog(QDialog):
         self.resize(660, 440)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         count = len(findings)
         self.head = QLabel("This mod ships %d trimmed archive%s."
                            % (count, "" if count == 1 else "s"), self)
         font = self.head.font()
-        font.setPointSize(11)
+        font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         self.head.setFont(font)
         layout.addWidget(self.head)
@@ -935,11 +937,11 @@ class TrimmedArcDialog(QDialog):
         buttons.addStretch(1)
         self.install_btn = QPushButton("Install Anyway", self)
         self.install_btn.setObjectName("primaryBtn")
-        self.install_btn.setMinimumWidth(160)
+        ui_scale.set_limits(self.install_btn, min_w=160)
         self.install_btn.clicked.connect(self.accept)
         buttons.addWidget(self.install_btn)
         self.cancel_btn = QPushButton("Cancel", self)
-        self.cancel_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
         layout.addLayout(buttons)
@@ -965,12 +967,12 @@ class RuleGateDialog(QDialog):
         self.resize(680, 420)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         head = QLabel("Some enabled mods are missing requirements.", self)
         font = head.font()
-        font.setPointSize(11)
+        font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         head.setFont(font)
         layout.addWidget(head)
@@ -995,11 +997,11 @@ class RuleGateDialog(QDialog):
         buttons.addStretch(1)
         self.run_btn = QPushButton("Run Anyway", self)
         self.run_btn.setObjectName("primaryBtn")
-        self.run_btn.setMinimumWidth(150)
+        ui_scale.set_limits(self.run_btn, min_w=150)
         self.run_btn.clicked.connect(self.accept)
         buttons.addWidget(self.run_btn)
         self.cancel_btn = QPushButton("Cancel", self)
-        self.cancel_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
         layout.addLayout(buttons)
@@ -1025,13 +1027,13 @@ class PackWarningDialog(QDialog):
         self.resize(680, 470)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         name = findings[0]["name"] if findings else "a known pack"
         self.head = QLabel("This looks like %s." % name, self)
         font = self.head.font()
-        font.setPointSize(11)
+        font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         self.head.setFont(font)
         layout.addWidget(self.head)
@@ -1065,11 +1067,11 @@ class PackWarningDialog(QDialog):
             self.install_btn = QPushButton("%s Anyway" % (action or "Install"),
                                            self)
             self.install_btn.setObjectName("primaryBtn")
-            self.install_btn.setMinimumWidth(160)
+            ui_scale.set_limits(self.install_btn, min_w=160)
             self.install_btn.clicked.connect(self.accept)
             buttons.addWidget(self.install_btn)
             self.cancel_btn = QPushButton("Cancel", self)
-            self.cancel_btn.setMinimumWidth(120)
+            ui_scale.set_limits(self.cancel_btn, min_w=120)
             self.cancel_btn.clicked.connect(self.reject)
             buttons.addWidget(self.cancel_btn)
             layout.addLayout(buttons)
@@ -1083,7 +1085,7 @@ class PackWarningDialog(QDialog):
             buttons.addStretch(1)
             self.close_btn = QPushButton("Close", self)
             self.close_btn.setObjectName("primaryBtn")
-            self.close_btn.setMinimumWidth(120)
+            ui_scale.set_limits(self.close_btn, min_w=120)
             self.close_btn.clicked.connect(self.accept)
             buttons.addWidget(self.close_btn)
             layout.addLayout(buttons)
@@ -1139,13 +1141,13 @@ class ExitCodeDialog(QDialog):
         self.resize(620, 330)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 14)
+        ui_scale.set_spacing(layout, 8)
 
         head = QLabel(title)
         font = head.font()
         font.setBold(True)
-        font.setPointSize(12)
+        font.setPointSizeF(ui_scale.pt(12))
         head.setFont(font)
         head.setStyleSheet(
             "color: %s; background: transparent;" % colour)
@@ -1168,10 +1170,10 @@ class ExitCodeDialog(QDialog):
         excerpt = QPlainTextEdit(self)
         font = QFont("Consolas")
         font.setStyleHint(QFont.Monospace)
-        font.setPointSize(9)
+        font.setPointSizeF(ui_scale.pt(9))
         excerpt.setFont(font)
         excerpt.setPlainText(log_excerpt)
-        excerpt.setFixedHeight(72)
+        ui_scale.set_fixed(excerpt, h=72)
         excerpt.setReadOnly(True)
         layout.addWidget(excerpt)
         layout.addStretch(1)
@@ -1186,7 +1188,7 @@ class ExitCodeDialog(QDialog):
         row.addStretch(1)
         close_btn = QPushButton(t("dialog.common.close"), self)
         close_btn.setObjectName("primaryBtn")
-        close_btn.setMinimumWidth(110)
+        ui_scale.set_limits(close_btn, min_w=110)
         close_btn.clicked.connect(self.accept)
         row.addWidget(close_btn)
         layout.addLayout(row)
@@ -1205,8 +1207,8 @@ class RecompLogDialog(QDialog):
         self.report = report
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 12)
-        layout.setSpacing(8)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
 
         self.summary = QLabel(report.get("summary", ""), self)
         self.summary.setWordWrap(True)
@@ -1250,7 +1252,7 @@ class RecompLogDialog(QDialog):
         buttons.addStretch(1)
         self.close_btn = QPushButton(t("dialog.common.close"), self)
         self.close_btn.setObjectName("primaryBtn")
-        self.close_btn.setMinimumWidth(120)
+        ui_scale.set_limits(self.close_btn, min_w=120)
         self.close_btn.clicked.connect(self.accept)
         buttons.addWidget(self.close_btn)
         layout.addLayout(buttons)
