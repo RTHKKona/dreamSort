@@ -1430,7 +1430,8 @@ class DreamSortView(QWidget):
     def _on_recomp_scanned(self, _result):
         self._scanning = False
         self._clear_unapplied()
-        self.populate_recomp_list()
+        view_state = self._capture_list_view_state()
+        self.populate_recomp_list(view_state)
         order_adjusted = self._apply_manifest_load_order()
         if order_adjusted:
             # rebuild so the read-only romFS section follows the new order
@@ -1438,7 +1439,7 @@ class DreamSortView(QWidget):
                 data = self.recomp.mods.get(clean)
                 if data is not None:
                     data["order"] = index
-            self.populate_recomp_list()
+            self.populate_recomp_list(view_state)
         if self.view_mode == "tree":
             self.populate_recomp_tree()
         status = ("Loaded %d mods, %d cheats, %d plugins, %d patches, "
@@ -1480,8 +1481,42 @@ class DreamSortView(QWidget):
         self._pack_finding = None
         self._refresh_pack_sign()
 
+    def _capture_list_view_state(self):
+        sections = {}
+        for widget in getattr(self.list_widget, "_items", ()):
+            if isinstance(widget, CollapsibleSection):
+                sections[widget.title_text] = bool(widget.collapsed)
+        bar = self.list_scroll.verticalScrollBar()
+        maximum = bar.maximum()
+        return {
+            "sections": sections,
+            "scroll": bar.value(),
+            "bottom": bool(maximum > 0 and bar.value() >= maximum),
+        }
+
+    def _restore_list_view_state(self, state):
+        if not state or not state.get("sections"):
+            return
+
+        def apply_scroll():
+            try:
+                bar = self.list_scroll.verticalScrollBar()
+            except RuntimeError:
+                return
+            target = (bar.maximum() if state.get("bottom")
+                      else state.get("scroll", 0))
+            bar.setValue(max(0, min(int(target), bar.maximum())))
+
+        self.list_widget._layout.activate()
+        self.list_widget.adjustSize()
+        apply_scroll()
+        QTimer.singleShot(0, apply_scroll)
+
     # populate (ryujinx)
-    def populate_mod_list(self):
+    def populate_mod_list(self, keep_state=None):
+        view_state = (self._capture_list_view_state()
+                      if keep_state is None else keep_state)
+        section_states = view_state.get("sections", {})
         self.list_widget.clear_items()
         self.mod_section = None
         self.mod_rows = {}
@@ -1504,8 +1539,10 @@ class DreamSortView(QWidget):
             return not mod_name.startswith("~")
 
         # orderable stack, in the order the loader reads
+        mods_title = "Mods (%d)" % len(romfs_mods)
         mods_section = CollapsibleSection(
-            "Mods (%d)" % len(romfs_mods), body=ModListWidget())
+            mods_title, collapsed=section_states.get(mods_title, False),
+            body=ModListWidget())
         mods_section.body.dropPaths.connect(self._on_paths_dropped)
         mods_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
@@ -1562,8 +1599,10 @@ class DreamSortView(QWidget):
         # cheats: the recomp's plugin row look, one indent per cheat
         cheat_mods = [m for m in all_mods if m in analyzer.cheat_only_mods]
         if cheat_mods or self.mode == "ryujinx":
+            cheats_title = "Cheats (%d)" % len(cheat_mods)
             cheats_section = CollapsibleSection(
-                "Cheats (%d)" % len(cheat_mods), body=ModListWidget())
+                cheats_title, collapsed=section_states.get(cheats_title, False),
+                body=ModListWidget())
             cheats_section.body.dropPaths.connect(self._on_paths_dropped)
             for mod_name in cheat_mods:
                 row = ChildRow(mod_name, analyzer.strip_prefix(mod_name))
@@ -1576,17 +1615,20 @@ class DreamSortView(QWidget):
             self.list_widget.add_item(cheats_section)
 
         if self.mode == "eden":
-            self._populate_eden_cheats(analyzer)
+            self._populate_eden_cheats(analyzer, section_states)
 
         self._renumber_mod_rows()
+        self._restore_list_view_state(view_state)
 
-    def _populate_eden_cheats(self, analyzer):
+    def _populate_eden_cheats(self, analyzer, section_states=None):
         # one folder per cheat
         self.eden_cheat_rows = {}
         states = analyzer.cheat_states()
         self.eden_cheat_states = dict(states)
+        title = "Cheats (%d)" % len(states)
         section = CollapsibleSection(
-            "Cheats (%d)" % len(states), body=ModListWidget())
+            title, collapsed=(section_states or {}).get(title, False),
+            body=ModListWidget())
         section.body.dropPaths.connect(self._on_paths_dropped)
         for name, enabled in states.items():
             row = FileRow(name, "  \u2514 " + name, checked=enabled)
@@ -2204,7 +2246,10 @@ class DreamSortView(QWidget):
         return True
 
     # populate (recomp)
-    def populate_recomp_list(self):
+    def populate_recomp_list(self, keep_state=None):
+        view_state = (self._capture_list_view_state()
+                      if keep_state is None else keep_state)
+        section_states = view_state.get("sections", {})
         self.list_widget.clear_items()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
@@ -2225,8 +2270,10 @@ class DreamSortView(QWidget):
         ordered = analyzer.get_ordered_mods()
 
         # every mod takes part in the load order, plugin-only ones included
+        order_title = "Mods (%d)" % len(ordered)
         order_section = CollapsibleSection(
-            "Mods (%d)" % len(ordered), body=ModListWidget())
+            order_title, collapsed=section_states.get(order_title, False),
+            body=ModListWidget())
         order_section.body.dropPaths.connect(self._on_paths_dropped)
         order_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
@@ -2248,8 +2295,9 @@ class DreamSortView(QWidget):
 
         # romfs mods, a read-only view of the list above
         romfs_mods = [(n, d) for n, d in ordered if d.get("has_romfs")]
+        romfs_title = "romFS Mods (%d)" % len(romfs_mods)
         romfs_section = CollapsibleSection(
-            "romFS Mods (%d)" % len(romfs_mods), collapsed=True,
+            romfs_title, collapsed=section_states.get(romfs_title, True),
             body=ModListWidget())
         romfs_section.body.dropPaths.connect(self._on_paths_dropped)
         romfs_section.body.reorderRequested.connect(
@@ -2264,8 +2312,10 @@ class DreamSortView(QWidget):
         self.recomp_romfs_section = romfs_section
 
         # forge plugins
+        plugins_title = "Forge Plugins (%d)" % len(analyzer.plugins)
         plugins_section = CollapsibleSection(
-            "Forge Plugins (%d)" % len(analyzer.plugins), body=ModListWidget())
+            plugins_title, collapsed=section_states.get(plugins_title, False),
+            body=ModListWidget())
         plugins_section.body.dropPaths.connect(self._on_paths_dropped)
         for entry in analyzer.plugins:
             key = (entry["mod"], entry["rel_path"])
@@ -2288,8 +2338,10 @@ class DreamSortView(QWidget):
         self.list_widget.add_item(plugins_section)
 
         # exefs patches
+        patches_title = "Exefs Patches (%d)" % len(analyzer.patches)
         patches_section = CollapsibleSection(
-            "Exefs Patches (%d)" % len(analyzer.patches), body=ModListWidget())
+            patches_title, collapsed=section_states.get(patches_title, False),
+            body=ModListWidget())
         patches_section.body.dropPaths.connect(self._on_paths_dropped)
         for entry in analyzer.patches:
             key = (entry["mod"], entry["rel_path"])
@@ -2313,8 +2365,10 @@ class DreamSortView(QWidget):
         self.list_widget.add_item(patches_section)
 
         # cheats
+        cheats_title = "Cheats (%d)" % len(analyzer.cheats)
         cheats_section = CollapsibleSection(
-            "Cheats (%d)" % len(analyzer.cheats), body=ModListWidget())
+            cheats_title, collapsed=section_states.get(cheats_title, False),
+            body=ModListWidget())
         cheats_section.body.dropPaths.connect(self._on_paths_dropped)
         for clean_name in sorted(analyzer.cheats, key=lambda n: n.lower()):
             data = analyzer.cheats[clean_name]
@@ -2330,8 +2384,9 @@ class DreamSortView(QWidget):
         self.list_widget.add_item(cheats_section)
 
         # engine modules: native code for the port, never a Forge plugin
+        modules_title = "Engine Modules (%d)" % len(analyzer.modules)
         modules_section = CollapsibleSection(
-            "Engine Modules (%d)" % len(analyzer.modules),
+            modules_title, collapsed=section_states.get(modules_title, False),
             body=ModListWidget())
         modules_section.body.dropPaths.connect(self._module_drop_hint)
         for name in sorted(analyzer.modules, key=str.lower):
@@ -2359,6 +2414,7 @@ class DreamSortView(QWidget):
 
         self._recomp_recolor_all()
         self._renumber_mod_rows()
+        self._restore_list_view_state(view_state)
 
     def _empty_label(self, text):
         label = QLabel(text, self.list_widget)

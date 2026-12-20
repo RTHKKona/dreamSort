@@ -1,6 +1,8 @@
 # filtered reorder mapping and mod row drag handles
 
+import json
 import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 
@@ -11,6 +13,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from dreamsort import mod_folders
+from dreamsort.storage import config
 from dreamsort.ui import reorder
 from dreamsort.ui import theme
 from dreamsort.ui.main_window import DreamSortView
@@ -173,6 +176,62 @@ class ReorderWidgetTests(unittest.TestCase):
         self.assertEqual(romfs.order_ids(), ["A", "D", "C"])
         root.deleteLater()
         romfs.deleteLater()
+
+    def test_rescan_keeps_romfs_section_and_scroll(self):
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "config.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"logging_enabled": False}, handle)
+        old_path = config.config_path
+        config.config_path = lambda: path
+        view = DreamSortView("recomp")
+        view.run_scan = lambda: None
+        try:
+            ordered = [("Mod%02d" % i, {"enabled": True,
+                                       "has_romfs": i % 2 == 0})
+                       for i in range(30)]
+            view.recomp = SimpleNamespace(
+                get_ordered_mods=lambda: ordered,
+                plugins=[], patches=[], cheats={}, modules={},
+                engine_modules_path="", mods_path=tmp)
+            view._recomp_recolor_all = lambda: None
+            view._renumber_mod_rows = lambda: None
+            view.resize(700, 480)
+            view.show()
+            self.app.processEvents()
+            view.populate_recomp_list()
+            self.app.processEvents()
+
+            romfs = view.recomp_romfs_section
+            self.assertTrue(romfs.collapsed)
+            romfs.toggle()
+            self.app.processEvents()
+            bar = view.list_scroll.verticalScrollBar()
+            self.assertGreater(bar.maximum(), 0)
+            bar.setValue(min(romfs.y(), bar.maximum()))
+            self.app.processEvents()
+            saved = bar.value()
+            self.assertGreater(saved, 0)
+
+            view.populate_recomp_list()
+            self.app.processEvents()
+            self.assertFalse(view.recomp_romfs_section.collapsed)
+            self.assertGreater(view.list_scroll.verticalScrollBar().value(), 0)
+            self.assertEqual(view.list_scroll.verticalScrollBar().value(), saved)
+
+            # section collapse state also survives when it is the user's view
+            view.recomp_mods_section.toggle()
+            self.app.processEvents()
+            view.populate_recomp_list()
+            self.app.processEvents()
+            self.assertTrue(view.recomp_mods_section.collapsed)
+            self.assertFalse(view.recomp_romfs_section.collapsed)
+        finally:
+            config.config_path = old_path
+            view.shutdown(1000)
+            view.hide()
+            view.deleteLater()
+            self.app.processEvents()
 
 
 if __name__ == "__main__":
