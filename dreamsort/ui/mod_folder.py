@@ -5,11 +5,13 @@ from . import scale as ui_scale
 from PySide6.QtCore import QMimeData, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
+    QVBoxLayout, QWidget,
 )
 
 from .dnd import FOLDER_MIME
 from .mod_list import ModListWidget
+from .mod_row import drag_ghost_pixmap
 from .theme import token
 
 
@@ -59,6 +61,7 @@ class ModFolderHeader(QFrame):
         self.folder_id = folder_id
         self._name = name
         self.edit = None
+        self._drag_origin = None
         self.setObjectName("folderRow")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setProperty("dropTarget", False)
@@ -155,6 +158,16 @@ class ModFolderHeader(QFrame):
         self._name = name
         self.name_label.setText(name)
 
+    def _set_dragging(self, active):
+        value = "true" if active else "false"
+        if self.property("dragging") == value:
+            return
+        self.setProperty("dragging", value)
+        style = self.style()
+        style.unpolish(self)
+        style.polish(self)
+        self.update()
+
     # events
     def _on_handle(self, pos):
         return self.handle.geometry().contains(pos)
@@ -171,13 +184,31 @@ class ModFolderHeader(QFrame):
         if event.button() == Qt.LeftButton:
             pos = event.position().toPoint()
             if self._on_handle(pos):
-                self._start_drag()
+                self._drag_origin = event.globalPosition().toPoint()
                 event.accept()
                 return
             self.clicked.emit(self.folder_id)
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_origin is not None and event.buttons() & Qt.LeftButton:
+            moved = (event.globalPosition().toPoint() - self._drag_origin
+                     ).manhattanLength()
+            if moved >= QApplication.startDragDistance():
+                self._drag_origin = None
+                self._start_drag()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._drag_origin is not None:
+            self._drag_origin = None
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton and self.edit is None:
@@ -192,10 +223,19 @@ class ModFolderHeader(QFrame):
         mime.setData(FOLDER_MIME, str(self.folder_id).encode("utf-8"))
         mime.setText(self._name)
         drag.setMimeData(mime)
-        pixmap = self.grab()
+        pixmap = drag_ghost_pixmap(
+            self._name, self.name_label.font(),
+            device_pixel_ratio=self.devicePixelRatioF())
         drag.setPixmap(pixmap)
         drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
-        drag.exec(Qt.MoveAction)
+        self._set_dragging(True)
+        try:
+            drag.exec(Qt.MoveAction)
+        finally:
+            try:
+                self._set_dragging(False)
+            except RuntimeError:
+                pass
 
 
 class ModFolderItem(QWidget):

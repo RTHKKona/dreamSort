@@ -184,6 +184,17 @@ QFrame#modRow[variant="child"][selected="true"] QLabel#modName {
     color: #d1b66b;
     font-weight: bold;
 }
+/* source row stays in place as a muted dashed placeholder while dragging */
+QFrame#modRow[dragging="true"],
+QFrame#modRow[selected="true"][dragging="true"] {
+    background: $rowBg;
+    border: 2px dashed $border;
+}
+QFrame#modRow[dragging="true"] QLabel#modName,
+QFrame#modRow[dragging="true"] QLabel#modIndex,
+QFrame#modRow[dragging="true"] QLabel#dragHandle {
+    color: $textMuted;
+}
 
 /* user folders: a header row over a nested stack */
 QFrame#folderRow {
@@ -195,6 +206,15 @@ QFrame#folderRow:hover { background: #424242; }
 QFrame#folderRow[dropTarget="true"] {
     background: $selectedRow;
     border-color: $selectedBorder;
+}
+QFrame#folderRow[dragging="true"] {
+    background: $sectionRowBg;
+    border: 2px dashed $border;
+}
+QFrame#folderRow[dragging="true"] QLabel#folderName,
+QFrame#folderRow[dragging="true"] QLabel#folderCount,
+QFrame#folderRow[dragging="true"] QLabel#folderArrow {
+    color: $textMuted;
 }
 QLabel#folderName { background: transparent; font-weight: bold; }
 QLabel#folderCount, QLabel#folderArrow { background: transparent; color: $textMuted; }
@@ -248,7 +268,7 @@ QLabel#listHeader {
     padding: 4px 8px;
     font-weight: bold;
 }
-QLabel#dropIndicator { background: $selectedBar; border-radius: 1px; }
+QFrame#dropIndicator { background: $selectedBar; border-radius: 2px; }
 
 /* ---- buttons: a visible edge, and a ring only when tabbing in ---- */
 QPushButton {
@@ -501,6 +521,12 @@ QLabel#modIndex, QLabel#dragHandle, QLabel#fieldLabel,
 QFrame#modRow[variant="section"] QLabel#modName { color: #ffffff; }
 QFrame#folderRow { background: #2a2a2a; border-color: #bdbdbd; }
 QFrame#folderRow[dropTarget="true"] { background: $selectedRow; border-color: #ffffff; }
+QFrame#modRow[dragging="true"],
+QFrame#modRow[selected="true"][dragging="true"],
+QFrame#folderRow[dragging="true"] {
+    background: #2a2a2a;
+    border: 2px dashed #ffffff;
+}
 QLabel#folderName, QLabel#folderCount, QLabel#folderArrow { color: #ffffff; }
 QLabel#chip[kind="muted"] { background: #c8c8c8; color: #000000; }
 

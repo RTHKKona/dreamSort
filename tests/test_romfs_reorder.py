@@ -6,13 +6,16 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from dreamsort import mod_folders
 from dreamsort.ui import reorder
+from dreamsort.ui import theme
 from dreamsort.ui.main_window import DreamSortView
 from dreamsort.ui.mod_list import ModListWidget
-from dreamsort.ui.mod_row import ModRow
+from dreamsort.ui.mod_row import ModRow, drag_ghost_pixmap
 
 
 class ReorderProjectionTests(unittest.TestCase):
@@ -81,6 +84,71 @@ class ReorderWidgetTests(unittest.TestCase):
         self.assertIsNone(pinned.handle)
         movable.deleteLater()
         pinned.deleteLater()
+
+    def test_drag_starts_after_threshold_and_uses_compact_ghost(self):
+        row = ModRow("a", "Alpha", checkbox=True, draggable=True)
+        row.resize(320, max(30, row.sizeHint().height()))
+        row.show()
+        self.app.processEvents()
+        calls = []
+        row._start_drag = lambda: calls.append(1)
+        press_pos = row.handle.geometry().center()
+        press = QMouseEvent(
+            QEvent.MouseButtonPress, QPointF(press_pos),
+            QPointF(row.mapToGlobal(press_pos)), Qt.LeftButton,
+            Qt.LeftButton, Qt.NoModifier)
+        row.mousePressEvent(press)
+        self.assertEqual(calls, [])
+        self.assertIsNotNone(row._drag_origin)
+        move_pos = press_pos - QPoint(30, 0)
+        move = QMouseEvent(
+            QEvent.MouseMove, QPointF(move_pos),
+            QPointF(row.mapToGlobal(move_pos)), Qt.NoButton,
+            Qt.LeftButton, Qt.NoModifier)
+        row.mouseMoveEvent(move)
+        self.assertEqual(calls, [1])
+        self.assertIsNone(row._drag_origin)
+
+        pixmap = drag_ghost_pixmap(
+            "A very long mod name " * 8, row.name_label.font(),
+            max_width=180, device_pixel_ratio=1.0)
+        self.assertFalse(pixmap.isNull())
+        self.assertLessEqual(pixmap.width(), 182)
+        self.assertGreater(pixmap.height(), 0)
+        image = pixmap.toImage()
+        self.assertGreater(image.pixelColor(
+            max(1, image.width() // 2), image.height() // 2).alpha(), 0)
+
+        row._set_dragging(True)
+        self.assertEqual(row.property("dragging"), "true")
+        row._set_dragging(False)
+        self.assertEqual(row.property("dragging"), "false")
+        self.assertIn("QFrame#dropIndicator",
+                      theme.build_qss(theme.tokens(), False))
+
+        idle = ModRow("b", "Beta", checkbox=True, draggable=True)
+        idle.resize(320, max(30, idle.sizeHint().height()))
+        idle.show()
+        self.app.processEvents()
+        idle_calls = []
+        idle._start_drag = lambda: idle_calls.append(1)
+        pos = idle.handle.geometry().center()
+        idle.mousePressEvent(QMouseEvent(
+            QEvent.MouseButtonPress, QPointF(pos),
+            QPointF(idle.mapToGlobal(pos)), Qt.LeftButton,
+            Qt.LeftButton, Qt.NoModifier))
+        idle.mouseReleaseEvent(QMouseEvent(
+            QEvent.MouseButtonRelease, QPointF(pos),
+            QPointF(idle.mapToGlobal(pos)), Qt.LeftButton,
+            Qt.NoButton, Qt.NoModifier))
+        self.assertIsNone(idle._drag_origin)
+        idle.mouseMoveEvent(QMouseEvent(
+            QEvent.MouseMove, QPointF(pos - QPoint(30, 0)),
+            QPointF(idle.mapToGlobal(pos - QPoint(30, 0))), Qt.NoButton,
+            Qt.LeftButton, Qt.NoModifier))
+        self.assertEqual(idle_calls, [])
+        row.deleteLater()
+        idle.deleteLater()
 
     def test_visible_reorder_updates_both_sections(self):
         root = self.make_list(["A", "B", "C", "D"])

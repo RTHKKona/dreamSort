@@ -2,15 +2,62 @@
 
 from . import scale as ui_scale
 
+import math
+
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QDrag, QPainter, QPen
+from PySide6.QtGui import (
+    QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen, QPixmap,
+)
 from PySide6.QtWidgets import (
-    QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy, QWidget,
+    QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel,
+    QSizePolicy, QWidget,
 )
 
 from ..constants import Colors
 from .dnd import MOD_ROW_MIME
 from .theme import high_contrast, token
+
+
+def drag_ghost_pixmap(text, font=None, *, max_width=280,
+                      device_pixel_ratio=1.0):
+    # compact pill under the cursor instead of a full-width duplicate row
+    dpr = max(1.0, float(device_pixel_ratio or 1.0))
+    font = font or QFont()
+    metrics = QFontMetricsF(font)
+    pad = float(ui_scale.px(10))
+    gap = float(ui_scale.px(8))
+    height = float(ui_scale.px(32))
+    glyph = "\u2261"
+    glyph_w = metrics.horizontalAdvance(glyph)
+    limit = max(float(ui_scale.px(80)), float(ui_scale.px(max_width)))
+    text_w = max(0.0, limit - pad * 2 - glyph_w - gap)
+    shown = metrics.elidedText(str(text or ""), Qt.ElideRight, text_w)
+    shown_w = metrics.horizontalAdvance(shown)
+    width = math.ceil(pad * 2 + glyph_w + gap + shown_w)
+    pixmap = QPixmap(max(1, int(math.ceil(width * dpr))),
+                     max(1, int(math.ceil(height * dpr))))
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.scale(dpr, dpr)
+    painter.setFont(font)
+    fill = QColor(token("card"))
+    fill.setAlpha(238)
+    pen = QPen(QColor(token("selectedBorder")))
+    pen.setWidthF(1.5)
+    painter.setBrush(fill)
+    painter.setPen(pen)
+    painter.drawRoundedRect(
+        QRectF(1.0, 1.0, width - 2.0, height - 2.0),
+        height / 2.0, height / 2.0)
+    baseline = (height + metrics.ascent() - metrics.descent()) / 2.0
+    painter.setPen(QColor(token("textMuted")))
+    painter.drawText(QPointF(pad, baseline), glyph)
+    painter.setPen(QColor(token("text")))
+    painter.drawText(QPointF(pad + glyph_w + gap, baseline), shown)
+    painter.end()
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
 
 
 class CheckMark(QAbstractButton):
@@ -78,6 +125,7 @@ class ModRow(QFrame):
         self.variant = variant
         self.draggable = draggable
         self._index = None
+        self._drag_origin = None
 
         self.setObjectName("modRow")
         # needed for the qss background
@@ -246,6 +294,13 @@ class ModRow(QFrame):
         painter.drawRoundedRect(
             QRectF(left, 4.0, 4.0, max(0.0, self.height() - 8.0)), 2.0, 2.0)
 
+    def _set_dragging(self, active):
+        value = "true" if active else "false"
+        if self.property("dragging") == value:
+            return
+        self.setProperty("dragging", value)
+        self._repolish()
+
     def _on_handle(self, pos) -> bool:
         if self.handle is None:
             return False
@@ -260,7 +315,7 @@ class ModRow(QFrame):
         if event.button() == Qt.LeftButton:
             pos = event.position().toPoint()
             if self.draggable and self._on_handle(pos):
-                self._start_drag()
+                self._drag_origin = event.globalPosition().toPoint()
                 event.accept()
                 return
             if event.modifiers() & Qt.ControlModifier:
@@ -271,17 +326,43 @@ class ModRow(QFrame):
             return
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event):
+        if self._drag_origin is not None and event.buttons() & Qt.LeftButton:
+            moved = (event.globalPosition().toPoint() - self._drag_origin
+                     ).manhattanLength()
+            if moved >= QApplication.startDragDistance():
+                self._drag_origin = None
+                self._start_drag()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._drag_origin is not None:
+            self._drag_origin = None
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def _start_drag(self):
-        # start a drag
         drag = QDrag(self)
         mime = QMimeData()
         mime.setData(MOD_ROW_MIME, str(self.mod_id).encode("utf-8"))
         mime.setText(self.display_name)
         drag.setMimeData(mime)
-        pixmap = self.grab()
+        pixmap = drag_ghost_pixmap(
+            self.display_name, self.name_label.font(),
+            device_pixel_ratio=self.devicePixelRatioF())
         drag.setPixmap(pixmap)
         drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
-        drag.exec(Qt.MoveAction)
+        self._set_dragging(True)
+        try:
+            drag.exec(Qt.MoveAction)
+        finally:
+            try:
+                self._set_dragging(False)
+            except RuntimeError:
+                pass
 
 
 class ChildRow(ModRow):

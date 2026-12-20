@@ -215,18 +215,18 @@ class ModListWidget(QWidget):
         if self._indicator is None:
             self._indicator = QFrame(self)
             self._indicator.setObjectName("dropIndicator")
-            ui_scale.set_fixed(self._indicator, h=2)
+            ui_scale.set_fixed(self._indicator, h=3)
             self._indicator.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         entries = self._visible_entries()
         y = None
         for start, _widget, top, _bottom in entries:
             if start >= index:
-                y = top - 3
+                y = top - 4
                 break
         if y is None:
             y = (entries[-1][3] + 3) if entries else 2
         self._indicator.setGeometry(4, max(0, int(y)),
-                                    max(10, self.width() - 8), 2)
+                                    max(10, self.width() - 8), 3)
         self._indicator.show()
         self._indicator.raise_()
 
