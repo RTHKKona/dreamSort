@@ -12,7 +12,7 @@ from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QImage,
 )
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from dreamsort.ui import download_center
 from dreamsort.ui import scale as ui_scale
@@ -259,6 +259,43 @@ class DownloadCenterCardsTest(unittest.TestCase):
             self.assertFalse(dialog.isVisible())
         dialog.dispose()
         self.pump(0.2)
+
+    def test_download_options_use_larger_default_fonts(self):
+        old_scale = ui_scale.current_percent()
+        if old_scale != 100:
+            ui_scale.apply_scale(100, self.app)
+        dialog = self.open_dialog("cards3")
+        try:
+            gb = dialog.gb_pane
+            self.assertEqual(gb.files.font().pointSizeF(), 10.5)
+            self.assertEqual(gb.file_hint.font().pointSizeF(), 10.0)
+            heading = gb.findChild(QLabel, "sectionHeading")
+            self.assertIsNotNone(heading)
+            self.assertEqual(heading.font().pointSizeF(), 11.0)
+
+            gh = dialog.gh_pane
+            gh._source = {"owner": "Fexty12573", "repo": "forge",
+                          "kind": "mod"}
+            gh._populate_options({
+                "tag": "v1",
+                "assets": [{"name": "some-mod-v1.zip", "size": 2048}],
+            })
+            self.pump(0.1)
+            role = gh.options.findChild(QLabel, "optionRole")
+            filename = gh.options.findChild(QLabel, "optionFile")
+            self.assertIsNotNone(role)
+            self.assertIsNotNone(filename)
+            self.assertEqual(role.font().pointSizeF(), 10.5)
+            self.assertEqual(filename.font().pointSizeF(), 9.5)
+            self.assertEqual(gh.file_hint.font().pointSizeF(), 10.0)
+            ui_scale.apply_scale(125, self.app)
+            self.pump(0.05)
+            self.assertEqual(gh.options.item(0).sizeHint().height(),
+                             ui_scale.px(44))
+        finally:
+            ui_scale.apply_scale(old_scale, self.app)
+            dialog.dispose()
+            self.pump(0.2)
 
     def test_seg_buttons_fit_their_bold_label(self):
         dialog = self.open_dialog("cards2")

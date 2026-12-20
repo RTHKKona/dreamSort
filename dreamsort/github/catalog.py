@@ -8,13 +8,6 @@ from ..gamebanana.policy import archive_usable
 
 BUILTIN_SOURCES = (
     {
-        "owner": "Scrimas",
-        "repo": "MHGU-Definitive-Edition",
-        "name": "MHGU Definitive Edition",
-        "kind": "mod",
-        "builtin": True,
-    },
-    {
         "owner": "Fexty12573",
         "repo": "forge",
         "name": "Forge",
@@ -26,6 +19,13 @@ BUILTIN_SOURCES = (
         "repo": "dreamSort",
         "name": "dreamSort",
         "kind": "app",
+        "builtin": True,
+    },
+    {
+        "owner": "Scrimas",
+        "repo": "MHGU-Definitive-Edition",
+        "name": "MHGU Definitive Edition",
+        "kind": "mod",
         "builtin": True,
     },
 )

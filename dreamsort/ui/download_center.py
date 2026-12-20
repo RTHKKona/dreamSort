@@ -81,8 +81,10 @@ QLabel#versionBadge {
     padding: 1px 6px; color: $textMuted; font-size: 10px;
 }
 QLabel#mutedLabel { color: $textMuted; background: transparent; }
+QLabel#optionHint { color: $textMuted; background: transparent; font-size: 10pt; }
 QLabel#sectionHeading {
     color: $sectionText; font-weight: bold; background: transparent;
+    font-size: 11pt;
 }
 QFrame#railCard {
     background: $card; border: 1px solid $cardBorder; border-radius: 8px;
@@ -104,18 +106,22 @@ QPushButton#linkBtn {
     padding: 0 4px; min-height: 0; font-size: 8pt;
 }
 QPushButton#linkBtn:hover { background: $surfaceHover; }
+QListWidget#optionFiles { font-size: 10.5pt; }
 QListWidget#optionList {
     background: $surface; border: 1px solid $border; border-radius: 8px;
-    padding: 4px;
+    padding: 4px; font-size: 10pt;
 }
 QListWidget#optionList::item { border-radius: 4px; }
 QListWidget#optionList::item:selected { background: $surfaceHover; }
-QLabel#optionRole { background: transparent; font-weight: bold; }
+QLabel#optionRole {
+    background: transparent; font-weight: bold; font-size: 10.5pt;
+}
 QLabel#optionRole[disabled="true"] { color: $textDisabled; font-weight: normal; }
-QLabel#optionFile { color: $textMuted; background: transparent; }
-QLabel#optionSize { color: $textMuted; background: transparent; }
+QLabel#optionFile { color: $textMuted; background: transparent; font-size: 9.5pt; }
+QLabel#optionSize { color: $textMuted; background: transparent; font-size: 9.5pt; }
 QLabel#optionHeader {
     color: $textMuted; background: transparent; font-weight: bold;
+    font-size: 10pt;
 }
 QLabel#dividerRule { background: $divider; }
 QScrollBar:vertical {
@@ -859,7 +865,7 @@ class GameBananaPane(QWidget):
         self._build_description_block(rail, rail_box, with_header=True)
         rail_box.addLayout(self._options_heading(rail))
         self.file_hint = QLabel("", rail)
-        self.file_hint.setObjectName("mutedLabel")
+        self.file_hint.setObjectName("optionHint")
         self.file_hint.setWordWrap(True)
         rail_box.addWidget(self.file_hint)
         rail_box.addWidget(self._build_files(rail), 0)
@@ -887,6 +893,7 @@ class GameBananaPane(QWidget):
 
     def _build_files(self, parent):
         self.files = QListWidget(parent)
+        self.files.setObjectName("optionFiles")
         self.files.setSelectionMode(QAbstractItemView.NoSelection)
         self.files.itemChanged.connect(self._update_download_state)
         self.files.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -970,6 +977,7 @@ class GameBananaPane(QWidget):
         ui_scale.set_limits(self.description, max_h=240)
         detail_layout.addWidget(self.description, 1)
         self.file_hint = QLabel("Available downloads", details)
+        self.file_hint.setObjectName("optionHint")
         detail_layout.addWidget(self.file_hint)
         detail_layout.addWidget(self._build_files(details), 2)
         splitter.addWidget(details)
@@ -1750,6 +1758,8 @@ class GitHubPane(QWidget):
         self._status_text = ""
         self._options_preferred_height = OPTIONS_HEIGHT
         self._option_rows = []
+        self._option_item_heights = []
+        ui_scale._register(self, self._update_option_heights)
         self._active_threads = []
         self._desc_collapsed = bool(prefs.get("desc_minimised", False))
         self.layout_mode = GameBananaPane._normalised_layout(
@@ -2130,7 +2140,7 @@ class GitHubPane(QWidget):
         heading.setObjectName("sectionHeading")
         rail_box.addWidget(heading)
         self.file_hint = QLabel("", rail)
-        self.file_hint.setObjectName("mutedLabel")
+        self.file_hint.setObjectName("optionHint")
         self.file_hint.setWordWrap(True)
         rail_box.addWidget(self.file_hint)
         self.options = QListWidget(rail)
@@ -2309,6 +2319,7 @@ class GitHubPane(QWidget):
     def _populate_options(self, release):
         self.options.clear()
         self._option_rows = []
+        self._option_item_heights = []
         if release is None:
             self.file_hint.setText("")
             self.file_hint.setVisible(False)
@@ -2317,7 +2328,6 @@ class GitHubPane(QWidget):
             return
         source = self._source or {}
         rows = github_catalog.release_options(release, source)
-        preferred = 12
         for row in rows:
             item = QListWidgetItem(self.options)
             widget = QWidget(self.options)
@@ -2329,8 +2339,7 @@ class GitHubPane(QWidget):
                 label = QLabel(row["title"], widget)
                 label.setObjectName("optionHeader")
                 box.addWidget(label)
-                item.setSizeHint(QSize(10, 22))
-                preferred += 22
+                self._option_item_heights.append((item, 26))
                 self.options.setItemWidget(item, widget)
                 self._option_rows.append((row, None))
                 continue
@@ -2360,18 +2369,16 @@ class GitHubPane(QWidget):
             if row.get("filename"):
                 file_label = QLabel(widget)
                 file_label.setObjectName("optionFile")
-                font = file_label.font()
-                font.setPointSize(max(font.pointSize() - 1, 7))
-                file_label.setFont(font)
+                font = ui_scale.make_font(size=9.5)
                 file_label.setText(QFontMetrics(font).elidedText(
                     row["filename"], Qt.ElideRight, 420))
                 texts.addWidget(file_label)
             box.addLayout(texts, 1)
-            item.setSizeHint(QSize(10, 38 if row.get("filename") else 26))
-            preferred += 38 if row.get("filename") else 26
+            self._option_item_heights.append(
+                (item, 44 if row.get("filename") else 30))
             self.options.setItemWidget(item, widget)
             self._option_rows.append((row, check))
-        self._options_preferred_height = max(OPTIONS_HEIGHT, min(preferred, 320))
+        self._update_option_heights()
         if (source.get("kind") or "mod") == "app":
             self.file_hint.setText("")
             self.file_hint.setVisible(False)
@@ -2390,6 +2397,19 @@ class GitHubPane(QWidget):
         self._apply_notes_state()
         self.options_changed.emit()
         QTimer.singleShot(0, self._fit_rail)
+
+    def _update_option_heights(self):
+        if self.options is None:
+            return
+        total = 12
+        for item, base in self._option_item_heights:
+            height = ui_scale.px(base)
+            item.setSizeHint(QSize(10, height))
+            total += height
+        self._options_preferred_height = max(
+            OPTIONS_HEIGHT, min(total, 320))
+        if self.options.isVisible():
+            QTimer.singleShot(0, self._fit_rail)
 
     def _options_changed(self, *_args):
         self.options_changed.emit()

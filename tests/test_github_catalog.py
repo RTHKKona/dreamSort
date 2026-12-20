@@ -258,6 +258,13 @@ class ForgeSourceTests(unittest.TestCase):
         self.assertEqual(source["kind"], "mod")
         self.assertTrue(source["builtin"])
 
+    def test_builtin_source_order_is_forge_dreamsort_de(self):
+        self.assertEqual(
+            [(source["owner"], source["repo"])
+             for source in catalog.BUILTIN_SOURCES],
+            [("Fexty12573", "forge"), ("RTHKKona", "dreamSort"),
+             ("Scrimas", "MHGU-Definitive-Edition")])
+
     def test_forge_release_offers_the_zip_as_install(self):
         release = _release(["forge-v2.0.0.zip"], tag="v2.0.0")
         rows = catalog.release_options(release, self._forge_source(),
