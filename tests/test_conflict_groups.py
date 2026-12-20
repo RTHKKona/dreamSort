@@ -6,11 +6,14 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication, QMenu
 
 from dreamsort import i18n
 from dreamsort.constants import Colors
+from dreamsort.ui import main_window as mw
 from dreamsort.ui import scale
 from dreamsort.ui.conflict_groups import (
     ConflictRow, family_key, group_resolved, plan_conflicts,
@@ -105,6 +108,34 @@ class ConflictDisclosureTests(unittest.TestCase):
         self.assertGreater(panel._body.minimumHeight(), 0)
         panel.close()
         panel.deleteLater()
+
+    def test_clear_hides_old_sheet_without_top_level_flash(self):
+        panel = DetailsPanel()
+        panel.resize(400, 300)
+        panel.show()
+        sheet = panel.sheet()
+        panel.sheet_text("old content")
+        QApplication.processEvents()
+        self.assertTrue(sheet.isVisible())
+        panel.clear()
+        self.assertFalse(sheet.isVisible())
+        self.assertFalse(sheet.isWindow())
+        panel.deleteLater()
+
+    def test_more_menu_tools_helpers_live_on_view(self):
+        for name in ("_imported_tools", "_launch_tool", "_open_tool_folder"):
+            self.assertTrue(callable(getattr(DreamSortView, name, None)), name)
+        view = DreamSortView.__new__(DreamSortView)
+        view.more_menu = QMenu()
+        view.mode = "recomp"
+        for name in ("run_scan", "open_mod_directory", "_auto_find_mods",
+                     "open_arcbarber", "clear_all_mods"):
+            setattr(view, name, lambda: None)
+        with patch.object(mw.tool_registry, "read_registry", return_value={}), \
+                patch.object(mw, "action_icon", return_value=QIcon()):
+            DreamSortView._fill_more_menu(view)
+            self.assertEqual(DreamSortView._imported_tools(view), [])
+        self.assertTrue(view.more_menu.actions())
 
     def test_rule_status_rows_builds_conflict_entries(self):
         rule = SimpleNamespace(

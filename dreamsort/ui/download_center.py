@@ -211,7 +211,7 @@ def _clear_card_rows(layout):
         entry = layout.takeAt(0)
         widget = entry.widget()
         if widget is not None:
-            widget.setParent(None)
+            widget.hide()
             widget.deleteLater()
     host = layout.parentWidget()
     if host is not None:
@@ -253,7 +253,7 @@ def _fill_card_rows(layout, host_widget, cards, columns, spacing,
             entry = layout.takeAt(0)
             widget = entry.widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()
                 old.append(widget)
         layout.setSpacing(spacing)
         rows = []
@@ -725,7 +725,7 @@ class GameBananaPane(QWidget):
     def _clear_body(self):
         if self.body is not None:
             self._body_holder.removeWidget(self.body)
-            self.body.setParent(None)
+            self.body.hide()
             self.body.deleteLater()
             self.body = None
         for name in ("cards",):
@@ -1993,7 +1993,7 @@ class GitHubPane(QWidget):
     def _clear_body(self):
         if self.body is not None:
             self._body_holder.removeWidget(self.body)
-            self.body.setParent(None)
+            self.body.hide()
             self.body.deleteLater()
             self.body = None
         self.cards = {}

@@ -713,7 +713,7 @@ class DetailsPanel(QFrame):
             item = self._layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()
                 widget.deleteLater()
         self._layout.addStretch(1)
 

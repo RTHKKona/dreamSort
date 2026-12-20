@@ -805,6 +805,37 @@ class DreamSortView(QWidget):
                        self.clear_all_mods).setToolTip(
             "Switch every mod off, then Apply Changes to save")
 
+    def _imported_tools(self):
+        tools = []
+        try:
+            registry = tool_registry.read_registry()
+        except Exception:
+            registry = {}
+        for record in registry.values():
+            if not isinstance(record, dict) or record.get("bundled"):
+                continue
+            if not record.get("entry") or not tool_registry.tool_dir(record):
+                continue
+            tools.append(record)
+        return sorted(tools, key=lambda item: str(item.get("name") or "").casefold())
+
+    def _launch_tool(self, record):
+        if not launch_tool(record):
+            dialogs.warn(self, "Tool Missing",
+                         "'%s' could not be started; its entry point is "
+                         "missing. Import it again from the Mod Downloader."
+                         % (record.get("name") or "That tool"))
+            return
+        self._status("Launched tool '%s'." % record.get("name", ""))
+
+    def _open_tool_folder(self, record):
+        folder = tool_registry.tool_dir(record)
+        if folder and os.path.isdir(folder):
+            open_in_file_explorer(folder)
+        else:
+            dialogs.warn(self, "Not Found", "Tool folder not found:\n%s"
+                         % redact_path(folder))
+
     def _legend_item(self, color, text, parent):
         holder = QWidget(parent)
         box = QHBoxLayout(holder)
@@ -1851,13 +1882,14 @@ class DreamSortView(QWidget):
         for widget in list(container._items):
             container._layout.removeWidget(widget)
             if isinstance(widget, ModRow):
+                widget.hide()
                 widget.setParent(None)
                 rows.append(widget)
                 continue
             body = getattr(widget, "body", None)
             if isinstance(body, ModListWidget):
                 rows.extend(self._detach_folder_rows(body))
-            widget.setParent(None)
+            widget.hide()
             widget.deleteLater()
         container._items = []
         container.rows = {}
@@ -1907,6 +1939,7 @@ class DreamSortView(QWidget):
                 row = by_id.get(entry["mod_id"])
                 if row is not None:
                     target.add_row(row)
+                    row.show()
 
     def _folder_item(self, folder_id):
         container = self._reorder_container()
@@ -7200,38 +7233,6 @@ class MainWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
-    def _imported_tools(self):
-        tools = []
-        try:
-            registry = tool_registry.read_registry()
-        except Exception:
-            registry = {}
-        for record in registry.values():
-            if not isinstance(record, dict) or record.get("bundled"):
-                continue
-            if not record.get("entry") or not tool_registry.tool_dir(record):
-                continue
-            tools.append(record)
-        return sorted(tools, key=lambda item: str(item.get("name") or "").casefold())
-
-    def _launch_tool(self, record):
-        if not launch_tool(record):
-            dialogs.warn(self, "Tool Missing",
-                         "'%s' could not be started; its entry point is "
-                         "missing. Import it again from the Mod Downloader."
-                         % (record.get("name") or "That tool"))
-            return
-        if self.view is not None:
-            self.view._status("Launched tool '%s'." % record.get("name", ""))
-
-    def _open_tool_folder(self, record):
-        folder = tool_registry.tool_dir(record)
-        if folder and os.path.isdir(folder):
-            open_in_file_explorer(folder)
-        else:
-            dialogs.warn(self, "Not Found", "Tool folder not found:\n%s"
-                         % redact_path(folder))
-
     def _toggle_file_logging(self, checked):
         app_logging.set_enabled(checked)
         if self.view is not None:
@@ -7419,8 +7420,8 @@ class MainWindow(QMainWindow):
         app_logging.info("Building view: mode=%s", mode)
         old = self.view
         if old is not None:
-            old.setParent(None)
             old.hide()
+            old.setParent(None)
             if old.shutdown(5000):
                 old.deleteLater()
             else:

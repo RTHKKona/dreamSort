@@ -65,7 +65,7 @@ class ModListWidget(QWidget):
     def clear_items(self):
         for widget in self._items:
             self._layout.removeWidget(widget)
-            widget.setParent(None)
+            widget.hide()
             widget.deleteLater()
         self._items = []
         self.rows = {}
@@ -80,7 +80,7 @@ class ModListWidget(QWidget):
         self._layout.removeWidget(row)
         self.rows.pop(row.mod_id, None)
         if delete:
-            row.setParent(None)
+            row.hide()
             row.deleteLater()
         return True
 
