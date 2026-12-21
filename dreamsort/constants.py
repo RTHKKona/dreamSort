@@ -1,6 +1,6 @@
 # colors
 
-VERSION = "v7.6.7"
+VERSION = "v7.7.0"
 
 class Colors:
     # base
