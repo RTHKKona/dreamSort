@@ -1435,8 +1435,8 @@ class DreamSortView(QWidget):
         self.populate_recomp_list(view_state)
         order_adjusted = self._apply_manifest_load_order()
         if order_adjusted:
-            # rebuild so the read-only romFS section follows the new order
-            for index, clean in enumerate(self._recomp_order_ids()):
+            # rebuild so both sections follow the adjusted order
+            for index, clean in enumerate(self._recomp_load_order_ids()):
                 data = self.recomp.mods.get(clean)
                 if data is not None:
                     data["order"] = index
@@ -1834,15 +1834,7 @@ class DreamSortView(QWidget):
         return [row.mod_id for row in self._list_rows()
                 if row.checkbox is not None]
 
-    def _apply_manifest_load_order(self):
-        # load_after/load_before reorder enabled rows only, other rows stay put
-        container = self._reorder_container()
-        if container is None or self.current_state == "working":
-            return False
-        ids = container.order_ids()
-        if len(ids) < 2:
-            return False
-        _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
+    def _manifest_sorted_ids(self, ids, rules, aliases):
         canon = [aliases.get(mod_id, mod_id) for mod_id in ids]
         enabled = {canon[index] for index, mod_id in enumerate(ids)
                    if self._is_mod_enabled(mod_id)}
@@ -1851,18 +1843,101 @@ class DreamSortView(QWidget):
         by_id = {}
         for mod_id, key in zip(ids, canon):
             by_id.setdefault(key, []).append(mod_id)
-        new_ids = [by_id[key].pop(0) for key in ordered if by_id.get(key)]
-        if new_ids != ids:
-            state = self._folder_state()
-            if state["folders"]:
-                projected = mod_folders.project_flat_order(state, new_ids)
-                if projected is None:
-                    self._status("Load order rules cross the current folders; "
-                                 "move the affected mods into one folder.")
-                    return False
-                return self._apply_flat_order(container, projected)
-            return container.reorder_to(new_ids)
-        return False
+        return [by_id[key].pop(0) for key in ordered if by_id.get(key)]
+
+    def _merged_load_order(self, content_ids, plugin_ids, rules, aliases):
+        # keep both section orders; pull plugin deps ahead of dependents
+        if not content_ids or not plugin_ids:
+            return list(content_ids) + list(plugin_ids)
+
+        def canon(mod_id):
+            return aliases.get(mod_id, mod_id)
+
+        plugin_canon = [canon(mod_id) for mod_id in plugin_ids]
+        plugin_enabled = {
+            key for mod_id, key in zip(plugin_ids, plugin_canon)
+            if self._is_mod_enabled(mod_id)}
+
+        content_canon = {}
+        content_enabled = set()
+        for mod_id in content_ids:
+            key = canon(mod_id)
+            content_canon[mod_id] = key
+            if self._is_mod_enabled(mod_id):
+                content_enabled.add(key)
+        required = {}
+        for mod_id in content_ids:
+            key = content_canon[mod_id]
+            rule = rules.get(key) if key in content_enabled else None
+            if not rule:
+                continue
+            for ref in rule.load_after:
+                target = aliases.get(ref, ref)
+                if target in plugin_enabled:
+                    required.setdefault(key, set()).add(target)
+        for mod_id, key in zip(plugin_ids, plugin_canon):
+            rule = rules.get(key) if key in plugin_enabled else None
+            if not rule:
+                continue
+            for ref in rule.load_before:
+                target = aliases.get(ref, ref)
+                if target in content_enabled:
+                    required.setdefault(target, set()).add(key)
+        if not required:
+            return list(content_ids) + list(plugin_ids)
+
+        remaining = list(plugin_ids)
+        out = []
+        for mod_id in content_ids:
+            key = content_canon[mod_id]
+            need = required.get(key) if key in content_enabled else None
+            if need:
+                last = -1
+                for index, pid in enumerate(remaining):
+                    if canon(pid) in need:
+                        last = index
+                if last >= 0:
+                    out.extend(remaining[:last + 1])
+                    remaining = remaining[last + 1:]
+            out.append(mod_id)
+        out.extend(remaining)
+        return out
+
+    def _apply_manifest_load_order(self):
+        # load_after/load_before reorder enabled rows only, other rows stay put
+        container = self._reorder_container()
+        if container is None or self.current_state == "working":
+            return False
+        ids = container.order_ids()
+        plugin_section = (getattr(self, "recomp_plugin_mods_section", None)
+                          if self.mode == "recomp" else None)
+        plugin_ids = (plugin_section.body.order_ids()
+                      if plugin_section is not None else [])
+        if len(ids) < 2 and len(plugin_ids) < 2:
+            return False
+        _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
+        changed = False
+        if len(ids) >= 2:
+            new_ids = self._manifest_sorted_ids(ids, rules, aliases)
+            if new_ids != ids:
+                state = self._folder_state()
+                if state["folders"]:
+                    projected = mod_folders.project_flat_order(state, new_ids)
+                    if projected is None:
+                        self._status("Load order rules cross the current "
+                                     "folders; move the affected mods into "
+                                     "one folder.")
+                        return False
+                    changed = self._apply_flat_order(container, projected)
+                else:
+                    changed = container.reorder_to(new_ids)
+        if len(plugin_ids) >= 2:
+            new_plugin_ids = self._manifest_sorted_ids(
+                plugin_ids, rules, aliases)
+            if new_plugin_ids != plugin_ids:
+                plugin_section.body.reorder_to(new_plugin_ids)
+                changed = True
+        return changed
 
     def _load_numbers(self):
         # numbers only for loadable mods
@@ -2280,10 +2355,8 @@ class DreamSortView(QWidget):
         analyzer = self.recomp
         all_mods = analyzer.get_ordered_mods()
         ordered = [(n, d) for n, d in all_mods if d.get("orderable", True)]
-        plugin_mods = sorted(
-            [(n, d) for n, d in all_mods
-             if not d.get("orderable", True)],
-            key=lambda item: (item[0].lower(), item[0]))
+        plugin_mods = [(n, d) for n, d in all_mods
+                       if not d.get("orderable", True)]
 
         # orderable content mods carry the load order; bundled plugins ride along
         order_title = "Mods (%d)" % len(ordered)
@@ -2327,7 +2400,7 @@ class DreamSortView(QWidget):
         self.list_widget.add_item(romfs_section)
         self.recomp_romfs_section = romfs_section
 
-        # plugin-only mods: still toggleable, but outside the load order
+        # plugin-only mods stay toggleable and load at the tail in rule order
         plugin_title = "Plugin Mods (%d)" % len(plugin_mods)
         plugin_section = CollapsibleSection(
             plugin_title, collapsed=section_states.get(plugin_title, False),
@@ -2470,9 +2543,9 @@ class DreamSortView(QWidget):
                          variant=variant, draggable=draggable)
             if variant == "plugin":
                 row.setToolTip(
-                    "Plugin-only mod. It does not take part in load "
-                    "ordering; its .nro files stay listed under Forge "
-                    "Plugins and can be toggled there.")
+                    "Plugin-only mod. It follows manifest load rules and otherwise "
+                    "loads after content mods; its .nro files stay "
+                    "listed under Forge Plugins and can be toggled there.")
             row.set_mod_enabled(bool(data.get("enabled", True)))
             if primary:
                 row.toggled.connect(self._recomp_mod_toggled)
@@ -2522,8 +2595,7 @@ class DreamSortView(QWidget):
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
-        order_adjusted = (self._apply_manifest_load_order()
-                          if self._is_recomp_orderable(mod_id) else False)
+        order_adjusted = self._apply_manifest_load_order()
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         if self.view_mode == "tree":
@@ -2587,6 +2659,14 @@ class DreamSortView(QWidget):
             (mid for mid, data in mods.items()
              if not data.get("orderable", True)),
             key=lambda name: (name.lower(), name))
+
+    def _recomp_load_order_ids(self):
+        content_ids = self._recomp_order_ids()
+        plugin_ids = self._recomp_plugin_mod_ids()
+        if not content_ids or not plugin_ids:
+            return content_ids + plugin_ids
+        _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
+        return self._merged_load_order(content_ids, plugin_ids, rules, aliases)
 
     def _recomp_enabled(self, mod_id):
         return bool(self.mod_enabled.get(mod_id, True))
@@ -3782,7 +3862,8 @@ class DreamSortView(QWidget):
             + order + [("Load order", self._load_order_text(rule), {})])
         if not data.get("orderable", True):
             self.details.sheet_text(
-                "Plugin-only mods load outside the mod order.",
+                "Plugin-only mods follow manifest load rules and otherwise "
+                "load after content mods.",
                 top=4, colour=Colors.TEXT_MUTED, wrap=True)
 
         contents = []
@@ -5870,7 +5951,7 @@ class DreamSortView(QWidget):
         if rule_notes is None:
             return
 
-        ordered_mods = list(self._recomp_order_ids())
+        ordered_mods = list(self._recomp_load_order_ids())
         all_mod_ids = list(getattr(self.recomp, "mods", {}) or {})
         for mod_id in self._recomp_plugin_mod_ids():
             if mod_id not in all_mod_ids:
@@ -5906,7 +5987,7 @@ class DreamSortView(QWidget):
                  "Enabled engine modules: %d\n\n"
                  "This will:\n"
                  "  \u2022 write mods/load_order.txt (native settings-menu format; "
-                 "plugin-only mods follow content mods)\n"
+                 "plugin-only mods follow manifest load rules)\n"
                  "  \u2022 write engine_modules/enabled.txt (module load list)\n"
                  "  \u2022 rename cheat .txt files with '_' to match their state\n"
                  "  \u2022 move patches/plugins into/out of a 'disabled/' subfolder\n"
@@ -6791,8 +6872,8 @@ class DreamSortView(QWidget):
         installed = {aliases.get(identity, identity) for identity in installed}
         enabled = {aliases.get(identity, identity) for identity in enabled}
         order = self._order_ids()
-        if self.mode == "recomp" and hasattr(self, "_recomp_order_ids"):
-            order = self._recomp_order_ids()
+        if self.mode == "recomp" and hasattr(self, "_recomp_load_order_ids"):
+            order = self._recomp_load_order_ids()
         return rules_resolver.validate(installed, enabled, rules, aliases,
                                        order)
 

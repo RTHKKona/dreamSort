@@ -21,6 +21,10 @@ MAX_GENERIC = 3
 _TIMESTAMP = re.compile(r"^\s*(?:\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s*)?")
 _HEADER = re.compile(r"^MHGU Recomp\b")
 _TAG = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
+# some plugin runtimes tag their startup ready banner as ERROR
+_FORGE_READY_OK = re.compile(
+    r"^\[forge\]\s*\[ERROR\]\s+\[[^\]]+\]\s+ready:\s+signatures OK\s*$",
+    re.I)
 
 
 class Rule:
@@ -243,6 +247,8 @@ def match_line(raw_line, line_number=0):
     tag_match = _TAG.match(stripped)
     if tag_match:
         tag = tag_match.group(1).strip().lower()
+        if tag == "forge" and _FORGE_READY_OK.match(stripped):
+            return None
         rules = _TAG_RULES.get(tag)
         if rules is not None:
             for rule in rules:

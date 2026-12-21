@@ -94,6 +94,8 @@ class RuleTests(unittest.TestCase):
         self.assertIsNone(recomp_log.match_line(
             _line("forge", "[INFO] plugin Fancy loaded")))
         self.assertIsNone(recomp_log.match_line(
+            _line("forge", "[ERROR] [crown] ready: signatures OK")))
+        self.assertIsNone(recomp_log.match_line(
             _line("mods", "Cool Mod: applied 12 patches")))
         self.assertIsNone(recomp_log.match_line(
             "MHGU Recomp 1.4.0"))
@@ -138,6 +140,8 @@ class RuleTests(unittest.TestCase):
                       encoding="utf-8") as handle:
                 handle.write("MHGU Recomp 1.4.0\n")
                 handle.write(_line("mods", "Good: applied 1 patch") + "\n")
+                handle.write(_line(
+                    "forge", "[ERROR] [crown] ready: signatures OK") + "\n")
             report = recomp_log.analyze(root)
             self.assertTrue(report["found"])
             self.assertEqual(report["findings"], [])

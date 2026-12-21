@@ -1,4 +1,4 @@
-# recomp plugin-only mods stay out of the load order
+# recomp plugin-only mods load at the tail in manifest order
 
 import json
 import os
@@ -269,6 +269,117 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertTrue(self.view._is_mod_enabled("PluginZeta"))
         self.assertEqual(self.view._layout_snapshot()["PluginAlpha"], False)
         self.assertEqual(self.view._layout_snapshot()["PluginZeta"], True)
+
+
+class RecompPluginRuleOrderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_kat_plugin_only_mods_order_by_manifest_and_apply(self):
+        root = make_root()
+        mods = os.path.join(root, "mods")
+        # buggy raw tail order from older builds
+        write_file(os.path.join(mods, "load_order.txt"),
+                   "KatSmithy\nBetterBox\nKatEquipmentBox\n00_KatLib\n")
+        katlib = {
+            "manifest_version": 1, "id": "katt404/katlib",
+            "version": "1.1.0", "name": "KatLib", "requires": {},
+            "load": {"after": [], "before": []},
+        }
+        smithy = {
+            "manifest_version": 1, "id": "katt404/katsmithy",
+            "version": "1.6.1", "name": "KatSmithy",
+            "requires": {"katt404/katlib": ">=1.1.0"},
+            "load": {"after": ["katt404/katlib"], "before": []},
+        }
+        box = {
+            "manifest_version": 1, "id": "katt404/katequipmentbox",
+            "version": "1.0.47", "name": "KatEquipmentBox",
+            "requires": {"katt404/katlib": ">=1.1"},
+            "load": {"after": ["katt404/katlib"], "before": []},
+        }
+        for folder, manifest, plugin in (
+                ("00_KatLib", katlib, "katlib.nro"),
+                ("KatSmithy", smithy, "katsmithy.nro"),
+                ("KatEquipmentBox", box, "katequipmentbox.nro")):
+            write_file(os.path.join(mods, folder, "manifest.json"),
+                       json.dumps(manifest))
+            write_file(os.path.join(
+                mods, folder, "romfs", "nativeNX", "plugins", plugin))
+        # fonts/strings make KatSmithy an orderable content mod
+        write_file(os.path.join(
+            mods, "KatSmithy", "romfs", "nativeNX", "KatSmithy",
+            "strings_eng.tsv"), "")
+        write_file(os.path.join(
+            mods, "BetterBox", "romfs", "nativeNX", "plugins",
+            "betterbox.nro"))
+        analyzer = RecompAnalyzer()
+        analyzer.set_root(root)
+        analyzer.scan()
+        self.assertEqual(
+            sorted(k for k, v in analyzer.mods.items()
+                   if v.get("orderable", True)), ["KatSmithy"])
+        self.assertEqual(
+            sorted(k for k, v in analyzer.mods.items()
+                   if not v.get("orderable", True)),
+            ["BetterBox", "KatEquipmentBox", "KatLib"])
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "config.json")
+        write_file(path, json.dumps({
+            "remember_mode": True, "mode": "recomp",
+            "logging_enabled": False,
+        }))
+        old_path = config.config_path
+        config.config_path = lambda: path
+        view = DreamSortView("recomp")
+        view.run_scan = lambda: None
+        view.recomp = analyzer
+        view.resize(700, 480)
+        view.show()
+        self.app.processEvents()
+        try:
+            view.populate_recomp_list()
+            self.app.processEvents()
+            self.assertEqual(
+                view.recomp_plugin_mods_section.body.order_ids(),
+                ["BetterBox", "KatEquipmentBox", "KatLib"])
+            self.assertTrue(view._apply_manifest_load_order())
+            plugin_order = view.recomp_plugin_mods_section.body.order_ids()
+            self.assertEqual(plugin_order,
+                             ["BetterBox", "KatLib", "KatEquipmentBox"])
+            self.assertEqual(
+                view._recomp_load_order_ids(),
+                ["BetterBox", "KatLib", "KatSmithy", "KatEquipmentBox"])
+            self.assertEqual(view._rule_violations(), [])
+            # scan rebuild preserves the adjusted order
+            for index, clean in enumerate(view._recomp_load_order_ids()):
+                analyzer.mods[clean]["order"] = index
+            view.populate_recomp_list()
+            self.assertEqual(
+                view.recomp_plugin_mods_section.body.order_ids(), plugin_order)
+            messages = queue.Queue()
+            analyzer.apply_changes_threaded(
+                view._recomp_load_order_ids(),
+                {name: True for name in analyzer.mods}, {}, {}, {}, messages)
+            self.assertFalse([m for m in drain(messages)
+                              if m.get("type") == "error"])
+            with open(analyzer.load_order_path, encoding="utf-8") as handle:
+                enabled = [line.strip() for line in handle
+                           if line.strip() and not line.startswith("#")]
+            self.assertEqual(
+                enabled,
+                ["BetterBox", "00_KatLib", "KatSmithy", "KatEquipmentBox"])
+            analyzer.scan()
+            for clean in ("BetterBox", "KatLib", "KatSmithy",
+                          "KatEquipmentBox"):
+                self.assertTrue(analyzer.mods[clean]["enabled"])
+        finally:
+            config.config_path = old_path
+            view.shutdown(1000)
+            view.hide()
+            view.deleteLater()
+            self.app.processEvents()
 
 
 if __name__ == "__main__":
