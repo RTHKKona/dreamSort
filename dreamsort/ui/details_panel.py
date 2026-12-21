@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .. import i18n
 from ..constants import Colors
 from ..helpers.files import open_in_file_explorer
 from .theme import token
@@ -384,12 +385,12 @@ class LocationRow(FieldCell):
         controls = []
         if on_copy:
             button = IconButton("copy")
-            button.setToolTip("Copy path")
+            button.setToolTip(i18n.t("details.copy_path"))
             button.clicked.connect(lambda _checked=False: on_copy())
             controls.append(button)
         if on_open:
             button = IconButton("folder")
-            button.setToolTip("Open folder")
+            button.setToolTip(i18n.t("details.open_folder"))
             button.clicked.connect(lambda _checked=False: on_open())
             controls.append(button)
         super().__init__(text, mono=True, elide=True, tooltip=tooltip,
@@ -781,8 +782,10 @@ class DetailsPanel(QFrame):
     def _row_valid(row):
         return row.is_valid() if isinstance(row, FieldRow) else True
 
-    def placeholder(self, text="Select a mod to see its details."):
+    def placeholder(self, text=None):
         self.clear()
+        if text is None:
+            text = i18n.t("shell.placeholder.select")
         label = QLabel(text, self._body)
         label.setStyleSheet("color: %s;" % token("textMuted"))
         label.setWordWrap(True)
@@ -867,7 +870,7 @@ class DetailsPanel(QFrame):
             return label
         short = full[:210].rsplit(" ", 1)[0].rstrip(" ,.;:") + "\u2026"
         label.setText(short)
-        toggle = QPushButton("Show more", self._body)
+        toggle = QPushButton(i18n.t("details.show_more"), self._body)
         toggle.setCursor(Qt.PointingHandCursor)
         toggle.setFlat(True)
         ui_scale.set_fixed(toggle, w=96)
@@ -878,18 +881,20 @@ class DetailsPanel(QFrame):
         def _toggle(_checked=False):
             if label.text() == short:
                 label.setText(full)
-                toggle.setText("Show less")
+                toggle.setText(i18n.t("details.show_less"))
             else:
                 label.setText(short)
-                toggle.setText("Show more")
+                toggle.setText(i18n.t("details.show_more"))
 
         toggle.clicked.connect(_toggle)
         self.add_widget(toggle)
         return label
 
     # cards
-    def card(self, rows, *, open_path=None, open_label="Open mod folder"):
+    def card(self, rows, *, open_path=None, open_label=None):
         # rows: (label, value) pairs
+        if open_label is None:
+            open_label = i18n.t("details.open_mod_folder")
         card = QFrame(self._body)
         card.setObjectName("detailsCard")
         grid = QGridLayout(card)
@@ -1130,12 +1135,15 @@ class DetailsPanel(QFrame):
         if enabled is not None:
             on = bool(enabled)
             colour = Colors.RESOLVED_CONFLICT if on else Colors.TEXT_MUTED
-            box.addWidget(Chip("Enabled" if on else "Disabled", colour,
+            box.addWidget(Chip(i18n.t("details.enabled") if on
+                               else i18n.t("details.disabled"), colour,
                                tint(colour), icon="check" if on else "cross",
                                parent=holder), 0, Qt.AlignVCenter)
         box.addStretch(1)
         if on_toggle:
-            button = QPushButton("Disable" if enabled else "Enable", holder)
+            button = QPushButton(
+                i18n.t("details.disable") if enabled else i18n.t("details.enable"),
+                holder)
             button.setFixedHeight(ui_scale.px(ACTION))
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(lambda _checked=False: on_toggle())

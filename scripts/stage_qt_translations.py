@@ -4,7 +4,7 @@ import pathlib
 import shutil
 import sys
 
-CODES = ("zh_CN", "zh_TW", "es", "fr", "de", "ko")
+CODES = ("zh_CN", "zh_TW", "es", "fr", "de", "ko", "pt_BR", "ja")
 
 
 def main():

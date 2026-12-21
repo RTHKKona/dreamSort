@@ -6,15 +6,22 @@ import json
 import sys
 from pathlib import Path
 
+CATALOG_VERSION = 2
+
 
 class Catalog:
-    def __init__(self, code: str, meta: dict, strings: dict):
+    def __init__(self, code: str, meta: dict, strings: dict, errors: dict | None = None):
         self.code = code
         self.meta = dict(meta or {})
         self.strings = dict(strings or {})
+        # v2 catalogs carry the error catalog; v1 files load without it
+        self.errors = dict(errors or {})
 
     def get(self, key):
         return self.strings.get(key)
+
+    def get_error(self, name):
+        return self.errors.get(name)
 
 
 def locales_dir() -> Path:
@@ -40,4 +47,7 @@ def load_catalog(code: str) -> Catalog:
     strings = data.get("strings")
     if not isinstance(meta, dict) or not isinstance(strings, dict):
         raise ValueError("catalog %s is missing meta or strings" % path)
-    return Catalog(code, meta, strings)
+    errors = data.get("errors", {})
+    if not isinstance(errors, dict):
+        raise ValueError("catalog %s has a non-object errors section" % path)
+    return Catalog(code, meta, strings, errors)

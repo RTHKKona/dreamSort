@@ -105,6 +105,22 @@ def _elapsed(start):
     return (time.monotonic() - start) * 1000
 
 
+def _take_relaunch_arg(args):
+    # internal: this launch replaces an instance that is shutting down
+    value = ""
+    kept = [args[0]] if args else []
+    index = 1
+    while index < len(args):
+        arg = args[index]
+        if arg == "--relaunch" and index + 1 < len(args):
+            value = args[index + 1]
+            index += 2
+            continue
+        kept.append(arg)
+        index += 1
+    return value, kept
+
+
 def _take_lang_arg(args):
     # session-only locale override; never written to config
     value = ""
@@ -125,12 +141,47 @@ def _take_lang_arg(args):
     return value, kept
 
 
+def _pid_alive(pid):
+    # true while another process still owns this pid
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x00100000, False, int(pid))
+        except Exception:
+            return False
+        if not handle:
+            return False
+        try:
+            # SYNCHRONIZE handle: WAIT_TIMEOUT means it has not exited yet
+            return kernel32.WaitForSingleObject(handle, 0) == 0x102
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _wait_for_exit(pid, timeout=15.0):
+    # let the old instance release its log, config and single-instance pipe
+    started = time.monotonic()
+    while time.monotonic() - started < timeout and _pid_alive(pid):
+        time.sleep(0.05)
+
+
 def main(argv=None):
     args = list(sys.argv if argv is None else argv)
     # helper mode: no Qt, no single-instance handling
     if "--apply-update" in args:
         from .app_update import apply_update
         return apply_update(args)
+    relaunch_pid, args = _take_relaunch_arg(args)
+    if relaunch_pid.isdigit():
+        _wait_for_exit(int(relaunch_pid))
     lang_override, args = _take_lang_arg(args)
     url = next((a for a in args[1:]
                 if a.lower().startswith(PROTO_PREFIX)

@@ -112,8 +112,7 @@ def read_config():
     except OSError as exc:
         _log("warning", "Could not move the corrupt config aside: %s", exc)
         bad_path = None
-    kept = (f"The damaged file was kept as '{os.path.basename(bad_path)}'."
-            if bad_path else "The damaged file could not be moved aside.")
+    kept_name = os.path.basename(bad_path) if bad_path else ""
 
     backup, backup_state = _parse_config_file(path + ".bak")
     _log("info", "Config backup state: %s", backup_state)
@@ -122,16 +121,12 @@ def read_config():
             write_config(backup)
         except OSError:
             pass
-        CONFIG_NOTICES.append(
-            "config.json was unreadable, so your last saved settings and "
-            f"profiles were restored from the backup.\n\n{kept}")
+        # structured notice; dialogs.show_config_notices picks the locale
+        CONFIG_NOTICES.append(("restored", kept_name))
         _log("info", "Config restored from backup: %s", path + ".bak")
         return backup
 
-    CONFIG_NOTICES.append(
-        "config.json was unreadable and no backup was available, so settings "
-        f"were reset to defaults.\n\n{kept}\nYour saved profiles may be "
-        "recoverable from that file.")
+    CONFIG_NOTICES.append(("reset", kept_name))
     _log("warning", "No usable config backup; using defaults")
     return {}
 

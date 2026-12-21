@@ -13,6 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from dreamsort.errors import ERROR_FALLBACK_KEY, ErrorCode
+from dreamsort.i18n.catalog import CATALOG_VERSION
 from dreamsort.i18n.locales import BY_CODE, SUPPORTED_LOCALES
 from dreamsort.i18n.plurals import required_categories
 
@@ -21,6 +23,11 @@ ALLOWED_TAGS = {"b", "strong", "i", "em", "br", "a"}
 
 _FIELD = re.compile(r"\{([^{}]*)\}")
 _PERCENT = re.compile(r"%(?:\([^)]+\))?[-+#0-9.*]*[sdifr]")
+
+
+def error_keys():
+    # catalog v2 keys: every coded message plus the fallback line
+    return [code.name for code in ErrorCode] + [ERROR_FALLBACK_KEY]
 
 
 def load_raw(path):
@@ -136,6 +143,42 @@ def text_units(value):
     return [value] if isinstance(value, str) else []
 
 
+def validate_errors(locale, source_raw, data, errors, warnings):
+    # v2 error section: same keys in every catalog, plain text values
+    target = data.get("errors")
+    if not isinstance(target, dict):
+        errors.append("%s: catalog v%d needs an errors object"
+                      % (locale, CATALOG_VERSION))
+        target = {}
+    source = source_raw.get("errors") if isinstance(source_raw, dict) else None
+    known = list(source) if isinstance(source, dict) and source else error_keys()
+    if locale == "en":
+        for name in error_keys():
+            value = target.get(name)
+            if not isinstance(value, str) or not value.strip():
+                errors.append("en: errors.%s is required" % name)
+        unexpected = sorted(set(target) - set(error_keys()))
+        for name in unexpected:
+            errors.append("en: unknown error key %s" % name)
+    for name, value in target.items():
+        if name not in known:
+            if locale != "en":
+                warnings.append("%s: unknown error key %s" % (locale, name))
+            continue
+        if not isinstance(value, str):
+            errors.append("%s: errors.%s: value must be text" % (locale, name))
+            continue
+        if not value.strip():
+            warnings.append("%s: untranslated error key %s" % (locale, name))
+            continue
+        if any(mark in value for mark in "%{}<>"):
+            errors.append("%s: errors.%s: plain text only, no placeholders or markup"
+                          % (locale, name))
+    for name in known:
+        if name not in target:
+            warnings.append("%s: missing error key %s" % (locale, name))
+
+
 def validate_catalog(locale, source, data, duplicates, errors, warnings):
     if duplicates:
         errors.append("%s: duplicate key(s): %s"
@@ -155,6 +198,10 @@ def validate_catalog(locale, source, data, duplicates, errors, warnings):
     elif locale in BY_CODE and meta.get("name") != BY_CODE[locale].name:
         warnings.append("%s: meta.name %r differs from registry %r"
                         % (locale, meta.get("name"), BY_CODE[locale].name))
+    if meta.get("version") != CATALOG_VERSION:
+        errors.append("%s: meta.version must be %d (got %r)"
+                      % (locale, CATALOG_VERSION, meta.get("version")))
+    validate_errors(locale, source, data, errors, warnings)
     source_strings = source.get("strings", {})
     for key, value in strings.items():
         for part in text_units(value):
@@ -207,6 +254,15 @@ def coverage(strings, source_strings):
     return done * 100.0 / len(source_strings)
 
 
+def error_coverage(errors_map, source_errors):
+    if not source_errors:
+        return 0, 0
+    done = sum(1 for key in source_errors
+               if isinstance(errors_map.get(key), str)
+               and errors_map.get(key).strip())
+    return done, len(source_errors)
+
+
 def read_catalogs():
     errors, warnings, catalogs = [], [], {}
     source_path = LOCALES_DIR / "en.json"
@@ -232,17 +288,22 @@ def read_catalogs():
 
 def check(strict=False, only=None, stream=sys.stdout):
     catalogs, errors, warnings, source_strings = read_catalogs()
+    source = catalogs.get("en", ({}, []))[0]
+    source_errors = source.get("errors", {}) if isinstance(source, dict) else {}
     print("Locale catalog coverage:", file=stream)
     for locale in ("en",) + tuple(i.code for i in SUPPORTED_LOCALES if i.code != "en"):
         entry = catalogs.get(locale)
         if not entry:
             continue
         strings = entry[0].get("strings", {}) if isinstance(entry[0], dict) else {}
+        errors_map = entry[0].get("errors", {}) if isinstance(entry[0], dict) else {}
         pct = coverage(strings, source_strings)
+        done_errors, total_errors = error_coverage(errors_map, source_errors)
         enabled = BY_CODE.get(locale) and BY_CODE[locale].enabled
-        print("  %-8s %6.1f%%  %d/%d%s" % (
+        print("  %-8s %6.1f%%  %d/%d  errors %d/%d%s" % (
             locale, pct, sum(1 for k in source_strings if strings.get(k)),
-            len(source_strings), " (enabled)" if enabled else ""), file=stream)
+            len(source_strings), done_errors, total_errors,
+            " (enabled)" if enabled else ""), file=stream)
     if only:
         errors = [e for e in errors if e.startswith(only + ":")]
         warnings = [w for w in warnings if w.startswith(only + ":")]
@@ -250,7 +311,6 @@ def check(strict=False, only=None, stream=sys.stdout):
             for locale in [only]:
                 entry = catalogs.get(locale)
                 if entry and locale in BY_CODE and BY_CODE[locale].enabled:
-                    strings = entry[0].get("strings", {}) if isinstance(entry[0], dict) else {}
                     for warning in warnings:
                         if warning.startswith(locale + ":"):
                             errors.append(warning)
@@ -259,7 +319,10 @@ def check(strict=False, only=None, stream=sys.stdout):
             locale = warning.split(":", 1)[0]
             if locale in BY_CODE and BY_CODE[locale].enabled and (
                     ": missing key " in warning or ": untranslated key " in warning
-                    or ": stale key " in warning):
+                    or ": stale key " in warning
+                    or ": missing error key " in warning
+                    or ": untranslated error key " in warning
+                    or ": unknown error key " in warning):
                 errors.append(warning)
     for warning in warnings:
         print("warning: " + warning, file=stream)
@@ -284,12 +347,15 @@ def sync_locale(locale, prune=True):
     if target_path.exists():
         target, _ = load_raw(target_path)
     else:
-        target = {"meta": {"locale": locale, "name": BY_CODE[locale].name}, "strings": {}}
+        target = {"meta": {"locale": locale, "name": BY_CODE[locale].name,
+                           "version": CATALOG_VERSION},
+                  "strings": {}, "errors": {}}
     if not isinstance(target, dict):
         target = {}
     target.setdefault("meta", {"locale": locale, "name": BY_CODE[locale].name})
     target["meta"]["locale"] = locale
     target["meta"].setdefault("name", BY_CODE[locale].name)
+    target["meta"]["version"] = CATALOG_VERSION
     strings = target.get("strings") if isinstance(target.get("strings"), dict) else {}
     source_strings = source.get("strings", {})
     merged = {}
@@ -304,19 +370,41 @@ def sync_locale(locale, prune=True):
             if key not in merged:
                 merged[key] = value
     target["strings"] = merged
-    atomic_write(target_path, target)
+    # v2 errors keep the source order; stale keys drop on prune
+    current_errors = target.get("errors") if isinstance(target.get("errors"), dict) else {}
+    source_errors = source.get("errors") if isinstance(source.get("errors"), dict) else {}
+    merged_errors = {}
+    for name, value in source_errors.items():
+        current = current_errors.get(name)
+        merged_errors[name] = current if isinstance(current, str) else ""
+    if not prune:
+        for name, value in current_errors.items():
+            if name not in merged_errors:
+                merged_errors[name] = value
+    target["errors"] = merged_errors
+    # keep meta, strings, errors in that order
+    ordered = {"meta": target["meta"], "strings": target["strings"],
+               "errors": target["errors"]}
+    for key, value in target.items():
+        if key not in ordered:
+            ordered[key] = value
+    atomic_write(target_path, ordered)
     return target_path
 
 
 def reset_key(key, locales):
+    field = "strings"
+    name = key
+    if key.startswith("errors."):
+        field, name = "errors", key[len("errors."):]
     for locale in locales:
         path = LOCALES_DIR / (locale + ".json")
         if not path.exists():
             continue
         data, _ = load_raw(path)
-        strings = data.get("strings") if isinstance(data, dict) else None
-        if isinstance(strings, dict) and key in strings:
-            strings[key] = ""
+        section = data.get(field) if isinstance(data, dict) else None
+        if isinstance(section, dict) and name in section:
+            section[name] = ""
             atomic_write(path, data)
 
 
@@ -324,12 +412,19 @@ def missing(locale, stream=sys.stdout):
     source, _ = load_raw(LOCALES_DIR / "en.json")
     target_path = LOCALES_DIR / (locale + ".json")
     strings = {}
+    errors_map = {}
     if target_path.exists():
         target, _ = load_raw(target_path)
-        strings = target.get("strings", {}) if isinstance(target, dict) else {}
+        if isinstance(target, dict):
+            strings = target.get("strings", {}) if isinstance(target.get("strings"), dict) else {}
+            errors_map = target.get("errors", {}) if isinstance(target.get("errors"), dict) else {}
     for key, value in source.get("strings", {}).items():
         if not strings.get(key):
             print("%s = %s" % (key, json.dumps(value, ensure_ascii=False)), file=stream)
+    for name, value in (source.get("errors") or {}).items():
+        if not errors_map.get(name):
+            print("errors.%s = %s" % (name, json.dumps(value, ensure_ascii=False)),
+                  file=stream)
 
 
 def main(argv=None):

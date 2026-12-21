@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 
+from .. import i18n
 from ..install.commit import is_scratch_name
 from ..storage import atomic_write_text
 from . import eden_config
@@ -40,25 +41,19 @@ class EdenAnalyzer(RyujinxAnalyzer):
         if name == self.TITLE_ID.lower():
             if parent == "load":
                 return True, "", None
-            return (False,
-                    "This is the title-id folder, but it is not under a 'load' "
-                    "folder, so Eden will not load anything from it.",
-                    None)
+            return (False, i18n.t("structure.eden.title_id"), None)
         if name == "load":
             return (False,
-                    "You selected the Eden 'load' folder. The mods live in the "
-                    "'%s' folder inside it." % self.TITLE_ID,
+                    i18n.t("structure.eden.selected_load",
+                           title_id=self.TITLE_ID),
                     os.path.join(target, self.TITLE_ID))
         if name in ("eden", "user", "contents"):
             return (False,
-                    "You selected an Eden root folder. The mods live in "
-                    "load\\%s inside it." % self.TITLE_ID,
+                    i18n.t("structure.eden.selected_root",
+                           title_id=self.TITLE_ID),
                     os.path.join(target, "load", self.TITLE_ID))
         return (False,
-                "Not a standard Eden mods folder. Expected "
-                "…\\eden\\load\\%s (installed) or "
-                "…\\eden\\user\\load\\%s (portable)."
-                % (self.TITLE_ID, self.TITLE_ID),
+                i18n.t("structure.eden.not_eden", title_id=self.TITLE_ID),
                 None)
 
     def set_mods_path(self, path):

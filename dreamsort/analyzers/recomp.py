@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 
+from .. import i18n
 from ..helpers.files import rename_prefixed_file
 from ..install.commit import is_scratch_name
 from ..rules.manifest import read_manifest
@@ -89,10 +90,7 @@ class RecompAnalyzer:
         if not target:
             return True, "", None
         if not os.path.isdir(target):
-            return (False,
-                    "That folder does not exist. Select the MHGU Recomp root "
-                    "(the folder containing mhgurecomp).",
-                    None)
+            return (False, i18n.t("structure.recomp.missing"), None)
 
         # marker check
         for name in self.EXE_NAMES:
@@ -107,24 +105,13 @@ class RecompAnalyzer:
         name = os.path.basename(target).lower()
         parent = os.path.dirname(target)
         if name == self.MODS_FOLDER:
-            return (False,
-                    "You selected the 'mods' folder. Pick its parent folder, "
-                    "which contains mhgurecomp.",
-                    parent)
+            return (False, i18n.t("structure.recomp.selected_mods"), parent)
         if name == self.CHEATS_FOLDER:
-            return (False,
-                    "You selected the 'cheats' folder. Pick the MHGU Recomp "
-                    "root folder that contains mhgurecomp and mods/.",
-                    parent)
+            return (False, i18n.t("structure.recomp.selected_cheats"), parent)
         if name == self.LEGACY_DISABLED_FOLDER:
-            return (False,
-                    "You selected the legacy 'mods_disabled' folder. Pick "
-                    "the MHGU Recomp root folder that contains mhgurecomp.",
+            return (False, i18n.t("structure.recomp.selected_disabled"),
                     parent)
-        return (False,
-                "Not an MHGU Recomp folder: mhgurecomp was not found here. "
-                "Select the folder that contains mhgurecomp, mods/ and "
-                "cheats/.", None)
+        return (False, i18n.t("structure.recomp.not_recomp"), None)
 
     def clear_root(self):
         """Drop the scanned root."""

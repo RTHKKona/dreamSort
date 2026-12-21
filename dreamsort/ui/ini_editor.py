@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from .. import i18n
 from ..constants import Colors
 from ..helpers.files import open_in_file_explorer
 from ..redact import redact_path
@@ -142,6 +143,6 @@ class IniEditorDialog(QDialog):
         try:
             atomic_write_text(self.ini_path, self.editor.toPlainText())
         except OSError as exc:
-            QMessageBox.critical(self, "Save Failed", str(exc))
+            QMessageBox.critical(self, i18n.t("error.title.save_failed"), str(exc))
             return
         self.accept()

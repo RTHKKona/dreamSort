@@ -36,6 +36,7 @@ from ..analyzers import trimmed as trimmed_arcs
 from ..analyzers import EdenAnalyzer, RecompAnalyzer, RyujinxAnalyzer
 from ..constants import Colors, VERSION
 from ..gamebanana.client import GameBananaClient
+from ..gamebanana.demo import demo_client, demo_enabled
 from ..gamebanana.links import (
     build_record, gamebanana_records, read_record, update_record, write_record,
 )
@@ -56,6 +57,7 @@ from ..gamebanana.updates import known_ids_for, pick_installable_file
 from ..gamebanana.urls import page_url, parse_link
 from ..github import records as github_records
 from ..github.client import GitHubClient, GitHubError
+from ..github.demo import github_demo_client
 from ..github.service import GitHubUpdates
 from ..github.updates import pick_asset as pick_github_asset
 from ..github.urls import parse_repo
@@ -99,6 +101,7 @@ from ..storage.config import (
     language_preference, set_language_preference,
     set_ui_scale_preference, ui_scale_preference,
 )
+from ..restart import relaunch
 from ..toolbox import registry as tool_registry
 from ..toolbox.launch import launch_tool
 from ..workers import InstallWorker, PY7ZR_SUPPORT, QueueBridge, run_in_thread, run_worker
@@ -752,16 +755,19 @@ class DreamSortView(QWidget):
         menu = self.cheat_menu
         menu.clear()
         if self.mode == "ryujinx":
-            menu.addAction(action_icon("check"), "Preview enabled.txt",
+            menu.addAction(action_icon("check"),
+                           i18n.t("menu.cheats.preview_enabled"),
                            self.preview_enabled_cheats_popup)
             menu.addSeparator()
         elif self.mode == "eden":
-            menu.addAction(action_icon("check"), "Preview Cheats",
+            menu.addAction(action_icon("check"),
+                           i18n.t("menu.cheats.preview"),
                            self.preview_enabled_cheats_popup)
             menu.addSeparator()
-        menu.addAction(action_icon("download"), "Import Cheat…",
+        menu.addAction(action_icon("download"), i18n.t("menu.cheats.import"),
                        self.import_cheat_popup)
-        menu.addAction(action_icon("ban"), "Disable All Cheats",
+        menu.addAction(action_icon("ban"),
+                       i18n.t("menu.cheats.disable_all"),
                        self.clear_all_cheats)
 
     def _fill_more_menu(self):
@@ -769,38 +775,58 @@ class DreamSortView(QWidget):
         menu = self.more_menu
         menu.clear()
         for text, icon, tip, slot in (
-                ("Scan", "scan", "Re-read the folder in the path box",
-                 self.run_scan),
-                ("Open mods folder", "folder",
-                 "Open the loaded mods folder in File Explorer",
-                 self.open_mod_directory),
-                ("Auto-Find", "find",
-                 "Search this PC for the mods folder of the current mode",
-                 self._auto_find_mods),
+                (i18n.t("menu.more.scan"), "scan",
+                 i18n.t("menu.more.scan.tip"), self.run_scan),
+                (i18n.t("menu.more.open_mods"), "folder",
+                 i18n.t("menu.more.open_mods.tip"), self.open_mod_directory),
+                (i18n.t("menu.more.autofind"), "find",
+                 i18n.t("menu.more.autofind.tip"), self._auto_find_mods),
                 ("arcBarber\u2026", "scissors",
                  "Fade, clip, trim, regrow and comb .arc mods (arcBarber v2)",
                  self.open_arcbarber)):
             menu.addAction(action_icon(icon), text, slot).setToolTip(tip)
+        # debug switch: serve the offline bootleg showcase in the downloader
+        demo = menu.addAction(action_icon("download"),
+                              i18n.t("menu.more.demo"),
+                              self._toggle_demo_catalog)
+        demo.setCheckable(True)
+        demo.setChecked(demo_enabled())
+        demo.setToolTip(i18n.t("menu.more.demo.tip"))
         menu.addSeparator()
         tools = self._imported_tools()
         if tools:
-            tools_menu = menu.addMenu("Tools")
+            tools_menu = menu.addMenu(i18n.t("menu.more.tools"))
             for record in tools:
                 action = tools_menu.addAction(
                     record.get("name") or str(record.get("tool_id") or "Tool"),
                     lambda _checked=False, item=record: self._launch_tool(item))
-                action.setToolTip("Launch %s" % (record.get("name") or "tool"))
+                action.setToolTip(i18n.t(
+                    "menu.more.launch_tip",
+                    name=record.get("name") or "tool"))
             tools_menu.addSeparator()
-            folder_menu = tools_menu.addMenu("Open tool folder")
+            folder_menu = tools_menu.addMenu(i18n.t("menu.more.tool_folder"))
             for record in tools:
                 folder_menu.addAction(
                     record.get("name") or str(record.get("tool_id") or "Tool"),
                     lambda _checked=False, item=record:
                     self._open_tool_folder(item))
             menu.addSeparator()
-        menu.addAction(action_icon("ban"), "Disable Mods",
+        menu.addAction(action_icon("ban"), i18n.t("menu.more.disable_mods"),
                        self.clear_all_mods).setToolTip(
-            "Switch every mod off, then Apply Changes to save")
+            i18n.t("menu.more.disable_mods.tip"))
+
+    def _toggle_demo_catalog(self, checked=None):
+        # persists in download_view so the next dialog opens in demo mode
+        prefs = read_view_prefs()
+        prefs["demo"] = (not prefs.get("demo") if checked is None
+                         else bool(checked))
+        write_view_prefs(prefs)
+        if self.view is not None:
+            self.view._status(
+                "Offline demo catalog enabled: the Mod Downloader will serve "
+                "the bootleg showcase." if prefs["demo"] else
+                "Offline demo catalog disabled: the Mod Downloader will use "
+                "GameBanana.")
 
     def _imported_tools(self):
         tools = []
@@ -818,10 +844,8 @@ class DreamSortView(QWidget):
 
     def _launch_tool(self, record):
         if not launch_tool(record):
-            dialogs.warn(self, "Tool Missing",
-                         "'%s' could not be started; its entry point is "
-                         "missing. Import it again from the Mod Downloader."
-                         % (record.get("name") or "That tool"))
+            dialogs.warn(self, i18n.t("error.title.tool_missing"),
+                         i18n.t("error.msg.tool_cannot_start", name=record.get("name") or "That tool"))
             return
         self._status("Launched tool '%s'." % record.get("name", ""))
 
@@ -830,8 +854,7 @@ class DreamSortView(QWidget):
         if folder and os.path.isdir(folder):
             open_in_file_explorer(folder)
         else:
-            dialogs.warn(self, "Not Found", "Tool folder not found:\n%s"
-                         % redact_path(folder))
+            dialogs.warn(self, i18n.t("error.title.not_found"), i18n.t("error.msg.tool_folder_missing", path=redact_path(folder)))
 
     def _legend_item(self, color, text, parent):
         holder = QWidget(parent)
@@ -903,6 +926,7 @@ class DreamSortView(QWidget):
             lambda mod_id, index: self._on_reorder_requested(mod_id, index,
                                                              self.list_widget))
         self.list_scroll = ModScrollArea(self.list_widget)
+        self.list_scroll.stepRequested.connect(self._step_selection)
         self.tree = ConflictTree(panel)
         self.view_stack.addWidget(self.list_scroll)
         self.view_stack.addWidget(self.tree)
@@ -1237,7 +1261,7 @@ class DreamSortView(QWidget):
             app_logging.warning("Scan path is not a folder: %r", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
-            self._status("Error: Invalid folder path.")
+            self._status(i18n.t("status.invalid_path"))
             self._refresh_structure_sign()
             return
         ok, message, suggested = self.emulator.structure_status(path)
@@ -1247,9 +1271,9 @@ class DreamSortView(QWidget):
             app_logging.warning("Invalid mods folder: %s", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
-            status = "Invalid mods folder: " + message
+            status = i18n.t("structure.invalid.mods", message=message)
             if suggested:
-                status += "  Try: " + suggested
+                status += i18n.t("structure.try", path=suggested)
             self._status(status)
             self._refresh_structure_sign()
             return
@@ -1257,12 +1281,12 @@ class DreamSortView(QWidget):
             app_logging.error("Could not open mods folder: %s", path)
             self.emulator.clear_mods_path()
             self._clear_scan_results()
-            self._status("Error: Could not open the mods folder.")
+            self._status(i18n.t("status.open_mods_failed"))
             return
 
         self.current_details_mod = None
-        self.details.placeholder("Select a mod to view details and manage cheats.")
-        self._status("Scanning...")
+        self.details.placeholder(i18n.t("shell.placeholder.ryujinx"))
+        self._status(i18n.t("status.scanning"))
         self._scanning = True
         app_logging.info("Scan started: %s", path)
         run_in_thread(self, self._scan_emulator_job, path,
@@ -1300,27 +1324,30 @@ class DreamSortView(QWidget):
         conflict_count = len(self._live_conflict_mod_ids())
         app_logging.info("Scan complete: %d mods, %d conflicts",
                          count, conflict_count)
-        message = ("Loaded %d mods (%d conflicts)." % (count, conflict_count)
-                   if conflict_count else
-                   "Loaded %d mods. No conflicts detected." % count)
+        if conflict_count:
+            message = i18n.t("status.loaded.mods_conflicts", mods=count,
+                             conflicts=conflict_count)
+        else:
+            message = i18n.t("status.loaded.mods_ok", mods=count)
         if self.mode == "eden":
             states = self.emulator.cheat_states()
             on = sum(1 for value in states.values() if value)
-            message = ("Loaded %d mods (%d conflicts), %d/%d cheats on.  "
-                       "Eden: %s" % (count, conflict_count, on, len(states),
-                                     self.emulator.variant_label()))
+            message = i18n.t("status.loaded.eden", mods=count,
+                             conflicts=conflict_count, cheats_on=on,
+                             cheats_total=len(states),
+                             variant=self.emulator.variant_label())
             self._note_eden_switch(on)
         elif self.emulator.mods_json_path:
             message += "  mods.json: " + redact_path(self.emulator.mods_json_path)
         else:
-            message += "  (mods.json not found)"
+            message += "  " + i18n.t("status.mods_json_missing")
         self._refresh_structure_sign()
         self._check_pack()
         if self.game_info is not None and self.game_info.version:
             message += "  MHGU " + self.game_info.version
         if order_adjusted:
             self._mark_unapplied(
-                message + "  Load order adjusted for manifest rules.")
+                message + "  " + i18n.t("status.load_adjusted"))
         else:
             self._status(message)
         self.save_config()
@@ -1328,8 +1355,9 @@ class DreamSortView(QWidget):
 
     def _on_scan_error(self, error_text):
         self._scanning = False
-        self._status("Scan failed: %s" % error_text.splitlines()[-1])
-        dialogs.error(self, "Scan Failed", error_text)
+        self._status(i18n.t("status.scan_failed",
+                            error=error_text.splitlines()[-1]))
+        dialogs.error(self, i18n.t("error.title.scan_failed"), error_text)
         self.save_config()
 
     # eden switch
@@ -1357,8 +1385,8 @@ class DreamSortView(QWidget):
     def eden_settings_popup(self):
         state = self._eden_cheat_switch()
         if state is None:
-            dialogs.warn(self, "Eden settings",
-                         "Load an Eden load folder first.")
+            dialogs.warn(self, i18n.t("error.title.eden_settings"),
+                         i18n.t("error.msg.eden_load_folder_first"))
             return
         if state["enabled"]:
             dialogs.info(self, "Eden settings",
@@ -1390,34 +1418,34 @@ class DreamSortView(QWidget):
             dialogs.info(self, "Eden settings", message)
             self._status("Eden cheats switched on in its own config.")
         else:
-            dialogs.error(self, "Eden settings", message)
+            dialogs.error(self, i18n.t("error.title.eden_settings"), message)
 
     def _scan_recomp(self):
         path = self._get_current_path()
         if not path or not os.path.isdir(path):
             self.recomp.clear_root()
             self._clear_scan_results()
-            self._status("Error: Invalid folder path.")
+            self._status(i18n.t("status.invalid_path"))
             return
         ok, message, suggested = self.recomp.structure_status(path)
         if not ok:
             self.recomp.clear_root()
             self._clear_scan_results()
-            status = "Invalid Recomp folder: " + message
+            status = i18n.t("structure.invalid.recomp", message=message)
             if suggested:
-                status += "  Try: " + suggested
+                status += i18n.t("structure.try", path=suggested)
             self._status(status)
             self._refresh_structure_sign()
             return
         if not self.recomp.set_root(path):
             self.recomp.clear_root()
             self._clear_scan_results()
-            self._status("Error: Could not open the Recomp folder.")
+            self._status(i18n.t("status.open_recomp_failed"))
             return
 
         self.current_details_mod = None
-        self.details.placeholder("Select a mod to see its details.")
-        self._status("Scanning Recomp install...")
+        self.details.placeholder(i18n.t("shell.placeholder.select"))
+        self._status(i18n.t("status.scanning.recomp"))
         self._scanning = True
         run_in_thread(self, self._scan_recomp_job,
                       on_done=self._on_recomp_scanned,
@@ -1443,14 +1471,15 @@ class DreamSortView(QWidget):
             self.populate_recomp_list(view_state)
         if self.view_mode == "tree":
             self.populate_recomp_tree()
-        status = ("Loaded %d mods, %d cheats, %d plugins, %d patches, "
-                  "%d engine modules."
-                  % (len(self.recomp.mods), len(self.recomp.cheats),
-                     len(self.recomp.plugins), len(self.recomp.patches),
-                     len(self.recomp.modules)))
+        status = i18n.t(
+            "status.loaded.recomp",
+            mods=len(self.recomp.mods), cheats=len(self.recomp.cheats),
+            plugins=len(self.recomp.plugins),
+            patches=len(self.recomp.patches),
+            modules=len(self.recomp.modules))
         if order_adjusted:
             self._mark_unapplied(
-                status + "  Load order adjusted for manifest rules.")
+                status + "  " + i18n.t("status.load_adjusted"))
         else:
             self._status(status)
         self._refresh_structure_sign()
@@ -1479,7 +1508,7 @@ class DreamSortView(QWidget):
         self.selected_mods.clear()
         self._update_selection_bar()
         self.details.clear()
-        self.details.placeholder("Select a mod to see its details.")
+        self.details.placeholder(i18n.t("shell.placeholder.select"))
         self._pack_finding = None
         self._refresh_pack_sign()
 
@@ -1541,7 +1570,7 @@ class DreamSortView(QWidget):
             return not mod_name.startswith("~")
 
         # orderable stack, in the order the loader reads
-        mods_title = "Mods (%d)" % len(romfs_mods)
+        mods_title = i18n.t("shell.section.mods", count=len(romfs_mods))
         mods_section = CollapsibleSection(
             mods_title, collapsed=section_states.get(mods_title, False),
             body=ModListWidget())
@@ -1581,7 +1610,8 @@ class DreamSortView(QWidget):
             self._register_row(row)
             self.mod_enabled[mod_name] = mod_is_on(mod_name)
         if not romfs_mods:
-            mods_section.body.add_item(self._empty_label("(no mods installed)"))
+            mods_section.body.add_item(
+                self._empty_label(i18n.t("shell.empty.mods_installed")))
         else:
             self._render_folder_tree(mods_section.body)
 
@@ -1601,7 +1631,7 @@ class DreamSortView(QWidget):
         # cheats: the recomp's plugin row look, one indent per cheat
         cheat_mods = [m for m in all_mods if m in analyzer.cheat_only_mods]
         if cheat_mods or self.mode == "ryujinx":
-            cheats_title = "Cheats (%d)" % len(cheat_mods)
+            cheats_title = i18n.t("shell.section.cheats", count=len(cheat_mods))
             cheats_section = CollapsibleSection(
                 cheats_title, collapsed=section_states.get(cheats_title, False),
                 body=ModListWidget())
@@ -1613,7 +1643,8 @@ class DreamSortView(QWidget):
                 cheats_section.body.add_row(row)
                 self._register_row(row)
             if not cheat_mods:
-                cheats_section.body.add_item(self._empty_label("(no cheats)"))
+                cheats_section.body.add_item(
+                    self._empty_label(i18n.t("shell.empty.cheats")))
             self.list_widget.add_item(cheats_section)
 
         if self.mode == "eden":
@@ -1627,7 +1658,7 @@ class DreamSortView(QWidget):
         self.eden_cheat_rows = {}
         states = analyzer.cheat_states()
         self.eden_cheat_states = dict(states)
-        title = "Cheats (%d)" % len(states)
+        title = i18n.t("shell.section.cheats", count=len(states))
         section = CollapsibleSection(
             title, collapsed=(section_states or {}).get(title, False),
             body=ModListWidget())
@@ -1643,7 +1674,8 @@ class DreamSortView(QWidget):
             section.body.add_item(row)
             self.eden_cheat_rows[name] = row
         if not states:
-            section.body.add_item(self._empty_label("(no cheats installed)"))
+            section.body.add_item(
+                self._empty_label(i18n.t("shell.empty.cheats_installed")))
         self.list_widget.add_item(section)
 
     def _on_eden_cheat_toggled(self, name, checked):
@@ -1652,6 +1684,13 @@ class DreamSortView(QWidget):
                      % (name, "enabled" if checked else "disabled"))
 
     def _show_eden_cheat_details(self, name):
+        self.list_scroll.setFocus(Qt.MouseFocusReason)
+        self._drop_mod_selection()
+        self._clear_file_selection()
+        self.selected_files.add(name)
+        row = self.eden_cheat_rows.get(name)
+        if row is not None:
+            row.set_selected(True)
         self.current_details_mod = None
         self.details.clear()
         enabled = self.eden_cheat_states.get(name, True)
@@ -1747,12 +1786,12 @@ class DreamSortView(QWidget):
                       errors="replace") as handle:
                 text = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Read Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.read_failed"), str(exc))
             return
         blocks = self.emulator.cheat_blocks(text)
         if not 0 <= index < len(blocks):
-            dialogs.warn(self, "Not Found",
-                         "That cheat entry no longer exists; reopen the cheat.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.cheat_entry_gone"))
             return
         current = blocks[index][1]
         edited = dialogs.CheatCodeDialog.edit(self, title, current)
@@ -1761,7 +1800,7 @@ class DreamSortView(QWidget):
         try:
             self.emulator.update_cheat_block(path, index, edited)
         except Exception as exc:
-            dialogs.error(self, "Write Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.write_failed"), str(exc))
             return
         self._status("Saved cheat entry '%s'." % title)
         self._show_eden_cheat_details(cheat_name)
@@ -1784,7 +1823,7 @@ class DreamSortView(QWidget):
         try:
             created = self.emulator.split_cheat_entry(name)
         except Exception as exc:
-            dialogs.error(self, "Split Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.split_failed"), str(exc))
             return
         self._status("Split '%s' into %d cheats: %s"
                      % (name, len(created), ", ".join(created)))
@@ -2229,14 +2268,16 @@ class DreamSortView(QWidget):
         menu = QMenu(self)
         depth = mod_folders.folder_depth(state, folder_id)
         if depth < mod_folders.MAX_DEPTH:
-            menu.addAction("New subfolder\u2026",
+            menu.addAction(i18n.t("menu.new_subfolder"),
                            lambda: self._new_folder(folder_id))
-        menu.addAction("Rename", lambda: self._begin_folder_rename(folder_id))
+        menu.addAction(i18n.t("menu.rename"),
+                       lambda: self._begin_folder_rename(folder_id))
         if folder.get("parent"):
-            menu.addAction("Move to top level",
+            menu.addAction(i18n.t("menu.move_to_top_level"),
                            lambda: self._move_folder_to_top(folder_id))
         menu.addSeparator()
-        menu.addAction("Delete folder", lambda: self._delete_folder(folder_id))
+        menu.addAction(i18n.t("menu.delete_folder"),
+                       lambda: self._delete_folder(folder_id))
         menu.exec(global_pos)
 
     def _on_folder_moved(self, folder_id, into_folder_id, index, container):
@@ -2359,7 +2400,7 @@ class DreamSortView(QWidget):
                        if not d.get("orderable", True)]
 
         # orderable content mods carry the load order; bundled plugins ride along
-        order_title = "Mods (%d)" % len(ordered)
+        order_title = i18n.t("shell.section.mods", count=len(ordered))
         order_section = CollapsibleSection(
             order_title, collapsed=section_states.get(order_title, False),
             body=ModListWidget())
@@ -2376,7 +2417,8 @@ class DreamSortView(QWidget):
         self._build_recomp_mod_rows(order_section.body, ordered, analyzer,
                                     draggable=True, primary=True)
         if not ordered:
-            order_section.body.add_item(self._empty_label("(no mods)"))
+            order_section.body.add_item(
+                self._empty_label(i18n.t("shell.empty.mods")))
         else:
             self._render_folder_tree(order_section.body)
         self.list_widget.add_item(order_section)
@@ -2384,7 +2426,7 @@ class DreamSortView(QWidget):
 
         # romfs mods, a read-only view of the list above
         romfs_mods = [(n, d) for n, d in ordered if d.get("has_romfs")]
-        romfs_title = "romFS Mods (%d)" % len(romfs_mods)
+        romfs_title = i18n.t("shell.section.romfs_mods", count=len(romfs_mods))
         romfs_section = CollapsibleSection(
             romfs_title, collapsed=section_states.get(romfs_title, True),
             body=ModListWidget())
@@ -2396,12 +2438,13 @@ class DreamSortView(QWidget):
                                     draggable=True, primary=False)
         if not romfs_mods:
             romfs_section.body.add_item(
-                self._empty_label("(no mods with romFS content)"))
+                self._empty_label(i18n.t("shell.empty.romfs_mods")))
         self.list_widget.add_item(romfs_section)
         self.recomp_romfs_section = romfs_section
 
         # plugin-only mods stay toggleable and load at the tail in rule order
-        plugin_title = "Plugin Mods (%d)" % len(plugin_mods)
+        plugin_title = i18n.t("shell.section.plugin_mods",
+                              count=len(plugin_mods))
         plugin_section = CollapsibleSection(
             plugin_title, collapsed=section_states.get(plugin_title, False),
             body=ModListWidget())
@@ -2411,12 +2454,13 @@ class DreamSortView(QWidget):
             draggable=False, primary=True, variant="plugin")
         if not plugin_mods:
             plugin_section.body.add_item(self._empty_label(
-                "(no plugin-only mods)"))
+                i18n.t("shell.empty.plugin_mods")))
         self.list_widget.add_item(plugin_section)
         self.recomp_plugin_mods_section = plugin_section
 
         # forge plugins
-        plugins_title = "Forge Plugins (%d)" % len(analyzer.plugins)
+        plugins_title = i18n.t("shell.section.forge_plugins",
+                               count=len(analyzer.plugins))
         plugins_section = CollapsibleSection(
             plugins_title, collapsed=section_states.get(plugins_title, False),
             body=ModListWidget())
@@ -2438,11 +2482,12 @@ class DreamSortView(QWidget):
             self.file_rows[key] = row
         if not analyzer.plugins:
             plugins_section.body.add_item(
-                self._empty_label("(no native plugins)"))
+                self._empty_label(i18n.t("shell.empty.forge_plugins")))
         self.list_widget.add_item(plugins_section)
 
         # exefs patches
-        patches_title = "Exefs Patches (%d)" % len(analyzer.patches)
+        patches_title = i18n.t("shell.section.exefs_patches",
+                               count=len(analyzer.patches))
         patches_section = CollapsibleSection(
             patches_title, collapsed=section_states.get(patches_title, False),
             body=ModListWidget())
@@ -2465,11 +2510,11 @@ class DreamSortView(QWidget):
             self.file_rows[key] = row
         if not analyzer.patches:
             patches_section.body.add_item(
-                self._empty_label("(no exefs patches)"))
+                self._empty_label(i18n.t("shell.empty.exefs_patches")))
         self.list_widget.add_item(patches_section)
 
         # cheats
-        cheats_title = "Cheats (%d)" % len(analyzer.cheats)
+        cheats_title = i18n.t("shell.section.cheats", count=len(analyzer.cheats))
         cheats_section = CollapsibleSection(
             cheats_title, collapsed=section_states.get(cheats_title, False),
             body=ModListWidget())
@@ -2484,11 +2529,13 @@ class DreamSortView(QWidget):
             self.cheat_rows[clean_name] = row
             self.file_rows[clean_name] = row
         if not analyzer.cheats:
-            cheats_section.body.add_item(self._empty_label("(no cheat files)"))
+            cheats_section.body.add_item(
+                self._empty_label(i18n.t("shell.empty.cheat_files")))
         self.list_widget.add_item(cheats_section)
 
         # engine modules: native code for the port, never a Forge plugin
-        modules_title = "Engine Modules (%d)" % len(analyzer.modules)
+        modules_title = i18n.t("shell.section.engine_modules",
+                               count=len(analyzer.modules))
         modules_section = CollapsibleSection(
             modules_title, collapsed=section_states.get(modules_title, False),
             body=ModListWidget())
@@ -2512,8 +2559,9 @@ class DreamSortView(QWidget):
             self.module_enabled[name] = bool(data.get("enabled"))
         if not analyzer.modules:
             modules_section.body.add_item(self._empty_label(
-                "(no engine modules)" if os.path.isdir(analyzer.engine_modules_path)
-                else "(none: no engine_modules/ folder in this install)"))
+                i18n.t("shell.empty.engine_modules")
+                if os.path.isdir(analyzer.engine_modules_path)
+                else i18n.t("shell.empty.engine_modules_folder")))
         self.list_widget.add_item(modules_section)
 
         self._recomp_recolor_all()
@@ -2943,6 +2991,7 @@ class DreamSortView(QWidget):
     def _on_row_activated(self, mod_id):
         if self.current_state == "working":
             return
+        self.list_scroll.setFocus(Qt.MouseFocusReason)
         self._clear_file_selection()
         if len(self.selected_mods) == 1 and mod_id in self.selected_mods:
             self.clear_selection()
@@ -2955,6 +3004,7 @@ class DreamSortView(QWidget):
         self.show_details(mod_id)
 
     def _on_row_ctrl_clicked(self, mod_id):
+        self.list_scroll.setFocus(Qt.MouseFocusReason)
         self._clear_file_selection()
         if mod_id in self.selected_mods:
             self.selected_mods.discard(mod_id)
@@ -2971,6 +3021,7 @@ class DreamSortView(QWidget):
         # child row details
         if self.current_state == "working":
             return
+        self.list_scroll.setFocus(Qt.MouseFocusReason)
         repeat = len(self.selected_files) == 1 and key in self.selected_files
         self._clear_file_selection()
         if not repeat:
@@ -2979,6 +3030,88 @@ class DreamSortView(QWidget):
                 self.file_rows[key].set_selected(True)
             self._drop_mod_selection()
         self.show_details(key)
+
+    # keyboard navigation
+    def _nav_rows(self):
+        # selectable rows in visual order, collapsed branches skipped
+        rows = []
+
+        def walk(container):
+            for widget in container.items():
+                if isinstance(widget, (ModRow, FileRow)):
+                    if widget.isVisibleTo(self.list_widget):
+                        rows.append(widget)
+                elif not getattr(widget, "collapsed", False):
+                    body = getattr(widget, "body", None)
+                    if isinstance(body, ModListWidget):
+                        walk(body)
+
+        walk(self.list_widget)
+        return rows
+
+    def _selected_nav_row(self, rows):
+        # first visible row that belongs to the current selection
+        wanted = set()
+        for mod_id in self.selected_mods:
+            row = self.mod_rows.get(mod_id)
+            if row is not None:
+                wanted.add(id(row))
+            for extra in self._rows_for(mod_id):
+                wanted.add(id(extra))
+        for key in self.selected_files:
+            row = self.file_rows.get(key)
+            if row is None:
+                row = self.eden_cheat_rows.get(key)
+            if row is not None:
+                wanted.add(id(row))
+        for row in rows:
+            if id(row) in wanted:
+                return row
+        return None
+
+    def _step_selection(self, step):
+        # arrow keys: move the single selection one visible row
+        if self.current_state == "working" or self.view_mode != "list":
+            return
+        rows = self._nav_rows()
+        if not rows:
+            return
+        current = self._selected_nav_row(rows)
+        if current is None:
+            target = rows[0] if step > 0 else rows[-1]
+        else:
+            index = next(i for i, row in enumerate(rows) if row is current)
+            index = max(0, min(len(rows) - 1, index + step))
+            target = rows[index]
+            if target is current:
+                return
+        self._select_nav_row(target)
+        self.list_scroll.ensureWidgetVisible(target, 0, 24)
+
+    def _select_nav_row(self, row):
+        # highlight the row and follow it in the details panel
+        if isinstance(row, FileRow):
+            for name, cheat_row in self.eden_cheat_rows.items():
+                if cheat_row is row:
+                    self._show_eden_cheat_details(name)
+                    return
+            self._clear_file_selection()
+            self.selected_files.add(row.key)
+            row.set_selected(True)
+            self._drop_mod_selection()
+            self.show_details(row.key)
+            return
+        self._clear_file_selection()
+        if self.selected_mods != {row.mod_id}:
+            for mod_id in list(self.selected_mods):
+                for extra in self._rows_for(mod_id):
+                    extra.set_selected(False)
+            self.selected_mods.clear()
+            self.selected_mods.add(row.mod_id)
+            for extra in self._rows_for(row.mod_id):
+                extra.set_selected(True)
+            self._update_selection_bar()
+        self.show_details(row.mod_id)
 
     def _file_toggled(self, key, checked):
         # a tick on a plugin or patch row is a pending change for Apply
@@ -3004,6 +3137,8 @@ class DreamSortView(QWidget):
             return
         self.selected_files.clear()
         for row in list(self.file_rows.values()):
+            row.set_selected(False)
+        for row in list(self.eden_cheat_rows.values()):
             row.set_selected(False)
 
     def clear_selection(self):
@@ -3068,8 +3203,7 @@ class DreamSortView(QWidget):
         if path is None:
             path = self._mod_folder(mod_id)
         if not path or not os.path.isdir(path):
-            dialogs.error(self, "Delete Failed", "Mod folder not found for '%s'."
-                          % mod_id)
+            dialogs.error(self, i18n.t("error.title.delete_failed"), i18n.t("error.msg.mod_folder_missing_for", mod=mod_id))
             return False
         if ask and not dialogs.confirm(self, "Delete Mod",
                                        "Delete '%s'?\n\n%s" % (mod_id, path)):
@@ -3077,8 +3211,8 @@ class DreamSortView(QWidget):
         try:
             shutil.rmtree(path)
         except Exception as exc:
-            dialogs.error(self, "Delete Failed",
-                          "Could not delete '%s':\n\n%s" % (mod_id, exc))
+            dialogs.error(self, i18n.t("error.title.delete_failed"),
+                          i18n.t("error.msg.delete_failed", mod=mod_id, error=exc))
             return False
         self._remove_rows(mod_id)
         return True
@@ -3123,59 +3257,63 @@ class DreamSortView(QWidget):
         state = self._folder_state()
         choices = self._folder_choices(state)
         if choices:
-            submenu = menu.addMenu("Move to folder")
+            submenu = menu.addMenu(i18n.t("menu.move_to_folder"))
             current = {state["assign"].get(mod_id) for mod_id in targets}
             for folder_id, label in choices:
                 action = submenu.addAction(label)
                 action.triggered.connect(
                     lambda _checked=False, fid=folder_id:
                     self._move_mods_to_folder(targets, fid))
-            top = submenu.addAction("Top level")
+            top = submenu.addAction(i18n.t("menu.top_level"))
             top.setEnabled(bool(current - {None}))
             top.triggered.connect(
                 lambda _checked=False: self._move_mods_to_folder(targets, None))
             submenu.addSeparator()
-        menu.addAction("New folder\u2026",
+        menu.addAction(i18n.t("menu.new_folder"),
                        lambda: self._new_folder(None, targets))
 
     # context menus
     def _build_row_context_menu(self, menu, mod_id, reorder_body=None):
         multi = len(self.selected_mods) > 1 and mod_id in self.selected_mods
         if multi:
-            menu.addAction("Enable Selected (%d)" % len(self.selected_mods),
-                           lambda: self._bulk_enable(True))
-            menu.addAction("Disable Selected (%d)" % len(self.selected_mods),
-                           lambda: self._bulk_enable(False))
+            menu.addAction(
+                i18n.t("menu.enable_selected", count=len(self.selected_mods)),
+                lambda: self._bulk_enable(True))
+            menu.addAction(
+                i18n.t("menu.disable_selected", count=len(self.selected_mods)),
+                lambda: self._bulk_enable(False))
             menu.addSeparator()
 
-        menu.addAction("Open mod folder",
+        menu.addAction(i18n.t("menu.open_mod_folder"),
                        lambda: self._open_mod_folder(mod_id))
 
         record = self._mod_record(mod_id)
         if record and record.get("gb_mod_id"):
-            menu.addAction("Update…", lambda: self._update_mod(mod_id))
+            menu.addAction(i18n.t("menu.update"),
+                           lambda: self._update_mod(mod_id))
         if record and record.get("page_url"):
-            menu.addAction("Open mod page",
+            menu.addAction(i18n.t("menu.open_mod_page"),
                            lambda: self._open_gb_page(mod_id))
-        menu.addAction("Link to GameBanana…", lambda: self._link_gb(mod_id))
-        menu.addAction("Check for update", lambda: self._check_update(mod_id))
+        menu.addAction(i18n.t("menu.link_gb"), lambda: self._link_gb(mod_id))
+        menu.addAction(i18n.t("menu.check_update"),
+                       lambda: self._check_update(mod_id))
 
         gh_source = github_records.source(record)
         if gh_source:
             service = getattr(self.window(), "github", None)
             state = service.item(mod_id) if service is not None else None
             if state and state.get("status") == "update_available":
-                menu.addAction("Update from GitHub…",
+                menu.addAction(i18n.t("menu.update_from_github"),
                                lambda: self._update_from_github(mod_id))
                 if state.get("page_url"):
-                    menu.addAction("Open GitHub release",
+                    menu.addAction(i18n.t("menu.open_github_release"),
                                    lambda: webbrowser.open(state["page_url"]))
-            menu.addAction("Check GitHub update",
+            menu.addAction(i18n.t("menu.check_github_update"),
                            lambda: self._check_github_update(mod_id))
-            menu.addAction("Remove GitHub link",
+            menu.addAction(i18n.t("menu.remove_github_link"),
                            lambda: self._unlink_github(mod_id))
         else:
-            menu.addAction("Link to GitHub…",
+            menu.addAction(i18n.t("menu.link_github"),
                            lambda: self._link_github(mod_id))
 
         if self.mode == "recomp" and mod_id in self._orderable_ids() \
@@ -3183,19 +3321,24 @@ class DreamSortView(QWidget):
             body = reorder_body or self._reorder_container()
             ids = body.order_ids() if body is not None else []
             if mod_id in ids:
-                menu.addAction("Move up", lambda: self._move_recomp_visible(
-                    mod_id, "up", body))
-                menu.addAction("Move down", lambda: self._move_recomp_visible(
-                    mod_id, "down", body))
-                menu.addAction("Move to top", lambda: self._move_recomp_visible(
-                    mod_id, "top", body))
-                menu.addAction("Move to bottom", lambda: self._move_recomp_visible(
-                    mod_id, "bottom", body))
+                menu.addAction(i18n.t("menu.move_up"),
+                               lambda: self._move_recomp_visible(
+                                   mod_id, "up", body))
+                menu.addAction(i18n.t("menu.move_down"),
+                               lambda: self._move_recomp_visible(
+                                   mod_id, "down", body))
+                menu.addAction(i18n.t("menu.move_to_top"),
+                               lambda: self._move_recomp_visible(
+                                   mod_id, "top", body))
+                menu.addAction(i18n.t("menu.move_to_bottom"),
+                               lambda: self._move_recomp_visible(
+                                   mod_id, "bottom", body))
                 menu.addSeparator()
 
         if self.mode == "ryujinx" and mod_id in self._orderable_ids():
-            menu.addAction("Move to top", lambda: self._move_mod_to_edge(mod_id, "top"))
-            menu.addAction("Move to bottom",
+            menu.addAction(i18n.t("menu.move_to_top"),
+                           lambda: self._move_mod_to_edge(mod_id, "top"))
+            menu.addAction(i18n.t("menu.move_to_bottom"),
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
             menu.addSeparator()
 
@@ -3211,10 +3354,12 @@ class DreamSortView(QWidget):
             self._add_folder_menu(menu, targets)
 
         if multi:
-            menu.addAction("Delete Selected (%d)" % len(self.selected_mods),
-                           self._bulk_delete)
+            menu.addAction(
+                i18n.t("menu.delete_selected", count=len(self.selected_mods)),
+                self._bulk_delete)
         else:
-            menu.addAction("Delete mod", lambda: self._delete_mod(mod_id))
+            menu.addAction(i18n.t("menu.delete_mod"),
+                           lambda: self._delete_mod(mod_id))
 
     def _on_row_context_menu(self, mod_id, global_pos, reorder_body=None):
         menu = QMenu(self)
@@ -3229,7 +3374,7 @@ class DreamSortView(QWidget):
                                    and shown[:1] == (mod_id,)):
                 self.current_details_mod = None
                 self.details.clear()
-                self.details.hint("Select a mod to see its details.")
+                self.details.hint(i18n.t("shell.placeholder.select"))
             self._after_order_change("Deleted '%s'." % mod_id)
 
     def _open_mod_folder(self, mod_id):
@@ -3237,8 +3382,7 @@ class DreamSortView(QWidget):
         if path and os.path.isdir(path):
             open_in_file_explorer(path)
         else:
-            dialogs.warn(self, "Not Found", "Folder not found:\n%s"
-                         % redact_path(path))
+            dialogs.warn(self, i18n.t("error.title.not_found"), i18n.t("error.msg.folder_not_found", path=redact_path(path)))
 
     def _move_mod_to_edge(self, mod_id, side):
         container = self._reorder_container()
@@ -3713,13 +3857,12 @@ class DreamSortView(QWidget):
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 text = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Read Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.read_failed"), str(exc))
             return None
         sections = self.emulator.cheat_sections(text)
         if not 0 <= index < len(sections):
-            dialogs.warn(self, "Not Found",
-                         "That cheat entry no longer exists; rescan the mods "
-                         "folder.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.cheat_entry_rescan"))
             return None
         title, start, end = sections[index][0], sections[index][1], sections[index][2]
         return title, text[start:end].rstrip() + "\n"
@@ -3741,7 +3884,7 @@ class DreamSortView(QWidget):
         try:
             self.emulator.update_cheat_section(path, index, edited)
         except Exception as exc:
-            dialogs.error(self, "Write Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.write_failed"), str(exc))
             return
         # re-read after a rename
         self._load_cheat_model(keep_states=True)
@@ -4037,15 +4180,15 @@ class DreamSortView(QWidget):
         data = self.recomp.cheats.get(clean_name, {})
         path = data.get("path") or ""
         if not path or not os.path.isfile(path):
-            dialogs.warn(self, "Not Found",
-                         "That cheat file is gone; scan the folder again.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.cheat_file_gone"))
             return
         try:
             with open(path, "r", encoding="utf-8",
                       errors="replace") as handle:
                 text = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Read Failed", redact_path(str(exc)))
+            dialogs.error(self, i18n.t("error.title.read_failed"), redact_path(str(exc)))
             return
         target = None
         for span in self._cheat_block_spans(text):
@@ -4053,8 +4196,8 @@ class DreamSortView(QWidget):
                 target = span
                 break
         if target is None:
-            dialogs.warn(self, "Not Found",
-                         "That cheat entry no longer exists; reopen the cheat.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.cheat_entry_gone"))
             return
         block = text[target[1]:target[2]]
         edited = dialogs.CheatCodeDialog.edit(self, title, block.rstrip("\r\n"))
@@ -4064,9 +4207,8 @@ class DreamSortView(QWidget):
             edited = "[%s]\n%s" % (title, edited)
         problems = self._recomp_cheat_problems(edited)
         if problems:
-            dialogs.error(self, "Cheats",
-                          "That edit is not a cheat the recomp can read:\n\n%s"
-                          % "\n".join(problems))
+            dialogs.error(self, i18n.t("error.title.cheats"),
+                          i18n.t("error.msg.cheat_edit_invalid", problems="\n".join(problems)))
             return
         merged = text[:target[1]] + edited.rstrip("\r\n") + "\n"
         rest = text[target[2]:]
@@ -4074,7 +4216,7 @@ class DreamSortView(QWidget):
         try:
             atomic_write_text(path, merged)
         except Exception as exc:
-            dialogs.error(self, "Write Failed", redact_path(str(exc)))
+            dialogs.error(self, i18n.t("error.title.write_failed"), redact_path(str(exc)))
             return
         self._status("Saved cheat entry '%s'." % title)
         self._show_recomp_cheat_details(clean_name)
@@ -4190,9 +4332,8 @@ class DreamSortView(QWidget):
         names = matched or all_names
         if not names:
             dialogs.warn(
-                self, "No INI",
-                "No .ini files were found in the save folder:\n\n%s"
-                % redact_path(folder))
+                self, i18n.t("error.title.no_ini"),
+                i18n.t("error.msg.no_ini_files", path=redact_path(folder)))
             return
         name = names[0]
         if len(names) > 1:
@@ -4330,16 +4471,16 @@ class DreamSortView(QWidget):
             active = info["enabled_mods"]
             if not active:
                 tag = "disabled"
-                status = "Disabled (mod off)"
+                status = i18n.t("tree.status.disabled_mod_off")
                 winner = info["disabled_mods"][0] if info["disabled_mods"] else None
             elif info["enable_conflict"]:
                 tag = "conflict"
                 winner = min(active, key=lambda m: order_index.get(m, 10_000))
-                status = "Load Order Conflict"
+                status = i18n.t("tree.status.load_order_conflict")
             else:
                 tag = "safe"
                 winner = active[0]
-                status = "No conflict"
+                status = i18n.t("tree.status.no_conflict")
             entries.append({
                 "file": rel_path,
                 "tag": tag,
@@ -4363,9 +4504,11 @@ class DreamSortView(QWidget):
                 continue
             conflicts_n = sum(1 for item in children if item["tag"] == "conflict")
             files_n = len(children)
-            status = "%d file%s" % (files_n, "" if files_n == 1 else "s")
             if conflicts_n:
-                status = "%d files (%d conflicting)" % (files_n, conflicts_n)
+                status = i18n.t("tree.file_count_conflicts",
+                                count=files_n, conflicts=conflicts_n)
+            else:
+                status = i18n.t("tree.file_count", count=files_n)
             root_entries.append({
                 "name": self.emulator.strip_prefix(mod_id),
                 "mod": mod_id,
@@ -4387,36 +4530,38 @@ class DreamSortView(QWidget):
         disabled = grouped.get("disabled") or []
         if disabled:
             root_entries.append({
-                "name": "Disabled Mods",
+                "name": i18n.t("tree.disabled_mods"),
                 "tag": "disabled",
-                "status": "%d file%s" % (len(disabled),
-                                         "" if len(disabled) == 1 else "s"),
+                "status": i18n.t("tree.file_count", count=len(disabled)),
                 "children": disabled,
             })
 
         if self.mode == "eden":
             cheat_entries = [{
-                "name": name if on else name + " (disabled)",
+                "name": name if on else i18n.t("tree.disabled_suffix",
+                                               name=name),
                 "tag": "cheat" if on else "disabled",
-                "status": "Cheat",
+                "status": i18n.t("tree.status.cheat"),
                 "special": True,
                 "children": [],
             } for name, on in self.emulator.cheat_states().items()]
         else:
             cheat_entries = [{
-                "name": "%s (Ryujinx Enabled Cheats)" %
-                        self.emulator.strip_prefix(
-                            self.emulator.special_cheats_folder_name),
+                "name": i18n.t(
+                    "tree.ryujinx_enabled_cheats",
+                    name=self.emulator.strip_prefix(
+                        self.emulator.special_cheats_folder_name)),
                 "tag": "loaded",
-                "status": "Special cheats",
+                "status": i18n.t("tree.status.special_cheats"),
                 "children": [],
             }] if self.emulator.special_cheats_folder_name else []
 
             for mod_id in self.emulator.cheat_only_mods:
                 if mod_id in current_ids:
                     cheat_entries.append({
-                        "name": "%s (Cheat Only)" % self.emulator.strip_prefix(
-                            mod_id),
+                        "name": i18n.t(
+                            "tree.cheat_only",
+                            name=self.emulator.strip_prefix(mod_id)),
                         "tag": "cheat",
                         "status": self.emulator.strip_prefix(mod_id),
                         "special": True,
@@ -4476,13 +4621,13 @@ class DreamSortView(QWidget):
                     else:
                         overridden_by = True
             if not enabled:
-                tag, status = "disabled", "Disabled"
+                tag, status = "disabled", i18n.t("tree.status.disabled")
             elif overridden:
-                tag, status = "loser", "Overridden (a later mod wins)"
+                tag, status = "loser", i18n.t("tree.status.overridden")
             elif overridden_by:
-                tag, status = "winner", "Wins conflicts"
+                tag, status = "winner", i18n.t("tree.status.wins")
             else:
-                tag, status = "loaded", "Loaded"
+                tag, status = "loaded", i18n.t("tree.status.loaded")
             name = clean_name
             if numbers.get(clean_name):
                 name = "%d  %s" % (numbers[clean_name], name)
@@ -4499,32 +4644,43 @@ class DreamSortView(QWidget):
                         continue
                     key_winner = self._recomp_latest(
                         [clean_name] + key_rivals, index_of)
+                    rivals_text = ", ".join(key_rivals)[:30]
+                    if key_winner == clean_name:
+                        key_status = i18n.t("tree.you", rivals=rivals_text)
+                    else:
+                        key_status = i18n.t("tree.rival", name=key_winner,
+                                            rivals=rivals_text)
                     self.tree.add_item(
-                        rel_item, "  " + self._entry_label(key),
-                        ("you: " if key_winner == clean_name
-                         else "%s: " % key_winner) + ", ".join(key_rivals)[:30],
+                        rel_item, "  " + self._entry_label(key), key_status,
                         "winner" if key_winner == clean_name else "loser")
             top.setExpanded(bool(conflicts))
 
         for entry in analyzer.plugins:
             tag = "loaded" if entry["enabled"] else "disabled"
-            self.tree.add_item(None, "plugin: " + self._plugin_name(entry),
+            self.tree.add_item(None,
+                               i18n.t("tree.plugin",
+                                      name=self._plugin_name(entry)),
                                entry["mod"], tag)
         for entry in analyzer.patches:
             tag = "loaded" if entry["enabled"] else "disabled"
-            self.tree.add_item(None, "patch: " + entry["filename"],
+            self.tree.add_item(None,
+                               i18n.t("tree.patch", name=entry["filename"]),
                                entry["mod"], tag)
         for clean_name in sorted(analyzer.cheats):
             enabled = analyzer.cheats[clean_name].get("enabled", True)
-            self.tree.add_item(None, "cheat: " + clean_name,
-                               "Enabled" if enabled else "Disabled",
-                               "cheat" if enabled else "disabled")
+            self.tree.add_item(
+                None, i18n.t("tree.cheat", name=clean_name),
+                i18n.t("details.enabled") if enabled
+                else i18n.t("details.disabled"),
+                "cheat" if enabled else "disabled")
         for name in sorted(analyzer.modules, key=str.lower):
             enabled = self.module_enabled.get(
                 name, analyzer.modules[name].get("enabled"))
-            self.tree.add_item(None, "module: " + name,
-                               "Enabled" if enabled else "Disabled",
-                               "module" if enabled else "disabled")
+            self.tree.add_item(
+                None, i18n.t("tree.module", name=name),
+                i18n.t("details.enabled") if enabled
+                else i18n.t("details.disabled"),
+                "module" if enabled else "disabled")
 
     # importing
     def _on_paths_dropped(self, paths):
@@ -4644,24 +4800,23 @@ class DreamSortView(QWidget):
             return
         if self.mode == "recomp":
             if not self.recomp.root_path:
-                dialogs.error(self, "Install", "Select a Recomp folder first.")
+                dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.select_recomp_folder"))
                 return
             root = self._get_current_path()
             ok, message, _suggested = self.recomp.structure_status(root)
             if not ok:
-                dialogs.error(self, "Install", message)
+                dialogs.error(self, i18n.t("error.title.install"), message)
                 return
             target_dir = self.recomp.mods_path
         else:
             if not self.emulator.mods_path:
-                dialogs.error(self, "Install", "Select a Mods folder first.")
+                dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.select_mods_folder"))
                 return
             target_dir = self.emulator.mods_path
         try:
             os.makedirs(target_dir, exist_ok=True)
         except Exception as exc:
-            dialogs.error(self, "Install", "Cannot create mods folder:\n%s"
-                          % redact_path(str(exc)))
+            dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.create_mods_folder_failed", error=redact_path(str(exc))))
             return
 
         # the checks walk the whole drop, so they run off the UI thread
@@ -4744,9 +4899,8 @@ class DreamSortView(QWidget):
             app_logging.warning("Blocked Forge install on Recomp: %s",
                                 ", ".join(result["forge"]))
             dialogs.warn(
-                self, "Forge on Recomp",
-                "%s\n\nThe Recomp links its own Forge build; the Switch "
-                "loader breaks every mod." % rules_forge.RECOMP_WARNING)
+                self, i18n.t("error.title.forge_on_recomp"),
+                i18n.t("error.msg.forge_on_recomp", warning=rules_forge.RECOMP_WARNING))
             self._cancel_install(
                 "Install blocked: %s" % rules_forge.RECOMP_WARNING)
             return
@@ -4773,12 +4927,12 @@ class DreamSortView(QWidget):
             self._build_install_jobs(context)
         except Exception as exc:
             self._cancel_install("")
-            dialogs.error(self, "Install", str(exc))
+            dialogs.error(self, i18n.t("error.title.install"), str(exc))
 
     def _on_install_check_error(self, message):
         self._install_context = None
         self._cancel_install("")
-        dialogs.error(self, "Install", message)
+        dialogs.error(self, i18n.t("error.title.install"), message)
 
     def _cancel_install(self, status=""):
         self._install_context = None
@@ -4812,8 +4966,7 @@ class DreamSortView(QWidget):
                        if separate and item_index < len(payloads) else None)
             item_record = (payload or {}).get("record") or record
             if not os.path.exists(item):
-                dialogs.error(self, "Install", "Path not found:\n%s"
-                              % redact_path(item))
+                dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.path_not_found", path=redact_path(item)))
                 continue
             base = os.path.basename(item.rstrip("\\/"))
             lower = base.lower()
@@ -4842,8 +4995,8 @@ class DreamSortView(QWidget):
                     handled = True
                     continue
             if extension == ".7z" and not PY7ZR_SUPPORT:
-                dialogs.error(self, "Install",
-                              "Install 'py7zr' to open .7z archives.")
+                dialogs.error(self, i18n.t("error.title.install"),
+                              i18n.t("error.msg.install_py7zr"))
                 continue
             stem = os.path.splitext(base)[0]
             kind = ("zip" if extension == ".zip" else
@@ -5039,12 +5192,11 @@ class DreamSortView(QWidget):
                 record["trimmed"] = True
                 write_record(dest, record)
         if errors:
-            dialogs.error(self, "Install Failed", "\n\n".join(errors))
+            dialogs.error(self, i18n.t("error.title.install_failed"), "\n\n".join(errors))
             self.run_scan()
         if mismatched:
-            dialogs.warn(self, "Mode Mismatch",
-                         "These look like they belong to a different setup:\n%s"
-                         % ", ".join(m for m in mismatched if m))
+            dialogs.warn(self, i18n.t("error.title.mode_mismatch"),
+                         i18n.t("error.msg.mode_mismatch", mods=", ".join(m for m in mismatched if m)))
         if installed:
             self._status("Installed %d mod%s. Refreshing..."
                          % (installed, "" if installed == 1 else "s"))
@@ -5056,17 +5208,17 @@ class DreamSortView(QWidget):
         # the next scan sweeps whatever is left in staging
         self._install_staging = []
         self._set_state("idle")
-        dialogs.error(self, "Install Failed", error_text)
+        dialogs.error(self, i18n.t("error.title.install_failed"), error_text)
         self.run_scan()
 
     def _install_downloaded(self, archive, meta):
         # archive handed over by the gb service
         if self._emulator_running():
-            dialogs.warn(self, "Emulator Running",
-                         "Close the emulator before installing this mod.")
+            dialogs.warn(self, i18n.t("error.title.emulator_running"),
+                         i18n.t("error.msg.close_emulator_install"))
             return
         if not archive or not os.path.exists(archive):
-            dialogs.error(self, "Install", "Downloaded archive was not found.")
+            dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.downloaded_archive_missing"))
             return
         batch = meta.get("batch_payloads")
         self._install_mod_items(
@@ -5103,8 +5255,8 @@ class DreamSortView(QWidget):
             return
         parsed = parse_link(url)
         if not parsed:
-            dialogs.error(self, "Link Failed",
-                          "That does not look like a GameBanana link.")
+            dialogs.error(self, i18n.t("error.title.link_failed"),
+                          i18n.t("error.msg.gamebanana_link_invalid"))
             return
         client = GameBananaClient()
 
@@ -5125,7 +5277,7 @@ class DreamSortView(QWidget):
 
         run_in_thread(self, fetch, on_done=done,
                       on_error=lambda exc: dialogs.error(
-                          self, "Link Failed", str(exc)))
+                          self, i18n.t("error.title.link_failed"), str(exc)))
 
     def _check_update(self, mod_id):
         record = self._mod_record(mod_id)
@@ -5151,8 +5303,8 @@ class DreamSortView(QWidget):
                          "This mod is not linked to a GameBanana page yet.")
             return
         if self._emulator_running():
-            dialogs.warn(self, "Emulator Running",
-                         "Close the emulator before updating this mod.")
+            dialogs.warn(self, i18n.t("error.title.emulator_running"),
+                         i18n.t("error.msg.close_emulator_update"))
             return
         update_id = str(mod_id)
         module_update = update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX)
@@ -5163,7 +5315,7 @@ class DreamSortView(QWidget):
                                           and module_id in self.recomp.modules))
                     else self._mod_folder(module_id))
         if not existing or not os.path.isdir(existing):
-            dialogs.error(self, "Update", "Mod folder was not found.")
+            dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.mod_folder_missing"))
             return
         service = getattr(self.window(), "gb_service", None)
         if service is None:
@@ -5203,8 +5355,8 @@ class DreamSortView(QWidget):
             return
         parsed = parse_repo(text)
         if not parsed:
-            dialogs.error(self, "Link Failed",
-                          "That does not look like a GitHub repository link.")
+            dialogs.error(self, i18n.t("error.title.link_failed"),
+                          i18n.t("error.msg.github_repo_link_invalid"))
             return
         github = getattr(self.window(), "github", None)
         client = GitHubClient(getattr(github, "token", ""))
@@ -5220,15 +5372,14 @@ class DreamSortView(QWidget):
 
         def done(result):
             if result.get("error"):
-                dialogs.error(self, "Link Failed", result["error"])
+                dialogs.error(self, i18n.t("error.title.link_failed"), result["error"])
                 return
             release = result["release"]
             asset = pick_github_asset(release, "")
             if asset is None:
                 dialogs.error(
-                    self, "Link Failed",
-                    "The newest release has no installable archive "
-                    "(zip, 7z or rar).")
+                    self, i18n.t("error.title.link_failed"),
+                    i18n.t("error.msg.no_installable_asset"))
                 return
             github_records.link(path, parsed["owner"], parsed["repo"],
                                 release.get("tag", ""),
@@ -5240,8 +5391,8 @@ class DreamSortView(QWidget):
 
         run_in_thread(self, fetch, on_done=done,
                       on_error=lambda _exc: dialogs.error(
-                          self, "Link Failed",
-                          "Could not reach GitHub for that repository."))
+                          self, i18n.t("error.title.link_failed"),
+                          i18n.t("error.msg.github_unreachable")))
 
     def _unlink_github(self, mod_id):
         path = self._mod_folder(mod_id)
@@ -5265,12 +5416,12 @@ class DreamSortView(QWidget):
         if github is None:
             return
         if self._emulator_running():
-            dialogs.warn(self, "Emulator Running",
-                         "Close the emulator before updating this mod.")
+            dialogs.warn(self, i18n.t("error.title.emulator_running"),
+                         i18n.t("error.msg.close_emulator_update"))
             return
         existing = self._mod_folder(mod_id)
         if not existing or not os.path.isdir(existing):
-            dialogs.error(self, "Update", "Mod folder was not found.")
+            dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.mod_folder_missing"))
             return
         plan = github.prepare_install(mod_id)
         if not plan:
@@ -5396,12 +5547,14 @@ class DreamSortView(QWidget):
             (updater.items if updater is not None else {}) or {},
             (github.items if github is not None else {}) or {})
         pending = counts.get("updates", 0)
-        self.updates_btn.setText(
-            "%d update%s" % (pending, "" if pending == 1 else "s")
-            if pending else "Check Updates")
+        if pending:
+            self.updates_btn.setText(
+                i18n.t("shell.updates_badge", count=pending))
+        else:
+            self.updates_btn.setText(i18n.t("shell.check_updates"))
         linked = counts.get("linked", 0)
         self.updates_btn.setToolTip(
-            "%d linked mod%s" % (linked, "" if linked == 1 else "s"))
+            i18n.t("shell.check_updates.linked", count=linked))
 
     def show_updates(self):
         updater = getattr(self.window(), "updater", None)
@@ -5467,12 +5620,12 @@ class DreamSortView(QWidget):
 
     def _merge_cheat_blocks(self, text, source_label, raw_mod_name, build_id=None):
         if not self.emulator.mods_path:
-            dialogs.error(self, "Cheats", "Select a mods folder first.")
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_mods_folder"))
             return
         blocks = self._parse_cheat_blocks(text)
         if not blocks:
-            dialogs.error(self, "Cheats",
-                          "No '[Cheat Name]' blocks found in %s." % source_label)
+            dialogs.error(self, i18n.t("error.title.cheats"),
+                          i18n.t("error.msg.no_cheat_blocks", source=source_label))
             return
         if self.mode == "eden":
             self._write_eden_cheat_folders(blocks, source_label)
@@ -5482,8 +5635,8 @@ class DreamSortView(QWidget):
         try:
             os.makedirs(target_dir, exist_ok=True)
         except Exception as exc:
-            dialogs.error(self, "Cheats",
-                          "Cannot create the cheats folder:\n%s" % exc)
+            dialogs.error(self, i18n.t("error.title.cheats"),
+                          i18n.t("error.msg.cheats_create_failed", error=exc))
             return
 
         build_id = build_id or self.emulator.preferred_cheat_build_id()
@@ -5494,8 +5647,7 @@ class DreamSortView(QWidget):
                 with open(path, "r", encoding="utf-8", errors="replace") as handle:
                     text = handle.read()
             except Exception as exc:
-                dialogs.error(self, "Cheats", "Could not read %s:\n%s"
-                              % (redact_path(path), redact_path(str(exc))))
+                dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheats_read_failed", path=redact_path(path), error=redact_path(str(exc))))
                 return
 
         written = 0
@@ -5518,8 +5670,7 @@ class DreamSortView(QWidget):
         try:
             atomic_write_text(path, text)
         except Exception as exc:
-            dialogs.error(self, "Cheats", "Could not write %s:\n%s"
-                          % (redact_path(path), redact_path(str(exc))))
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheats_write_failed", path=redact_path(path), error=redact_path(str(exc))))
             return
         self._status("Merged %d cheat entr%s into %s."
                      % (written, "y" if written == 1 else "ies",
@@ -5529,7 +5680,7 @@ class DreamSortView(QWidget):
     def import_cheat_popup(self):
         if self.mode == "recomp":
             if not self.recomp.root_path:
-                dialogs.error(self, "Cheats", "Select a Recomp folder first.")
+                dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_recomp_folder"))
                 return
             name, body = dialogs.ImportCheatDialog.ask(self)
             if body is None:
@@ -5538,7 +5689,7 @@ class DreamSortView(QWidget):
                 name or "Imported Cheat", body, "the paste box")
             return
         if not self.emulator.mods_path:
-            dialogs.error(self, "Cheats", "Select a mods folder first.")
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_mods_folder"))
             return
         name, body = dialogs.ImportCheatDialog.ask(self)
         if body is None:
@@ -5553,8 +5704,7 @@ class DreamSortView(QWidget):
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 body = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Cheats", "Could not read %s:\n%s"
-                          % (redact_path(path), redact_path(str(exc))))
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheats_read_failed", path=redact_path(path), error=redact_path(str(exc))))
             return
         folder = self.emulator.special_cheats_folder_name or "cheats"
         stem = os.path.splitext(os.path.basename(path))[0].upper()
@@ -5564,20 +5714,18 @@ class DreamSortView(QWidget):
     def _install_eden_cheat_txt(self, path):
         # eden wants one folder per cheat
         if not self.emulator.mods_path:
-            dialogs.error(self, "Cheats", "Select an Eden load folder first.")
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_eden_folder"))
             return
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 body = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Cheats", "Could not read %s:\n%s"
-                          % (redact_path(path), redact_path(str(exc))))
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheats_read_failed", path=redact_path(path), error=redact_path(str(exc))))
             return
         blocks = self._parse_cheat_blocks(body)
         if not blocks:
-            dialogs.error(self, "Cheats",
-                          "No '[Cheat Name]' blocks found in %s."
-                          % os.path.basename(path))
+            dialogs.error(self, i18n.t("error.title.cheats"),
+                          i18n.t("error.msg.no_cheat_blocks", source=os.path.basename(path)))
             return
         self._write_eden_cheat_folders(blocks, os.path.basename(path),
                                       self._eden_build_id_from_name(
@@ -5611,8 +5759,7 @@ class DreamSortView(QWidget):
                 atomic_write_text(path, code + "\n")
                 written += 1
             except Exception as exc:
-                dialogs.error(self, "Cheats", "Could not write '%s':\n%s"
-                              % (safe, redact_path(str(exc))))
+                dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheat_write_failed", name=safe, error=redact_path(str(exc))))
                 return
         self._status("Imported %d cheat%s from %s into Eden cheat folders."
                      % (written, "" if written == 1 else "s", source_label))
@@ -5620,14 +5767,13 @@ class DreamSortView(QWidget):
 
     def _install_recomp_cheat_txt(self, path):
         if not self.recomp.root_path:
-            dialogs.error(self, "Cheats", "Select a Recomp folder first.")
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_recomp_folder"))
             return
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 content = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Cheats", "Could not read %s:\n%s"
-                          % (redact_path(path), redact_path(str(exc))))
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheats_read_failed", path=redact_path(path), error=redact_path(str(exc))))
             return
         name = os.path.basename(path)
         if name.lower() == "_off.txt":
@@ -5657,14 +5803,12 @@ class DreamSortView(QWidget):
     def _save_recomp_cheat_pack(self, name, text, source, refresh=True):
         # one .txt per pack, enabled (no '_' prefix)
         if not self.recomp.root_path:
-            dialogs.error(self, "Cheats", "Select a Recomp folder first.")
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.select_recomp_folder"))
             return
         problems = self._recomp_cheat_problems(text)
         if problems:
-            dialogs.error(self, "Cheats",
-                          "%s is not a cheat the recomp can read:\n\n%s\n\n"
-                          "Cheats use [Cheat Name] headers and 8-hex code "
-                          "words, one per line." % (source, "\n".join(problems)))
+            dialogs.error(self, i18n.t("error.title.cheats"),
+                          i18n.t("error.msg.cheat_not_readable", source=source, problems="\n".join(problems)))
             return
         stem = os.path.splitext(str(name or "").strip())[0].lstrip("_")
         stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", stem).strip(" .")
@@ -5678,8 +5822,7 @@ class DreamSortView(QWidget):
             os.makedirs(self.recomp.cheats_path, exist_ok=True)
             atomic_write_text(target, text.rstrip("\r\n") + "\n")
         except Exception as exc:
-            dialogs.error(self, "Cheats", "Could not write '%s':\n%s"
-                          % (filename, redact_path(str(exc))))
+            dialogs.error(self, i18n.t("error.title.cheats"), i18n.t("error.msg.cheat_write_failed", name=filename, error=redact_path(str(exc))))
             return
         self._status("Cheat '%s' installed. Refreshing..." % filename)
         if refresh:
@@ -5839,7 +5982,7 @@ class DreamSortView(QWidget):
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 content = handle.read()
         except Exception as exc:
-            dialogs.error(self, "Read Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.read_failed"), str(exc))
             return
         dialogs.CheatCodeDialog.view(self, "enabled.txt", content or "(empty)")
 
@@ -5875,17 +6018,15 @@ class DreamSortView(QWidget):
 
     def _apply_changes_emulator(self):
         if not self.emulator.mods_path:
-            dialogs.error(self, "Error", "No mods folder selected.")
+            dialogs.error(self, i18n.t("error.title.error"), i18n.t("error.msg.no_mods_folder_selected"))
             return
         if not self._scanned_path_matches_entry():
-            dialogs.error(self, "Folder Changed",
-                          "The folder in the path box is not the one that was "
-                          "scanned.\n\nClick Scan to load it before applying "
-                          "changes.")
+            dialogs.error(self, i18n.t("error.title.folder_changed"),
+                          i18n.t("error.msg.folder_changed"))
             return
         ok, message, _suggested = self.emulator.structure_status()
         if not ok:
-            dialogs.error(self, "Invalid Folder", message)
+            dialogs.error(self, i18n.t("error.title.invalid_folder"), message)
             return
 
         rule_notes = self._rule_gate()
@@ -5934,17 +6075,15 @@ class DreamSortView(QWidget):
 
     def _apply_changes_recomp(self):
         if not self.recomp.root_path:
-            dialogs.error(self, "Error", "No recomp root selected.")
+            dialogs.error(self, i18n.t("error.title.error"), i18n.t("error.msg.no_recomp_root_selected"))
             return
         if not self._scanned_path_matches_entry():
-            dialogs.error(self, "Folder Changed",
-                          "The folder in the path box is not the one that was "
-                          "scanned.\n\nClick Scan to load it before applying "
-                          "changes.")
+            dialogs.error(self, i18n.t("error.title.folder_changed"),
+                          i18n.t("error.msg.folder_changed"))
             return
         ok, message, _suggested = self.recomp.structure_status()
         if not ok:
-            dialogs.error(self, "Invalid Folder", message)
+            dialogs.error(self, i18n.t("error.title.invalid_folder"), message)
             return
 
         rule_notes = self._rule_gate()
@@ -6031,7 +6170,7 @@ class DreamSortView(QWidget):
         elif kind == "error":
             self._apply_reported = True
             self._set_state("idle")
-            dialogs.error(self, "Apply Failed", message.get("message", ""))
+            dialogs.error(self, i18n.t("error.title.apply_failed"), message.get("message", ""))
             self._status("Apply failed. Rescanning...")
             QTimer.singleShot(300, self.run_scan)
         elif kind == "done":
@@ -6048,16 +6187,15 @@ class DreamSortView(QWidget):
             return
         self._apply_reported = True
         self._set_state("idle")
-        dialogs.error(self, "Apply Failed",
-                      "The apply operation stopped without reporting completion.\n\n"
-                      "The load order may be partially applied. Rescan and try again.")
+        dialogs.error(self, i18n.t("error.title.apply_failed"),
+                      i18n.t("error.msg.apply_stopped"))
         QTimer.singleShot(300, self.run_scan)
 
     def _on_apply_thread_error(self, error_text):
         self._apply_reported = True
         self._set_state("idle")
-        dialogs.error(self, "Apply Failed",
-                      "Unexpected error while applying changes:\n\n%s" % error_text)
+        dialogs.error(self, i18n.t("error.title.apply_failed"),
+                      i18n.t("error.msg.apply_unexpected", error=error_text))
         QTimer.singleShot(300, self.run_scan)
 
     # launching
@@ -6088,7 +6226,7 @@ class DreamSortView(QWidget):
         try:
             launch_eden(exe)
         except Exception as exc:
-            dialogs.error(self, "Launch Failed", str(exc))
+            dialogs.error(self, i18n.t("dialog.launch_failed.title"), str(exc))
             return
         if not self._scanned_path_matches_entry():
             self.run_scan()
@@ -6353,7 +6491,7 @@ class DreamSortView(QWidget):
         try:
             launch_ryujinx(exe, game)
         except Exception as exc:
-            dialogs.error(self, "Launch Failed", str(exc))
+            dialogs.error(self, i18n.t("dialog.launch_failed.title"), str(exc))
 
     # searching
     def select_folder(self):
@@ -6373,7 +6511,7 @@ class DreamSortView(QWidget):
         if folder and os.path.isdir(folder):
             open_in_file_explorer(folder)
         else:
-            dialogs.warn(self, "Not Found", "No folder loaded yet.")
+            dialogs.warn(self, i18n.t("error.title.not_found"), i18n.t("error.msg.no_folder_loaded"))
 
     def open_arcbarber(self):
         dialog = ArcBarberDialog(self, game_root=self._arcbarber_game_root())
@@ -6454,15 +6592,13 @@ class DreamSortView(QWidget):
         if dialog is not None:
             dialog.accept()
         self._status("Auto-find failed.")
-        dialogs.error(self, "Auto-Find Failed", error_text)
+        dialogs.error(self, i18n.t("error.title.autofind_failed"), error_text)
 
     def _finish_autofind(self, found):
         if not found:
             self._status("Auto-find failed: set the MHGU Recomp folder manually.")
-            dialogs.warn(self, "Not Found",
-                         "Could not find mhgurecomp.\n\n"
-                         "Use the folder button to select the MHGU Recomp root: "
-                         "the folder that holds mhgurecomp, mods/ and cheats/.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.recomp_not_found"))
             return
         if len(found) == 1:
             self._update_path_display(found[0])
@@ -6532,9 +6668,8 @@ class DreamSortView(QWidget):
         found = collect(roots)
         if not found:
             self._status("Auto-find failed: set Ryujinx path manually.")
-            dialogs.warn(self, "Not Found",
-                         "Could not find a Ryujinx mods folder.\n\n"
-                         "Select it manually with the folder button.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.ryujinx_not_found"))
             return
         self._update_path_display(found[0])
         self.run_scan()
@@ -6572,11 +6707,8 @@ class DreamSortView(QWidget):
                     found.append(sub)
         if not found:
             self._status("Auto-find failed: set the Eden load folder manually.")
-            dialogs.warn(self, "Not Found",
-                         "Could not find an Eden load folder.\n\n"
-                         "The installed copy is searched in AppData; a portable "
-                         "copy sits in <eden folder>\\user\\load\\. Select that "
-                         "one manually with the folder button.")
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.eden_not_found", path="<eden folder>"))
             return
         self._update_path_display(found[0])
         self.run_scan()
@@ -6587,7 +6719,7 @@ class DreamSortView(QWidget):
         current = self.profile_combo.currentText()
         self.profile_combo.blockSignals(True)
         self.profile_combo.clear()
-        self.profile_combo.addItem("(no profile)")
+        self.profile_combo.addItem(i18n.t("shell.profile.none"))
         for name in names:
             self.profile_combo.addItem(name)
         index = self.profile_combo.findText(current)
@@ -6596,25 +6728,27 @@ class DreamSortView(QWidget):
 
     def _show_profile_menu(self):
         menu = QMenu(self)
-        menu.addAction("Save layout profile...", self.save_profile)
+        menu.addAction(i18n.t("profile.menu.save"), self.save_profile)
         current = self.profile_combo.currentText()
-        if current and current != "(no profile)":
-            menu.addAction("Load layout '%s'" % current,
+        if current and current != i18n.t("shell.profile.none"):
+            menu.addAction(i18n.t("profile.menu.load", name=current),
                            lambda: self.load_profile(current))
-            menu.addAction("Delete layout '%s'" % current,
+            menu.addAction(i18n.t("profile.menu.delete", name=current),
                            lambda: self.delete_profile(current))
         menu.addSeparator()
-        menu.addAction("Export layout profiles...", self.export_profiles)
-        menu.addAction("Import layout profiles...", self.import_profiles)
+        menu.addAction(i18n.t("profile.menu.export"), self.export_profiles)
+        menu.addAction(i18n.t("profile.menu.import"), self.import_profiles)
         menu.addSeparator()
-        menu.addAction("Mod sets (matched by md5)...", self._open_mod_profiles)
-        menu.addAction("Downloads...", self._open_downloads_dialog)
+        menu.addAction(i18n.t("profile.menu.mod_sets"),
+                       self._open_mod_profiles)
+        menu.addAction(i18n.t("profile.menu.downloads"),
+                       self._open_downloads_dialog)
         menu.exec(self.profile_btn.mapToGlobal(
             self.profile_btn.rect().bottomLeft()))
 
     def _on_profile_selected(self, _index):
         name = self.profile_combo.currentText()
-        if name and name != "(no profile)" and name in self.profiles:
+        if name and name != i18n.t("shell.profile.none") and name in self.profiles:
             self.load_profile(name, refresh_combo=False)
 
     def _layout_snapshot(self):
@@ -6630,11 +6764,13 @@ class DreamSortView(QWidget):
 
     def save_profile(self):
         if self._reorder_container() is None:
-            self._status("Scan a folder before saving a layout profile.")
+            self._status(i18n.t("profile.status.scan_before_save"))
             return
         default = (self.profile_combo.currentText()
-                   if self.profile_combo.currentText() != "(no profile)" else "My profile")
-        name = dialogs.ask_text(self, "Save Profile", "Profile name:", default)
+                   if self.profile_combo.currentText() != i18n.t("shell.profile.none")
+                   else i18n.t("shell.profile.default_name"))
+        name = dialogs.ask_text(self, i18n.t("profile.save.title"),
+                                i18n.t("profile.save.prompt"), default)
         if not name:
             return
         name = name.strip()
@@ -6644,16 +6780,16 @@ class DreamSortView(QWidget):
         self.save_config()
         self._refresh_profile_menu()
         self.profile_combo.setCurrentText(name)
-        self._status("Layout profile '%s' saved." % name)
+        self._status(i18n.t("profile.status.saved", name=name))
 
     def load_profile(self, name, refresh_combo=True):
         profile = self.profiles.get(name)
         if not profile:
-            self._status("Layout profile '%s' not found." % name)
+            self._status(i18n.t("profile.status.not_found", name=name))
             return
         container = self._reorder_container()
         if container is None:
-            self._status("Scan a folder before loading a layout profile.")
+            self._status(i18n.t("profile.status.scan_before_load"))
             return
         known = set(container.order_ids())
         content_known = set(known)
@@ -6667,12 +6803,11 @@ class DreamSortView(QWidget):
             if mod_id in known:
                 self._set_mod_enabled(mod_id, bool(enabled), emit=False)
         order_adjusted = self._apply_manifest_load_order()
-        message = ("Layout profile '%s' loaded. Click 'Apply "
-                   "Changes' to save." % name)
+        message = i18n.t("profile.status.loaded", name=name)
         if not applied:
-            message += "  Folder grouping prevents the profile's full order."
+            message += "  " + i18n.t("profile.status.grouping")
         if order_adjusted:
-            message += "  Load order adjusted for manifest rules."
+            message += "  " + i18n.t("status.load_adjusted")
         self._after_order_change(message)
         if refresh_combo:
             index = self.profile_combo.findText(name)
@@ -6684,17 +6819,17 @@ class DreamSortView(QWidget):
     def delete_profile(self, name):
         if name not in self.profiles:
             return
-        if not dialogs.confirm(self, "Delete Profile",
-                               "Delete profile '%s'?" % name):
+        if not dialogs.confirm(self, i18n.t("profile.delete.title"),
+                               i18n.t("profile.delete.prompt", name=name)):
             return
         self.profiles.pop(name, None)
         self.save_config()
         self._refresh_profile_menu()
-        self._status("Layout profile '%s' deleted." % name)
+        self._status(i18n.t("profile.status.deleted", name=name))
 
     def export_profiles(self):
         if not self.profiles:
-            self._status("No layout profiles to export.")
+            self._status(i18n.t("profile.status.none_export"))
             return
         path = dialogs.pick_save_file(self, "Export Profiles",
                                       "dreamsort_profiles.json",
@@ -6705,9 +6840,10 @@ class DreamSortView(QWidget):
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump({"profiles": self.profiles}, handle, indent=2)
         except Exception as exc:
-            dialogs.error(self, "Export Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.export_failed"), str(exc))
             return
-        self._status("Layout profiles exported to %s" % redact_path(path))
+        self._status(i18n.t("profile.status.exported",
+                            path=redact_path(path)))
 
     def import_profiles(self):
         path = dialogs.pick_open_file(self, "Import Profiles", "JSON (*.json)")
@@ -6717,18 +6853,19 @@ class DreamSortView(QWidget):
             with open(path, "r", encoding="utf-8") as handle:
                 payload = json.load(handle)
         except Exception as exc:
-            dialogs.error(self, "Import Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.import_failed"), str(exc))
             return
         profiles = payload.get("profiles") if isinstance(payload, dict) else None
         if not isinstance(profiles, dict):
-            dialogs.error(self, "Import Failed",
-                          "That file does not contain dreamSort profiles.")
+            dialogs.error(self, i18n.t("error.title.import_failed"),
+                          i18n.t("error.msg.import_no_profiles"))
             return
         self.profiles.update({str(k): dict(v) for k, v in profiles.items()
                               if isinstance(v, dict)})
         self.save_config()
         self._refresh_profile_menu()
-        self._status("Imported %d layout profile(s)." % len(profiles))
+        self._status(i18n.t("profile.status.imported",
+                            count=len(profiles)))
 
     # rules: manifests, overrides and validation
 
@@ -6887,10 +7024,10 @@ class DreamSortView(QWidget):
                     if v.kind not in rules_resolver.REQUIREMENT_ERROR_KINDS]
             if hard:
                 dialogs.error(
-                    self, "Rule Conflicts",
-                    "Cannot apply:\n" + "\n".join(
+                    self, i18n.t("error.title.rule_conflicts"),
+                    i18n.t("error.msg.rule_conflicts", items="\n".join(
                         "  \u2022 %s: %s" % (v.mod, v.message)
-                        for v in errors))
+                        for v in errors)))
                 return None
             # only unmet requirements: let the user run it and see
             if not dialogs.RuleGateDialog.ask(
@@ -6930,7 +7067,7 @@ class DreamSortView(QWidget):
                    for item in self._current_installed() if item["record"]]
         self.mod_profiles[name] = gb_profiles.build_profile(entries, self.mode)
         self.save_config()
-        self._status("Mod set '%s' saved." % name)
+        self._status(i18n.t("profile.status.modset_saved", name=name))
 
     def compare_mod_profile(self, name):
         data = gb_profiles.normalize_profile(self.mod_profiles.get(name))
@@ -6988,8 +7125,9 @@ class DreamSortView(QWidget):
     def delete_mod_profile(self, name):
         if name not in self.mod_profiles:
             return
-        if not dialogs.confirm(self, "Delete Mod Set",
-                                "Delete mod set '%s'?" % name):
+        if not dialogs.confirm(self, i18n.t("profile.modset_delete.title"),
+                                i18n.t("profile.modset_delete.prompt",
+                                       name=name)):
             return
         self.mod_profiles.pop(name, None)
         self.save_config()
@@ -6998,8 +7136,8 @@ class DreamSortView(QWidget):
         if old not in self.mod_profiles:
             return
         if new != old and new in self.mod_profiles:
-            dialogs.warn(self, "Rename",
-                         "A mod set named '%s' already exists." % new)
+            dialogs.warn(self, i18n.t("error.title.rename"),
+                         i18n.t("error.msg.mod_set_exists", name=new))
             return
         self.mod_profiles[new] = self.mod_profiles.pop(old)
         self.save_config()
@@ -7016,7 +7154,7 @@ class DreamSortView(QWidget):
 
     def export_mod_profiles(self):
         if not self.mod_profiles:
-            self._status("No mod sets to export.")
+            self._status(i18n.t("profile.status.modset_none_export"))
             return
         path = dialogs.pick_save_file(self, "Export Mod Sets",
                                       "dreamsort_mod_profiles.json",
@@ -7027,9 +7165,10 @@ class DreamSortView(QWidget):
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump({"mod_profiles": self.mod_profiles}, handle, indent=2)
         except Exception as exc:
-            dialogs.error(self, "Export Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.export_failed"), str(exc))
             return
-        self._status("Mod sets exported to %s" % redact_path(path))
+        self._status(i18n.t("profile.status.modset_exported",
+                            path=redact_path(path)))
 
     def import_mod_profiles(self):
         path = dialogs.pick_open_file(self, "Import Mod Sets",
@@ -7040,12 +7179,12 @@ class DreamSortView(QWidget):
             with open(path, "r", encoding="utf-8") as handle:
                 payload = json.load(handle)
         except Exception as exc:
-            dialogs.error(self, "Import Failed", str(exc))
+            dialogs.error(self, i18n.t("error.title.import_failed"), str(exc))
             return
         incoming = payload.get("mod_profiles") if isinstance(payload, dict) else None
         if not isinstance(incoming, dict):
-            dialogs.error(self, "Import Failed",
-                          "That file does not contain dreamSort mod profiles.")
+            dialogs.error(self, i18n.t("error.title.import_failed"),
+                          i18n.t("error.msg.import_no_mod_profiles"))
             return
         count = 0
         for key, value in incoming.items():
@@ -7054,7 +7193,7 @@ class DreamSortView(QWidget):
                 self.mod_profiles[str(key)] = data
                 count += 1
         self.save_config()
-        self._status("Imported %d mod set(s)." % count)
+        self._status(i18n.t("profile.status.modset_imported", count=count))
 
     def _open_mod_profiles(self):
         self._mod_profiles_dialog = ModProfilesDialog(self, self)
@@ -7387,9 +7526,15 @@ class MainWindow(QMainWindow):
                          else i18n.normalize_locale(stored_pref))
         self._add_language_action("auto", t("menu.language.auto"),
                                   current_check == "auto")
+        languages = []
         for info in i18n.enabled_locales():
             localized = t("locale.name." + info.code)
             label = info.name if localized == "locale.name." + info.code else localized
+            languages.append((label, info))
+        # English stays on top; the rest follow the labels shown in the menu
+        languages.sort(key=lambda item: (item[1].code != "en",
+                                         item[0].casefold()))
+        for label, info in languages:
             self._add_language_action(
                 info.code, label, current_check == info.code)
 
@@ -7433,10 +7578,29 @@ class MainWindow(QMainWindow):
             return
         set_language_preference(code)
         resolved = i18n.resolve_preference(code)
-        dialogs.info(
-            self, i18n.t("dialog.language.title"),
-            i18n.t("dialog.language.restart",
-                   language=i18n.language_name(resolved)))
+        if dialogs.ask_restart(
+                self, i18n.t("dialog.language.title"),
+                i18n.t("dialog.language.restart",
+                       language=i18n.language_name(resolved)),
+                restart_label=i18n.t("dialog.language.restart_now"),
+                later_label=i18n.t("dialog.language.later")):
+            if not self._restart_application():
+                dialogs.info(
+                    self, i18n.t("dialog.language.title"),
+                    i18n.t("dialog.language.restart",
+                           language=i18n.language_name(resolved)))
+
+    def _restart_application(self):
+        # save first so the next process opens with what is on screen
+        if self.view is not None:
+            try:
+                self.view.save_config()
+            except Exception:
+                pass
+        if not relaunch():
+            return False
+        QApplication.quit()
+        return True
 
     def _open_log_file(self):
         if not app_logging.is_enabled():
@@ -7445,8 +7609,8 @@ class MainWindow(QMainWindow):
             return
         path = app_logging.log_path()
         if not os.path.isfile(path):
-            dialogs.warn(self, "No log file yet",
-                         "The log file has not been created yet.")
+            dialogs.warn(self, i18n.t("error.title.no_log_file_yet"),
+                         i18n.t("error.msg.no_log_file_yet"))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
@@ -7565,7 +7729,7 @@ class MainWindow(QMainWindow):
 
     def _on_app_update_error(self, message, manual):
         if manual:
-            dialogs.error(self, "Update check failed", str(message))
+            dialogs.error(self, i18n.t("error.title.update_check_failed"), str(message))
 
     def _download_app_update(self, info, dialog):
         dialog.close()
@@ -7601,7 +7765,7 @@ class MainWindow(QMainWindow):
 
     def _on_app_update_download_failed(self, message, progress):
         progress.reject()
-        dialogs.error(self, "Update failed", str(message))
+        dialogs.error(self, i18n.t("error.title.update_failed"), str(message))
 
     def _skip_app_version(self, tag):
         prefs = app_update.load_settings()
@@ -7662,11 +7826,14 @@ class MainWindow(QMainWindow):
             self._gb_catalog_dialog.activateWindow()
             return
         dialog = DownloadCenterDialog(
-            self, self.gb_service.client,
+            self, (demo_client() if demo_enabled()
+                   else self.gb_service.client),
             self.github.token if self.github is not None else "",
             prefs=read_view_prefs(), save_prefs=write_view_prefs,
             github_sources=read_github_sources(),
-            save_sources=write_custom_sources)
+            save_sources=write_custom_sources,
+            github_client=(github_demo_client() if demo_enabled()
+                           else None))
         self._gb_catalog_dialog = dialog
 
         def sync_waiting():
@@ -7736,14 +7903,23 @@ class MainWindow(QMainWindow):
                        if not self.gb_service.has_active_file(file_id)]
         if pending_ids:
             # one mod's files are held together and merged on install
-            self.gb_service.queue_catalog_files(mod_id, pending_ids)
+            self.gb_service.queue_catalog_files(
+                mod_id, pending_ids, client=self._gb_demo_client())
 
     def _queue_gb_tool_files(self, tool_id, file_ids):
         # tools import next to the app, so no mods folder is required
         pending_ids = [file_id for file_id in file_ids
                        if not self.gb_service.has_active_file(file_id)]
         if pending_ids:
-            self.gb_service.queue_tool_files(tool_id, pending_ids)
+            self.gb_service.queue_tool_files(
+                tool_id, pending_ids, client=self._gb_demo_client())
+
+    def _gb_demo_client(self):
+        # the open dialog knows whether it fell back to the demo catalog
+        dialog = self._gb_catalog_dialog
+        if dialog is not None and dialog.demo_active():
+            return demo_client()
+        return None
 
     def _gb_dialog_parent(self):
         # the catalog is modal, so prompts raised meanwhile must sit above it
@@ -7792,18 +7968,16 @@ class MainWindow(QMainWindow):
                 != ".zip"):
             self.gb_service.cancel_pending(pending)
             dialogs.warn(
-                parent, "Recomp Module",
-                "Recomp Modules are currently supported from ZIP archives "
-                "only. Choose a ZIP file for this GameBanana page.")
+                parent, i18n.t("error.title.recomp_module"),
+                i18n.t("error.msg.recomp_module_zip_only"))
             return
         want_mode = mode_for_profile(profile)
         if (want_mode and self.view is not None
                 and self.view.mode != want_mode):
             if ((pending or {}).get("context") or {}).get("update_mod_id"):
                 self.gb_service.cancel_pending(pending)
-                dialogs.warn(parent, "Update",
-                             "This update requires a different mode and cannot "
-                             "replace the installed mod.")
+                dialogs.warn(parent, i18n.t("error.title.update"),
+                             i18n.t("error.msg.update_mode_mismatch"))
                 return
             # this section is only read by the recomp; do not install elsewhere
             if not dialogs.confirm(
@@ -7853,9 +8027,8 @@ class MainWindow(QMainWindow):
             if (ctx.get("update_dir") and (
                     ctx["update_dir"] != payload.get("update_dir")
                     or ctx.get("update_mode") != self.view.mode)):
-                dialogs.warn(self, "Update",
-                             "The selected mods folder or mode changed. "
-                             "This update was canceled.")
+                dialogs.warn(self, i18n.t("error.title.update"),
+                             i18n.t("error.msg.update_folder_changed"))
                 return
             if (payload.get("update_dir") and payload.get("record")
                     and not payload["record"].get("github")):
@@ -7894,11 +8067,11 @@ class MainWindow(QMainWindow):
         try:
             info = tool_registry.inspect_archive(archive)
         except ValueError as exc:
-            dialogs.error(parent, "Import Tool", str(exc))
+            dialogs.error(parent, i18n.t("error.title.import_tool"), str(exc))
             return
         if not info["entries"]:
-            dialogs.error(parent, "Import Tool",
-                          "This archive has no .exe, .bat or .cmd to run.")
+            dialogs.error(parent, i18n.t("error.title.import_tool"),
+                          i18n.t("error.msg.archive_no_executable"))
             return
         entry = tool_registry.default_entry(info, profile.get("name"))
         if tool_registry.needs_entry_choice(info, profile.get("name")):
@@ -7929,7 +8102,7 @@ class MainWindow(QMainWindow):
             record = tool_registry.import_tool(archive, profile, file_payload,
                                                entry)
         except Exception as exc:
-            dialogs.error(parent, "Import Tool", str(exc))
+            dialogs.error(parent, i18n.t("error.title.import_tool"), str(exc))
             return
         if service is not None and payload.get("entry_id") is not None:
             service.mark_installed(payload["entry_id"])
@@ -8022,20 +8195,19 @@ class MainWindow(QMainWindow):
             if selected is None:
                 return
             if not selected:
-                dialogs.error(self, "Update", "No installable content was selected.")
+                dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.update_nothing_selected"))
                 return
             selected_sets.append(selected)
         if update_mod_id:
             if not payload.get("update_dir") or not os.path.isdir(payload["update_dir"]):
-                dialogs.error(self, "Update", "Mod folder was not found.")
+                dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.mod_folder_missing"))
                 return
             if (context.get("update_dir") and (
                     self.view is None
                     or self.view.mode != context.get("update_mode")
                     or self.view._updates_root() != context["update_root"])):
-                dialogs.warn(self, "Update",
-                             "The selected mods folder or mode changed. "
-                             "This update was canceled.")
+                dialogs.warn(self, i18n.t("error.title.update"),
+                             i18n.t("error.msg.update_folder_changed"))
                 return
             if not context.get("always_replace") and not dialogs.confirm(
                     self, "Replace mod content",
@@ -8052,27 +8224,27 @@ class MainWindow(QMainWindow):
                 is_module = True
             if any((group.get("install_kind") == "module") != is_module
                    for selection in selected_sets for group in selection):
-                dialogs.warn(self, "Update",
-                             "The selected content cannot replace this mod type.")
+                dialogs.warn(self, i18n.t("error.title.update"),
+                             i18n.t("error.msg.update_type_mismatch"))
                 return
         if batch:
             if any(len(selection) != 1 for selection in selected_sets):
-                dialogs.error(self, "Update",
-                              "Select one content folder from each archive.")
+                dialogs.error(self, i18n.t("error.title.update"),
+                              i18n.t("error.msg.update_pick_one_each"))
                 return
             kinds = {selection[0].get("install_kind")
                      for selection in selected_sets}
             if len(kinds) != 1:
-                dialogs.error(self, "Update",
-                              "Selected content must have the same type.")
+                dialogs.error(self, i18n.t("error.title.update"),
+                              i18n.t("error.msg.update_same_type"))
                 return
             payload["batch_groups"] = [selection[0]
                                        for selection in selected_sets]
         if any(group.get("install_kind") == "module" for group in selected):
             if self.view is not None and self.view.mode != "recomp":
                 if update_mod_id:
-                    dialogs.warn(self, "Update",
-                                 "A Recomp Module cannot replace this mod.")
+                    dialogs.warn(self, i18n.t("error.title.update"),
+                                 i18n.t("error.msg.update_module_cannot_replace"))
                     return
                 if not dialogs.confirm(
                         self, "Switch to MHGU Recomp",
@@ -8149,12 +8321,12 @@ class MainWindow(QMainWindow):
         return selected
 
     def _on_gb_package_error(self, message):
-        dialogs.error(self, "GameBanana archive", message)
+        dialogs.error(self, i18n.t("error.title.gamebanana_archive"), message)
         if self._pending_archives:
             QTimer.singleShot(250, self._flush_pending_archives)
 
     def _on_gb_failed(self, message):
-        dialogs.warn(self, "Downloads", message)
+        dialogs.warn(self, i18n.t("error.title.downloads"), message)
 
     def _on_updater_statuses(self, payload):
         if self.view is not None:
@@ -8174,7 +8346,7 @@ class MainWindow(QMainWindow):
         self.view.updates_progress.setVisible(busy_now)
 
     def _on_github_failed(self, message):
-        dialogs.warn(self, "GitHub", message)
+        dialogs.warn(self, i18n.t("error.title.github"), message)
 
     def _save_update_prefs(self):
         # cheap, and the next start reads it back

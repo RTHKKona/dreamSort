@@ -167,6 +167,7 @@ _SPECS = {
 }
 
 _FALLBACK_SPEC = ("Uncatalogued error", Severity.ERROR, False)
+ERROR_FALLBACK_KEY = "UNCATALOGUED"
 
 
 def spec(code):
@@ -174,8 +175,22 @@ def spec(code):
     return _SPECS.get(ErrorCode(code), _FALLBACK_SPEC)
 
 
+def error_key(code):
+    # catalog key for a code; unknown numbers share the fallback entry
+    try:
+        return ErrorCode(code).name
+    except ValueError:
+        return ERROR_FALLBACK_KEY
+
+
 def default_message(code):
-    return spec(code)[0]
+    # prefer the locale catalog's v2 errors section, keep _SPECS as fallback
+    try:
+        from . import i18n
+        text = i18n.error_text(error_key(code))
+    except Exception:
+        text = None
+    return text or spec(code)[0]
 
 
 def severity_of(code):

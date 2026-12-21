@@ -87,9 +87,10 @@ class GameBananaService(QObject):
         self.profile_ready.emit(
             {"profile": profile, "file": file, "pending": pending})
 
-    def queue_tool_files(self, tool_id, file_ids):
+    def queue_tool_files(self, tool_id, file_ids, client=None):
         # a tool's files: queued like a mod batch, imported by the window
-        run_in_thread(self, self.client.fetch_tool_profile, str(tool_id),
+        client = client or self.client
+        run_in_thread(self, client.fetch_tool_profile, str(tool_id),
                       on_done=lambda profile: self._on_tool_catalog_profile(
                           profile, list(file_ids)),
                       on_error=self._on_error)
@@ -208,9 +209,10 @@ class GameBananaService(QObject):
             self._fail_batch({"context": {"batch_id": batch_id}})
             self.failed.emit("Could not prepare update downloads: %s" % exc)
 
-    def queue_catalog_files(self, mod_id, file_ids):
+    def queue_catalog_files(self, mod_id, file_ids, client=None):
         # one mod, several files: hold the whole set as a single batch
-        run_in_thread(self, self.client.fetch_profile, str(mod_id),
+        client = client or self.client
+        run_in_thread(self, client.fetch_profile, str(mod_id),
                       on_done=lambda profile: self._on_catalog_profile(
                           profile, list(file_ids)),
                       on_error=self._on_error)

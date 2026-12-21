@@ -11,7 +11,8 @@ def plural_category(locale: str, count) -> str:
         number = abs(int(count))
     except (TypeError, ValueError):
         return "other"
-    if code.startswith("fr"):
+    if code.startswith(("fr", "pt")):
+        # CLDR puts 0 and 1 in the singular form for both
         return "one" if number in (0, 1) else "other"
     return "one" if number == 1 else "other"
 

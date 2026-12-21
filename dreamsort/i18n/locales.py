@@ -14,14 +14,17 @@ class LocaleInfo:
     enabled: bool = True
 
 
+# alphabetical by code with English pinned first
 SUPPORTED_LOCALES = (
     LocaleInfo("en", "English", "en"),
-    LocaleInfo("zh-Hans", "简体中文", "zh_CN"),
-    LocaleInfo("zh-Hant", "繁體中文", "zh_TW"),
+    LocaleInfo("de", "Deutsch", "de"),
     LocaleInfo("es", "Español", "es"),
     LocaleInfo("fr", "Français", "fr"),
-    LocaleInfo("de", "Deutsch", "de"),
+    LocaleInfo("ja", "日本語", "ja_JP"),
     LocaleInfo("ko", "한국어", "ko"),
+    LocaleInfo("pt-BR", "Português (Brasil)", "pt_BR"),
+    LocaleInfo("zh-Hans", "简体中文", "zh_CN"),
+    LocaleInfo("zh-Hant", "繁體中文", "zh_TW"),
 )
 
 BY_CODE = {info.code: info for info in SUPPORTED_LOCALES}
@@ -43,8 +46,16 @@ def normalize_locale(tag) -> str:
                 or any("hant" in part for part in lowered)):
             return "zh-Hant"
         return "zh-Hans"
+    exact = "-".join([language] + [part.lower() for part in parts[1:]])
+    for info in SUPPORTED_LOCALES:
+        if info.code.lower() == exact:
+            return info.code
     for info in SUPPORTED_LOCALES:
         if info.code.lower() == language:
+            return info.code
+    # regionless or foreign-region tags fall back to the shipped variant
+    for info in SUPPORTED_LOCALES:
+        if info.code.lower().split("-", 1)[0] == language:
             return info.code
     return ""
 

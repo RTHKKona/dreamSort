@@ -361,10 +361,21 @@ class ModListWidget(QWidget):
 class ModScrollArea(QScrollArea):
     # scroll wrapper
 
+    stepRequested = Signal(int)  # arrow keys: -1 up, +1 down
+
     def __init__(self, content: ModListWidget, parent=None):
         super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setWidgetResizable(True)
         self.setWidget(content)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.viewport().setAutoFillBackground(False)
+
+    def keyPressEvent(self, event):
+        step = {Qt.Key_Up: -1, Qt.Key_Down: 1}.get(event.key())
+        if step and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier):
+            self.stepRequested.emit(step)
+            event.accept()
+            return
+        super().keyPressEvent(event)

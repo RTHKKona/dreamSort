@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QTreeWidget, QTreeWidgetItem,
 )
 
+from .. import i18n
 from ..constants import Colors
 
 # tag -> colour
@@ -23,7 +24,8 @@ class ConflictTree(QTreeWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setColumnCount(2)
-        self.setHeaderLabels(["Mod / File", "Status"])
+        self.setHeaderLabels([i18n.t("tree.column.item"),
+                              i18n.t("tree.column.status")])
         self.setRootIsDecorated(True)
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(False)

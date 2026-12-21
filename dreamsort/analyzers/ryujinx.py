@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 
+from .. import i18n
 from ..helpers.files import is_process_running
 from ..install.commit import is_scratch_name
 from ..storage.atomic import atomic_write_json, atomic_write_text
@@ -39,24 +40,20 @@ class RyujinxAnalyzer:
         if name == title:
             if parent == "contents" and grand == "mods":
                 return True, "", None
-            return (False,
-                    "This is the title-id folder, but it is not under "
-                    "…\\mods\\contents, so Ryujinx's mod load order may not "
-                    "apply.",
-                    None)
+            return (False, i18n.t("structure.ryujinx.title_id"), None)
         if name == "contents":
             return (False,
-                    "You selected the 'contents' folder. The mods live in "
-                    f"the '{self.TITLE_ID}' folder inside it.",
+                    i18n.t("structure.ryujinx.selected_contents",
+                           title_id=self.TITLE_ID),
                     os.path.join(target, self.TITLE_ID))
         if name == "mods":
             return (False,
-                    "You selected the Ryujinx 'mods' root. The mods live in "
-                    "mods\\contents\\" + self.TITLE_ID + ".",
+                    i18n.t("structure.ryujinx.selected_mods",
+                           title_id=self.TITLE_ID),
                     os.path.join(target, "contents", self.TITLE_ID))
         return (False,
-                "Not a standard Ryujinx mods folder. Expected "
-                "…\\mods\\contents\\" + self.TITLE_ID + ".",
+                i18n.t("structure.ryujinx.not_ryujinx",
+                       title_id=self.TITLE_ID),
                 None)
 
     def set_mods_path(self, path):
@@ -200,15 +197,11 @@ class RyujinxAnalyzer:
     def _update_ryujinx_mods_json(self, final_mod_list, progress_queue):
         # warnings, or None on failure
         if not self.mods_json_path:
-            progress_queue.put({"type": "status",
-                                "text": "Skipping mods.json (path not found)."})
-            return [
-                "Ryujinx reads the on/off state from mods.json, and this folder "
-                "is not …\\mods\\contents\\" + self.TITLE_ID + ", so nothing was "
-                "written there. Mods switched off here still load in Ryujinx; "
-                "point the mods folder at …\\mods\\contents\\" + self.TITLE_ID
-                + " to have them respected."
-            ]
+            progress_queue.put({
+                "type": "status",
+                "text": i18n.t("structure.ryujinx.mods_json_skipped")})
+            return [i18n.t("structure.ryujinx.mods_json_warning",
+                           title_id=self.TITLE_ID)]
 
         progress_queue.put({"type": "status",
                             "text": "Phase 3: Updating Ryujinx mods.json..."})

@@ -156,8 +156,10 @@ class MainWindowScaleTests(unittest.TestCase):
             self.assertNotIn("Language", view_actions)
             lang_actions = [action.text() for action in
                             w.language_menu.actions()]
-            self.assertIn("Simplified Chinese (chS)", lang_actions)
-            self.assertIn("Traditional Chinese (chT)", lang_actions)
+            self.assertEqual(lang_actions, [
+                "System default", "English", "Deutsch", "Español",
+                "Français", "Português (Brasil)", "Simplified Chinese (chS)",
+                "Traditional Chinese (chT)", "日本語", "한국어"])
             self.assertEqual(len([a for a in w.language_menu.actions()
                                   if a.isChecked()]), 1)
             self.assertTrue(w.view.list_widget is not None)

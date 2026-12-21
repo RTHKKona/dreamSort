@@ -9,17 +9,23 @@ from PySide6.QtWidgets import (
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .. import i18n
 from ..constants import Colors
 
-STATE_TEXT = {
-    "waiting": "Waiting",
-    "queued": "Queued",
-    "downloading": "Downloading",
-    "ready": "Downloaded",
-    "installed": "Installed",
-    "error": "Failed",
-    "canceled": "Canceled",
+STATE_KEYS = {
+    "waiting": "dl.state.waiting",
+    "queued": "dl.state.queued",
+    "downloading": "dl.state.downloading",
+    "ready": "dl.state.ready",
+    "installed": "dl.state.installed",
+    "error": "dl.state.error",
+    "canceled": "dl.state.canceled",
 }
+
+
+def state_text(status):
+    key = STATE_KEYS.get(status)
+    return i18n.t(key) if key else str(status or "")
 
 
 def _format_size(num_bytes):
@@ -54,15 +60,15 @@ class DownloadQueuePanel(QWidget):
         ui_scale.set_spacing(layout, 4)
 
         header = QHBoxLayout()
-        self.title = QLabel("DOWNLOADS", self)
+        self.title = QLabel(i18n.t("dl.queue.title"), self)
         self.title.setStyleSheet("color: %s; background: transparent;"
                                  % Colors.TEXT_MUTED)
         header.addWidget(self.title)
         header.addStretch(1)
-        self.start_btn = QPushButton("Start download queue", self)
+        self.start_btn = QPushButton(i18n.t("dl.queue.start"), self)
         self.start_btn.clicked.connect(self.service.start_waiting)
         header.addWidget(self.start_btn)
-        self.clear_btn = QPushButton("Clear finished", self)
+        self.clear_btn = QPushButton(i18n.t("dl.queue.clear"), self)
         ui_scale.set_fixed(self.clear_btn, w=120)
         self.clear_btn.clicked.connect(self.service.clear_finished)
         header.addWidget(self.clear_btn)
@@ -99,13 +105,13 @@ class DownloadQueuePanel(QWidget):
                 self._rows[entry["id"]] = row
             self._update_row(entry, row[1])
         active = self.service.active_count()
-        suffix = " (%d active)" % active if active else ""
-        self.title.setText("DOWNLOADS%s" % suffix)
+        self.title.setText(i18n.t("dl.queue.title.active", count=active)
+                           if active else i18n.t("dl.queue.title"))
         waiting = self.service.waiting_count()
         self.start_btn.setEnabled(waiting > 0)
         self.start_btn.setText(
-            "Start download queue (%d)" % waiting if waiting
-            else "Start download queue")
+            i18n.t("dl.queue.start_count", count=waiting) if waiting
+            else i18n.t("dl.queue.start"))
 
     def _remove_selected(self):
         for item in self.list.selectedItems():
@@ -120,7 +126,7 @@ class DownloadQueuePanel(QWidget):
         ui_scale.set_spacing(row_layout, 8)
 
         name = QLabel(entry.get("label", ""), row)
-        status = QLabel(STATE_TEXT.get(entry["status"], entry["status"]), row)
+        status = QLabel(state_text(entry["status"]), row)
         ui_scale.set_fixed(status, w=92)
         bar = QProgressBar(row)
         bar.setTextVisible(False)
@@ -153,7 +159,7 @@ class DownloadQueuePanel(QWidget):
     def _update_row(entry, widgets):
         name, status, bar, percent, size = widgets
         name.setText(entry.get("label", ""))
-        status.setText(STATE_TEXT.get(entry["status"], entry["status"]))
+        status.setText(state_text(entry["status"]))
         total = entry.get("total") or 0
         received = entry.get("received") or 0
         if entry["status"] == "downloading" and not total:
@@ -175,12 +181,13 @@ class DownloadQueuePanel(QWidget):
             return
         menu = QMenu(self)
         if entry["status"] in ("waiting", "queued", "downloading"):
-            menu.addAction("Cancel",
+            menu.addAction(i18n.t("dialog.common.cancel"),
                            lambda: self.service.cancel_download(entry["id"]))
         if entry["status"] != "downloading":
-            menu.addAction("Remove from queue",
+            menu.addAction(i18n.t("dl.queue.menu.remove"),
                            lambda: self.service.remove_download(entry["id"]))
-        menu.addAction("Open downloads folder", self.open_folder_requested.emit)
+        menu.addAction(i18n.t("dl.queue.menu.open_folder"),
+                       self.open_folder_requested.emit)
         menu.exec(self.list.viewport().mapToGlobal(pos))
 
 
@@ -189,7 +196,7 @@ class DownloadsDialog(QDialog):
 
     def __init__(self, service, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("dreamSort \u2014 Downloads")
+        self.setWindowTitle(i18n.t("dl.queue.window_title"))
         self.resize(580, 380)
         layout = QVBoxLayout(self)
         ui_scale.set_margins(layout, 6, 6, 6, 6)

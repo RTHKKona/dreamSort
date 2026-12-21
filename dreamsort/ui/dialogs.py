@@ -50,6 +50,33 @@ def ask_text(parent, title, label, default=""):
     return text if ok else None
 
 
+def ask_restart(parent, title, text, restart_label="Restart now",
+                later_label="Later"):
+    # startup-only settings (language): offer to relaunch right away
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setModal(True)
+    ui_scale.set_limits(dialog, min_w=420)
+    layout = QVBoxLayout(dialog)
+    ui_scale.set_margins(layout, 18, 16, 18, 14)
+    ui_scale.set_spacing(layout, 12)
+    label = QLabel(text, dialog)
+    label.setWordWrap(True)
+    layout.addWidget(label)
+    row = QHBoxLayout()
+    row.addStretch(1)
+    restart_btn = QPushButton(restart_label, dialog)
+    restart_btn.setObjectName("primaryBtn")
+    restart_btn.setDefault(True)
+    restart_btn.clicked.connect(dialog.accept)
+    later_btn = QPushButton(later_label, dialog)
+    later_btn.clicked.connect(dialog.reject)
+    row.addWidget(restart_btn)
+    row.addWidget(later_btn)
+    layout.addLayout(row)
+    return dialog.exec() == QDialog.Accepted
+
+
 def pick_directory(parent, title, start=""):
     return QFileDialog.getExistingDirectory(parent, title, start)
 
@@ -92,9 +119,22 @@ def show_about(parent):
          i18n.t("dialog.about.body", version=VERSION))
 
 
+def _config_notice_text(note):
+    # storage.config records (kind, kept_file); plain strings pass through
+    if not (isinstance(note, tuple) and len(note) == 2):
+        return str(note)
+    kind, name = note
+    kept = (i18n.t("error.msg.config_kept", name=name) if name
+            else i18n.t("error.msg.config_not_moved"))
+    key = ("error.msg.config_restored" if kind == "restored"
+           else "error.msg.config_reset")
+    return i18n.t(key, kept=kept)
+
+
 def show_config_notices(parent, notes):
     if notes:
-        warn(parent, i18n.t("dialog.config_recovered.title"), "\n\n".join(notes))
+        warn(parent, i18n.t("dialog.config_recovered.title"),
+             "\n\n".join(_config_notice_text(note) for note in notes))
 
 
 # mode selector
@@ -208,9 +248,9 @@ class FolderPickerDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        use_btn = QPushButton("Use This Folder", self)
+        use_btn = QPushButton(i18n.t("dialog.folder.use_this"), self)
         use_btn.clicked.connect(self.accept)
-        cancel_btn = QPushButton("Cancel", self)
+        cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
         cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(use_btn)
         buttons.addWidget(cancel_btn)
@@ -241,7 +281,7 @@ class ImportModsDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Import Mods")
+        self.setWindowTitle(i18n.t("shell.import"))
         self.setModal(True)
         self.result_kind = None
         self.result_items = []
@@ -250,7 +290,7 @@ class ImportModsDialog(QDialog):
         ui_scale.set_margins(layout, 16, 14, 16, 12)
         ui_scale.set_spacing(layout, 8)
 
-        title = QLabel("Import mods from:", self)
+        title = QLabel(i18n.t("dialog.import.heading"), self)
         font = title.font()
         font.setPointSizeF(ui_scale.pt(10))
         font.setBold(True)
@@ -258,10 +298,10 @@ class ImportModsDialog(QDialog):
         layout.addWidget(title)
 
         row = QHBoxLayout()
-        archives_btn = QPushButton("Archive (zip / 7z)", self)
+        archives_btn = QPushButton(i18n.t("dialog.import.archive"), self)
         ui_scale.set_fixed(archives_btn, w=160)
         archives_btn.clicked.connect(self._pick_archives)
-        folder_btn = QPushButton("Folder", self)
+        folder_btn = QPushButton(i18n.t("dialog.import.folder"), self)
         ui_scale.set_fixed(folder_btn, w=160)
         folder_btn.clicked.connect(self._pick_folder)
         row.addWidget(archives_btn)
@@ -269,8 +309,7 @@ class ImportModsDialog(QDialog):
         row.addStretch(1)
         layout.addLayout(row)
 
-        tip = QLabel("Tip: you can also drag & drop archives or folders "
-                     "onto the mod list.", self)
+        tip = QLabel(i18n.t("dialog.import.tip"), self)
         tip.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         layout.addWidget(tip)
 
@@ -304,7 +343,7 @@ class ImportCheatDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Import Cheat")
+        self.setWindowTitle(i18n.t("dialog.cheat.import_title"))
         self.setModal(True)
         self.resize(640, 480)
         self.result_name = ""
@@ -315,13 +354,12 @@ class ImportCheatDialog(QDialog):
         ui_scale.set_spacing(layout, 8)
 
         name_row = QHBoxLayout()
-        name_row.addWidget(QLabel("Cheat name:", self), 0)
+        name_row.addWidget(QLabel(i18n.t("dialog.cheat.name"), self), 0)
         self.name_edit = QLineEdit(self)
         name_row.addWidget(self.name_edit, 1)
         layout.addLayout(name_row)
 
-        layout.addWidget(QLabel(
-            "Paste cheat code below (a [Name] header is optional):", self))
+        layout.addWidget(QLabel(i18n.t("dialog.cheat.paste_hint"), self))
 
         self.editor = QPlainTextEdit(self)
         self.editor.setLineWrapMode(QPlainTextEdit.WidgetWidth)
@@ -330,9 +368,9 @@ class ImportCheatDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        import_btn = QPushButton("Import", self)
+        import_btn = QPushButton(i18n.t("dialog.common.import"), self)
         import_btn.clicked.connect(self._on_import)
-        cancel_btn = QPushButton("Cancel", self)
+        cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
         cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(import_btn)
         buttons.addWidget(cancel_btn)
@@ -348,7 +386,8 @@ class ImportCheatDialog(QDialog):
     def _on_import(self):
         body = self.editor.toPlainText().strip()
         if not body:
-            warn(self, "Empty", "Paste some cheat code first.")
+            warn(self, i18n.t("dialog.common.empty"),
+                 i18n.t("dialog.cheat.paste_empty"))
             return
         self.result_name = self.name_edit.text().strip()
         self.result_body = body
@@ -385,10 +424,12 @@ class CheatCodeDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         if editable:
-            save_btn = QPushButton("Save", self)
+            save_btn = QPushButton(i18n.t("dialog.common.save"), self)
             save_btn.clicked.connect(self._on_save)
             buttons.addWidget(save_btn)
-        close_btn = QPushButton("Close" if not editable else "Cancel", self)
+        close_btn = QPushButton(
+            i18n.t("dialog.common.close") if not editable
+            else i18n.t("dialog.common.cancel"), self)
         close_btn.clicked.connect(self.reject)
         buttons.addWidget(close_btn)
         layout.addLayout(buttons)
@@ -427,7 +468,7 @@ class UpdatesDialog(QDialog):
         self._closed = False
         self.request = None          # (source, folder_id, file_id)
         self.requests = []
-        self.setWindowTitle("Mod Updates")
+        self.setWindowTitle(i18n.t("dialog.updates.title"))
         self.setModal(True)
         self.resize(680, 440)
 
@@ -442,31 +483,33 @@ class UpdatesDialog(QDialog):
         self.list = QListWidget(self)
         layout.addWidget(self.list, 1)
 
-        self.replace_box = QCheckBox("Always replace old version", self)
+        self.replace_box = QCheckBox(i18n.t("dialog.updates.always_replace"),
+                                     self)
         self.replace_box.setToolTip(
-            "Always replace old version with the new one when updating")
+            i18n.t("dialog.updates.always_replace.tip"))
         self.replace_box.setChecked(bool(updater.prefs.get("always_replace", False)))
         self.replace_box.toggled.connect(self._on_replace_toggled)
         layout.addWidget(self.replace_box)
 
-        self.launch_box = QCheckBox("Check for updates 24h after the last check",
+        self.launch_box = QCheckBox(i18n.t("dialog.updates.launch_check"),
                                     self)
         self.launch_box.setChecked(bool(updater.on_launch()))
         self.launch_box.toggled.connect(self._on_launch_toggled)
         layout.addWidget(self.launch_box)
 
         buttons = QHBoxLayout()
-        self.check_btn = QPushButton("Check now", self)
+        self.check_btn = QPushButton(i18n.t("dialog.updates.check_now"), self)
         ui_scale.set_fixed(self.check_btn, w=120)
         self.check_btn.clicked.connect(self._on_check)
         buttons.addWidget(self.check_btn)
-        self.update_all_btn = QPushButton("Update all", self)
+        self.update_all_btn = QPushButton(i18n.t("dialog.updates.update_all"),
+                                          self)
         self.update_all_btn.setToolTip(
-            "Update available versions. Mods with unknown versions are excluded.")
+            i18n.t("dialog.updates.update_all.tip"))
         self.update_all_btn.clicked.connect(self._on_update_all)
         buttons.addWidget(self.update_all_btn)
         buttons.addStretch(1)
-        close_btn = QPushButton("Close", self)
+        close_btn = QPushButton(i18n.t("dialog.common.close"), self)
         ui_scale.set_fixed(close_btn, w=100)
         close_btn.clicked.connect(self.accept)
         buttons.addWidget(close_btn)
@@ -556,8 +599,10 @@ class UpdatesDialog(QDialog):
         text.addWidget(detail)
         layout.addLayout(text, 1)
         if row["actionable"]:
-            label = ("Choose files…" if row["options"] else
-                     "Redownload…" if row.get("redownload") else "Update")
+            label = (i18n.t("dialog.updates.choose_files") if row["options"]
+                     else i18n.t("dialog.updates.redownload")
+                     if row.get("redownload")
+                     else i18n.t("dialog.updates.update"))
             button = QPushButton(label, widget)
             button.setAccessibleName("%s %s" % (label, row["name"]))
             button.clicked.connect(lambda _checked=False, r=row:
@@ -565,16 +610,18 @@ class UpdatesDialog(QDialog):
             layout.addWidget(button)
         if (row["source"] == "gamebanana"
                 and status == "update_available" and row["file_id"]):
-            button = QPushButton("Ignore", widget)
-            button.setAccessibleName("Ignore update for %s" % row["name"])
-            button.setToolTip("Ignore this version")
+            button = QPushButton(i18n.t("dialog.updates.ignore"), widget)
+            button.setAccessibleName(
+                i18n.t("dialog.updates.ignore.accessible", name=row["name"]))
+            button.setToolTip(i18n.t("dialog.updates.ignore.tip"))
             button.clicked.connect(lambda _checked=False, r=row:
                                    self._on_ignore(r))
             layout.addWidget(button)
         if row["source"] == "gamebanana" and row.get("ignored"):
-            button = QPushButton("Unignore", widget)
-            button.setAccessibleName("Unignore update for %s" % row["name"])
-            button.setToolTip("Offer this version again")
+            button = QPushButton(i18n.t("dialog.updates.unignore"), widget)
+            button.setAccessibleName(
+                i18n.t("dialog.updates.unignore.accessible", name=row["name"]))
+            button.setToolTip(i18n.t("dialog.updates.unignore.tip"))
             button.clicked.connect(lambda _checked=False, r=row:
                                    self._on_unignore(r))
             layout.addWidget(button)
@@ -683,17 +730,16 @@ class UpdatesDialog(QDialog):
         if not row or not row.get("actionable"):
             return []
         if row.get("redownload") and not confirm(
-                self, "Redownload mod",
-                "The installed and GameBanana versions cannot be compared. "
-                "Redownload and replace this mod anyway? If GameBanana "
-                "provides a version, it will be recorded after installation."):
+                self, i18n.t("dialog.updates.redownload_title"),
+                i18n.t("dialog.updates.redownload_body")):
             return []
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
         if options:
             from .gamebanana_catalog import GameBananaFilesDialog
             picker = GameBananaFilesDialog(options, self)
-            picker.setWindowTitle("Select files — %s" % row["name"])
+            picker.setWindowTitle(i18n.t("dialog.updates.select_files_title",
+                                         name=row["name"]))
             accepted = picker.exec() == QDialog.Accepted
             selected = picker.selected_ids
             picker.deleteLater()
@@ -814,7 +860,7 @@ class ScriptRiskDialog(QDialog):
 
     def __init__(self, findings, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Unusual Mod Installation")
+        self.setWindowTitle(i18n.t("dialog.risk.title"))
         self.setModal(True)
         self.resize(660, 470)
 
@@ -823,20 +869,14 @@ class ScriptRiskDialog(QDialog):
         ui_scale.set_spacing(layout, 8)
 
         count = len(findings)
-        self.head = QLabel("This mod ships %d script file%s."
-                           % (count, "" if count == 1 else "s"), self)
+        self.head = QLabel(i18n.t("dialog.risk.head", count=count), self)
         font = self.head.font()
         font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         self.head.setFont(font)
         layout.addWidget(self.head)
 
-        body = QLabel(
-            "Normal mods are game files only. A .bat, .cmd or .ps1 runs code "
-            "on your PC instead: it can delete files, change Windows settings "
-            "or pull more code off the internet, and dreamSort cannot undo "
-            "what it did. Only continue if you trust where this mod came from.",
-            self)
+        body = QLabel(i18n.t("dialog.risk.body"), self)
         body.setWordWrap(True)
         body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         layout.addWidget(body)
@@ -848,20 +888,20 @@ class ScriptRiskDialog(QDialog):
                                        or entry.get("name") or ""))
         layout.addWidget(self.list, 1)
 
-        self.confirm_box = QCheckBox(
-            "I understand this mod can run code on my PC", self)
+        self.confirm_box = QCheckBox(i18n.t("dialog.risk.confirm"), self)
         self.confirm_box.toggled.connect(self._on_toggled)
         layout.addWidget(self.confirm_box)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.install_btn = QPushButton("Install Anyway", self)
+        self.install_btn = QPushButton(
+            i18n.t("dialog.risk.install_anyway"), self)
         self.install_btn.setObjectName("primaryBtn")
         ui_scale.set_limits(self.install_btn, min_w=160)
         self.install_btn.setEnabled(False)
         self.install_btn.clicked.connect(self.accept)
         buttons.addWidget(self.install_btn)
-        self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
         ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
@@ -898,7 +938,7 @@ class TrimmedArcDialog(QDialog):
 
     def __init__(self, findings, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Trimmed Arc Mod")
+        self.setWindowTitle(i18n.t("dialog.trimmed.title"))
         self.setModal(True)
         self.resize(660, 440)
 
@@ -907,22 +947,14 @@ class TrimmedArcDialog(QDialog):
         ui_scale.set_spacing(layout, 8)
 
         count = len(findings)
-        self.head = QLabel("This mod ships %d trimmed archive%s."
-                           % (count, "" if count == 1 else "s"), self)
+        self.head = QLabel(i18n.t("dialog.trimmed.head", count=count), self)
         font = self.head.font()
         font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         self.head.setFont(font)
         layout.addWidget(self.head)
 
-        body = QLabel(
-            "A trimmed .arc holds only the files the mod changed and not the "
-            "rest of the original archive. On CFW Switch, Ryujinx and Eden it "
-            "only loads when the Partial Arc Support Forge plugin is installed; "
-            "Morerokk's Recomp merges partial arcs itself and needs no plugin. "
-            "Install Partial Arc Support in this setup, regrow the archives "
-            "with arcBarber, or install this where the Recomp runs it.",
-            self)
+        body = QLabel(i18n.t("dialog.trimmed.body"), self)
         body.setWordWrap(True)
         body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         layout.addWidget(body)
@@ -935,12 +967,13 @@ class TrimmedArcDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.install_btn = QPushButton("Install Anyway", self)
+        self.install_btn = QPushButton(
+            i18n.t("dialog.risk.install_anyway"), self)
         self.install_btn.setObjectName("primaryBtn")
         ui_scale.set_limits(self.install_btn, min_w=160)
         self.install_btn.clicked.connect(self.accept)
         buttons.addWidget(self.install_btn)
-        self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
         ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
@@ -962,7 +995,7 @@ class RuleGateDialog(QDialog):
 
     def __init__(self, violations, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Requirements Not Met")
+        self.setWindowTitle(i18n.t("dialog.rules.title"))
         self.setModal(True)
         self.resize(680, 420)
 
@@ -970,18 +1003,14 @@ class RuleGateDialog(QDialog):
         ui_scale.set_margins(layout, 16, 14, 16, 12)
         ui_scale.set_spacing(layout, 8)
 
-        head = QLabel("Some enabled mods are missing requirements.", self)
+        head = QLabel(i18n.t("dialog.rules.head"), self)
         font = head.font()
         font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
         head.setFont(font)
         layout.addWidget(head)
 
-        body = QLabel(
-            "Run Anyway applies the load order with these requirements unmet. "
-            "The affected mods may load without their content, or the game "
-            "may crash. Conflicts, cycles and exclusivity errors are still "
-            "blocked and are not listed here.", self)
+        body = QLabel(i18n.t("dialog.rules.body"), self)
         body.setWordWrap(True)
         body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         layout.addWidget(body)
@@ -995,12 +1024,12 @@ class RuleGateDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.run_btn = QPushButton("Run Anyway", self)
+        self.run_btn = QPushButton(i18n.t("dialog.rules.run_anyway"), self)
         self.run_btn.setObjectName("primaryBtn")
         ui_scale.set_limits(self.run_btn, min_w=150)
         self.run_btn.clicked.connect(self.accept)
         buttons.addWidget(self.run_btn)
-        self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
         ui_scale.set_limits(self.cancel_btn, min_w=120)
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
@@ -1022,7 +1051,7 @@ class PackWarningDialog(QDialog):
     def __init__(self, findings, parent=None, install=False, action="Install"):
         super().__init__(parent)
         self.mute_box = None
-        self.setWindowTitle("Known Modpack" if install else "Known Modpack")
+        self.setWindowTitle(i18n.t("dialog.pack.title"))
         self.setModal(True)
         self.resize(680, 470)
 
@@ -1031,7 +1060,7 @@ class PackWarningDialog(QDialog):
         ui_scale.set_spacing(layout, 8)
 
         name = findings[0]["name"] if findings else "a known pack"
-        self.head = QLabel("This looks like %s." % name, self)
+        self.head = QLabel(i18n.t("dialog.pack.head", name=name), self)
         font = self.head.font()
         font.setPointSizeF(ui_scale.pt(11))
         font.setBold(True)
@@ -1039,13 +1068,8 @@ class PackWarningDialog(QDialog):
         layout.addWidget(self.head)
 
         note = findings[0].get("note") if findings else ""
-        body = QLabel(
-            (note + "\n\n" if note else "") +
-            "dreamSort matches the pack's own naming and files, not what is "
-            "inside the mods: a component kept under the pack's name is "
-            "flagged, a copy repacked under a different name is not. Nothing "
-            "here is proof of who made each part, so check the original pages "
-            "before relying on this bundle.", self)
+        body = QLabel((note + "\n\n" if note else "")
+                      + i18n.t("dialog.pack.body"), self)
         body.setWordWrap(True)
         body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         layout.addWidget(body)
@@ -1064,13 +1088,18 @@ class PackWarningDialog(QDialog):
         if install:
             buttons = QHBoxLayout()
             buttons.addStretch(1)
-            self.install_btn = QPushButton("%s Anyway" % (action or "Install"),
-                                           self)
+            verb = {"install": i18n.t("dialog.pack.action.install"),
+                    "apply": i18n.t("dialog.pack.action.apply"),
+                    "launch": i18n.t("dialog.pack.action.launch")}.get(
+                        str(action or "install").lower(),
+                        i18n.t("dialog.pack.action.install"))
+            self.install_btn = QPushButton(
+                i18n.t("dialog.pack.anyway", action=verb), self)
             self.install_btn.setObjectName("primaryBtn")
             ui_scale.set_limits(self.install_btn, min_w=160)
             self.install_btn.clicked.connect(self.accept)
             buttons.addWidget(self.install_btn)
-            self.cancel_btn = QPushButton("Cancel", self)
+            self.cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
             ui_scale.set_limits(self.cancel_btn, min_w=120)
             self.cancel_btn.clicked.connect(self.reject)
             buttons.addWidget(self.cancel_btn)
@@ -1078,12 +1107,11 @@ class PackWarningDialog(QDialog):
             self.cancel_btn.setDefault(True)
             self.cancel_btn.setFocus()
         else:
-            self.mute_box = QCheckBox(
-                "Don't warn again for this folder", self)
+            self.mute_box = QCheckBox(i18n.t("dialog.pack.mute"), self)
             layout.addWidget(self.mute_box)
             buttons = QHBoxLayout()
             buttons.addStretch(1)
-            self.close_btn = QPushButton("Close", self)
+            self.close_btn = QPushButton(i18n.t("dialog.common.close"), self)
             self.close_btn.setObjectName("primaryBtn")
             ui_scale.set_limits(self.close_btn, min_w=120)
             self.close_btn.clicked.connect(self.accept)

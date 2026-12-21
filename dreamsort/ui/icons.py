@@ -105,6 +105,23 @@ def _draw(painter, name, colour):
         ring((2.4, 15, 5.4, 5.4))
         line((7.3, 7.7), (20.5, 16.7))
         line((7.3, 16.3), (20.5, 7.3))
+    elif name == "list":
+        # one column: bullet + line rows
+        for y in (7.0, 12.0, 17.0):
+            line((4.2, y), (5.6, y))
+            line((9.5, y), (19.5, y))
+    elif name == "grid2":
+        # two solid columns
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(pen.color())
+        for x in (3.5, 13.0):
+            painter.drawRoundedRect(QRectF(x, 5.0, 7.5, 14.0), 1.6, 1.6)
+    elif name == "grid3":
+        # three solid columns
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(pen.color())
+        for x in (3.0, 9.5, 16.0):
+            painter.drawRoundedRect(QRectF(x, 5.0, 5.0, 14.0), 1.4, 1.4)
 
 
 def pixmap(name, colour, ratio=1.0):

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtCore import QBuffer, QIODevice, QPoint
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QImage,
 )
@@ -225,7 +225,7 @@ class DownloadCenterCardsTest(unittest.TestCase):
             buttons = [dialog.gb_btn, dialog.gh_btn,
                        dialog.gb_pane.kind_buttons["mods"],
                        dialog.gb_pane.kind_buttons["tools"]]
-            buttons.extend(dialog.layout_buttons.values())
+            icon_buttons = list(dialog.layout_buttons.values())
             for percent in (100, 125, 150):
                 ui_scale.apply_scale(percent, self.app)
                 self.app.processEvents()
@@ -248,8 +248,65 @@ class DownloadCenterCardsTest(unittest.TestCase):
                         button.width(), need,
                         "segBtn %r clips its checked bold label at %d%%"
                         % (button.text(), percent))
+                for button in icon_buttons:
+                    self.assertEqual(button.text(), "")
+                    self.assertFalse(button.icon().isNull())
+                    self.assertTrue(button.toolTip())
+                    self.assertEqual(button.toolTip(),
+                                     button.accessibleName())
+                    side = button.iconSize().width()
+                    self.assertEqual(side, ui_scale.px(16))
+                    self.assertGreaterEqual(
+                        button.width(), side + 2 * ui_scale.px(8))
         finally:
             ui_scale.apply_scale(old, self.app)
+            dialog.dispose()
+            self.pump(0.2)
+
+    def test_toolbar_is_one_row_per_source(self):
+        dialog = self.open_dialog("cards3", width=1600, height=840)
+        try:
+            def assert_row(widgets):
+                centers = set()
+                for widget in widgets:
+                    self.assertTrue(widget.isVisible(), widget)
+                    pos = widget.mapTo(dialog, QPoint(0, 0))
+                    self.assertGreaterEqual(pos.x(), 0)
+                    self.assertLessEqual(pos.x() + widget.width(),
+                                         dialog.width())
+                    centers.add(pos.y() + widget.height() / 2.0)
+                self.assertLessEqual(max(centers) - min(centers), 2.0)
+
+            gb = dialog.gb_pane
+            assert_row([
+                dialog.gb_btn, dialog.gh_btn,
+                gb.kind_buttons["mods"], gb.kind_buttons["tools"],
+                gb.search_edit, gb.category, gb.sort, gb.blur_nsfw,
+                *dialog.layout_buttons.values()])
+            self.assertTrue(gb.toolbar.isVisible())
+            self.assertFalse(dialog.gh_pane.toolbar.isVisible())
+            self.assertFalse(hasattr(gb, "search_btn"))
+            self.assertEqual(gb.search_edit.actions(), [gb.search_action])
+            self.assertEqual(gb.search_action.toolTip(), "Search")
+            self.assertTrue(gb.search_action.isEnabled())
+            self.assertEqual(gb.category.toolTip(), "Category")
+            self.assertEqual(gb.sort.toolTip(), "Order by")
+
+            dialog.gh_pane.start = lambda: None
+            dialog.source_group.button(1).click()
+            self.pump(0.05)
+            gh = dialog.gh_pane
+            assert_row([
+                dialog.gb_btn, dialog.gh_btn, gh.repo_combo, gh.add_btn,
+                gh.pre_releases, *dialog.layout_buttons.values()])
+            self.assertFalse(gb.toolbar.isVisible())
+            self.assertTrue(gh.toolbar.isVisible())
+            self.assertFalse(gh.repo_combo.isHidden())
+            dialog.source_group.button(0).click()
+            self.pump(0.05)
+            self.assertTrue(gb.toolbar.isVisible())
+            self.assertFalse(gh.toolbar.isVisible())
+        finally:
             dialog.dispose()
             self.pump(0.2)
 

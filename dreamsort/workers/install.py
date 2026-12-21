@@ -5,6 +5,7 @@ import filecmp
 import shutil
 import time
 
+from .. import i18n
 from ..gamebanana.packages import exclusive_bundle_names
 from ..gamebanana.policy import manifest_at_root, write_generated_manifest
 from ..helpers.archive import safe_extract
@@ -197,7 +198,9 @@ class InstallWorker(Worker):
                     self._run_job(job, report)
                     job["final_dest"] = self._commit_job(job)
                 except Exception as exc:  # surfaced to the user
-                    errors.append("Could not install '%s':\n%s" % (label, exc))
+                    errors.append(i18n.t(
+                        "error.msg.install_job_failed", label=label,
+                        error=exc))
                     continue
                 done.append(job)
             self.finished.emit({"done": done, "errors": errors})

@@ -3,6 +3,8 @@
 import os
 import shutil
 
+from .. import i18n
+
 SWITCH_KEY = "enable_cheats_by_default"
 USE_GLOBAL_KEY = "enable_cheats_by_default\\use_global"
 DEFAULT_KEY = "enable_cheats_by_default\\default"
@@ -182,7 +184,7 @@ def cheat_switch(config_dir, title_id):
 def set_enabled(config_dir, title_id, enabled=True):
     # flip the switch
     if not config_dir:
-        return False, "No Eden folder is loaded."
+        return False, i18n.t("structure.eden.no_folder")
     wanted = _bool_text(enabled)
 
     global_path = os.path.join(config_dir, GLOBAL_FILE)
@@ -192,20 +194,23 @@ def set_enabled(config_dir, title_id, enabled=True):
     if os.path.isfile(global_path):
         _backup(global_path)
     if not _write(global_path, _set_key(text, SWITCH_KEY, wanted)):
-        return False, "Could not write %s." % global_path
+        return False, i18n.t("structure.eden.write_failed", path=global_path)
 
     per_game_path = os.path.join(config_dir, PER_GAME_FOLDER, title_id + ".ini")
     if os.path.isfile(per_game_path):
         text = _read(per_game_path) or ""
         _backup(per_game_path)
         if not _write(per_game_path, _set_key(text, USE_GLOBAL_KEY, "true")):
-            return False, "Could not write %s." % per_game_path
+            return False, i18n.t("structure.eden.write_failed",
+                                 path=per_game_path)
 
     state = cheat_switch(config_dir, title_id)
     if bool(state["enabled"]) != bool(enabled):
-        return False, ("The ini was written but Eden still reads %s (%s)."
-                       % (state["enabled"], state["source"]))
-    return True, "Eden now reads %s, set in %s." % (wanted, global_path)
+        return False, i18n.t("structure.eden.ini_mismatch",
+                             enabled=state["enabled"],
+                             source=state["source"])
+    return True, i18n.t("structure.eden.enabled_set", enabled=wanted,
+                        path=global_path)
 
 
 def describe(state):

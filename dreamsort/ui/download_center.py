@@ -26,18 +26,21 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from .. import i18n
 from ..gamebanana.client import (
     GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES,
 )
+from ..gamebanana.demo import demo_client, is_unreachable_message
 from ..gamebanana.policy import check_profile, check_tool_profile, strip_marker
 from ..gamebanana.updates import current_files, current_tool_files
 from ..github import catalog as github_catalog
 from ..github.client import GitHubClient, GitHubError
+from ..github.demo import github_demo_client
 from ..github.urls import parse_repo
 from ..storage import read_config, write_config
 from ..workers import run_in_thread, run_worker
 from ..workers.thread_worker import Worker
-from . import dialogs, theme
+from . import dialogs, icons, theme
 from .gamebanana_catalog import _safe_html
 
 PREVIEW_SIZE = QSize(104, 60)
@@ -57,14 +60,20 @@ DESC_COLLAPSED_LINES = 4
 OPTIONS_HEIGHT = 92
 SEG_PAD_X = 10
 LAYOUTS = ("list", "cards2", "cards3")
-LAYOUT_LABELS = (("List", "list"), ("2 columns", "cards2"),
-                 ("3 columns", "cards3"))
+LAYOUT_ICONS = {"list": "list", "cards2": "grid2", "cards3": "grid3"}
+
+
+def _layout_labels():
+    return ((i18n.t("dl.layout.list"), "list"),
+            (i18n.t("dl.layout.cards2"), "cards2"),
+            (i18n.t("dl.layout.cards3"), "cards3"))
 VIEW_DEFAULTS = {"layout": "cards3", "desc_minimised": False,
-                 "gh_source": "", "gb_kind": "mods"}
+                 "gh_source": "", "gb_kind": "mods", "demo": False}
 _IMAGE_CACHE_LIMIT = QSize(1040, 620)
 
 DIALOG_QSS = Template("""
 QPushButton#segBtn { padding: 4px 10px; border-radius: 6px; }
+QPushButton#segBtn[iconOnly="true"] { padding: 4px 8px; }
 QPushButton#segBtn:checked {
     background: $selectedRow; border-color: $selectedBorder; font-weight: bold;
 }
@@ -123,7 +132,7 @@ QLabel#optionHeader {
     color: $textMuted; background: transparent; font-weight: bold;
     font-size: 10pt;
 }
-QLabel#dividerRule { background: $divider; }
+QLabel#dividerRule, QFrame#dividerRule { background: $divider; }
 QScrollBar:vertical {
     background: transparent; width: 8px; margin: 0px;
 }
@@ -214,6 +223,19 @@ def _fit_seg_button(button):
         slack = ui_scale.px(8)
         button.setMinimumWidth(
             int(math.ceil(advance)) + 2 * pad + ui_scale.px(4) + slack)
+    apply()
+    ui_scale._register(button, apply)
+
+
+def _fit_icon_seg_button(button, icon_name):
+    # icon-only toggle; the glyph is redrawn and resized with the ui scale
+    def apply():
+        values = theme.tokens()
+        button.setIcon(icons.icon(icon_name, values["text"],
+                                  values["textDisabled"]))
+        size = ui_scale.px(16)
+        button.setIconSize(QSize(size, size))
+        button.setFixedWidth(size + 2 * ui_scale.px(8) + ui_scale.px(4))
     apply()
     ui_scale._register(button, apply)
 
@@ -332,7 +354,7 @@ def _image_from_bytes(data, max_size):
     buffer = QBuffer()
     buffer.setData(QByteArray(data))
     if not buffer.open(QIODevice.ReadOnly):
-        raise ValueError("The image could not be opened.")
+        raise ValueError(i18n.t("dl.image.open_failed"))
     reader = QImageReader(buffer)
     reader.setAutoTransform(True)
     image_size = reader.size()
@@ -340,7 +362,7 @@ def _image_from_bytes(data, max_size):
         reader.setScaledSize(image_size.scaled(max_size, Qt.KeepAspectRatio))
     image = reader.read()
     if image.isNull():
-        raise ValueError(reader.errorString() or "The image format is invalid.")
+        raise ValueError(reader.errorString() or i18n.t("dl.image.invalid"))
     return image
 
 
@@ -423,7 +445,7 @@ class _ModCard(QFrame):
         if text:
             badge = text if text[:1].lower() == "v" else "v" + text
         else:
-            badge = "n/a"
+            badge = i18n.t("dl.na")
         self.version.setText(badge)
         self.version.setVisible(True)
 
@@ -443,7 +465,7 @@ class _ModCard(QFrame):
                 self._image, self.image.width(), self.image.height()))
             return
         self.image.setPixmap(QPixmap())
-        self.image.setText("Loading…" if self._loading else "—")
+        self.image.setText(i18n.t("dl.loading") if self._loading else "—")
 
     def set_selected(self, selected):
         value = "true" if selected else "false"
@@ -609,6 +631,7 @@ class GameBananaPane(QWidget):
     tool_requested = Signal(str, list)
     status_changed = Signal(str)
     options_changed = Signal()
+    offlineFallback = Signal()
 
     def __init__(self, parent, client, prefs, save_prefs):
         super().__init__(parent)
@@ -659,17 +682,18 @@ class GameBananaPane(QWidget):
         self._rail_box = None
         self._resize_watcher = None
 
-        root = QVBoxLayout(self)
-        ui_scale.set_margins(root, 0, 0, 0, 0)
-        ui_scale.set_spacing(root, 10)
-        toolbar = QHBoxLayout()
+        # the bar itself sits in the dialog header row next to the source
+        # switch, so the top of the dialog stays one line
+        self.toolbar = QWidget(self)
+        toolbar = QHBoxLayout(self.toolbar)
+        ui_scale.set_margins(toolbar, 0, 0, 0, 0)
         ui_scale.set_spacing(toolbar, 8)
         self.kind_group = QButtonGroup(self)
         self.kind_group.setExclusive(True)
         self.kind_buttons = {}
-        for index, (label, kind) in enumerate((("Mods", "mods"),
-                                               ("Tools", "tools"))):
-            button = QPushButton(label, self)
+        for index, (key, kind) in enumerate((("dl.gb.kind.mods", "mods"),
+                                             ("dl.gb.kind.tools", "tools"))):
+            button = QPushButton(i18n.t(key), self.toolbar)
             button.setObjectName("segBtn")
             button.setCheckable(True)
             _fit_seg_button(button)
@@ -679,31 +703,38 @@ class GameBananaPane(QWidget):
             toolbar.addWidget(button)
         self.kind_buttons[self.kind].setChecked(True)
         self.kind_group.idClicked.connect(self._kind_selected)
-        self.search_edit = QLineEdit(self)
+        self.search_edit = QLineEdit(self.toolbar)
         self.search_edit.setPlaceholderText(self._search_placeholder())
         self.search_edit.returnPressed.connect(self.search)
+        # the magnifier sits inside the field, so no extra Search button
+        self.search_action = self.search_edit.addAction(
+            icons.icon("scan", theme.token("textMuted"),
+                       theme.token("textDisabled")),
+            QLineEdit.TrailingPosition)
+        self.search_action.setToolTip(i18n.t("dl.gb.search"))
+        self.search_action.triggered.connect(self.search)
         toolbar.addWidget(self.search_edit, 1)
-        self.search_btn = QPushButton("Search", self)
-        self.search_btn.clicked.connect(self.search)
-        toolbar.addWidget(self.search_btn)
-        toolbar.addSpacing(10)
-        toolbar.addWidget(QLabel("Category:", self))
-        self.category = QComboBox(self)
-        self.category.addItem("All categories")
+        self.category = QComboBox(self.toolbar)
+        self.category.setToolTip(i18n.t("dl.gb.category.tip"))
+        self.category.addItem(i18n.t("dl.gb.category.all"), "")
         self.category.currentIndexChanged.connect(self._apply_filters)
         toolbar.addWidget(self.category)
-        toolbar.addWidget(QLabel("Order by:", self))
-        self.sort = QComboBox(self)
-        self.sort.addItems(["Recently updated", "Newest", "A–Z", "Z–A",
-                            "File size"])
+        self.sort = QComboBox(self.toolbar)
+        self.sort.setToolTip(i18n.t("dl.gb.sort.tip"))
+        for order, key in (("updated", "dl.gb.sort.updated"),
+                           ("newest", "dl.gb.sort.newest"),
+                           ("az", "dl.gb.sort.az"),
+                           ("za", "dl.gb.sort.za"),
+                           ("size", "dl.gb.sort.size")):
+            self.sort.addItem(i18n.t(key), order)
         self.sort.currentIndexChanged.connect(self._apply_filters)
         toolbar.addWidget(self.sort)
-        self.blur_nsfw = QCheckBox("Blur sensitive images", self)
+        self.blur_nsfw = QCheckBox(i18n.t("dl.gb.blur"), self.toolbar)
         self.blur_nsfw.setChecked(True)
         self.blur_nsfw.toggled.connect(self._refresh_images)
         toolbar.addWidget(self.blur_nsfw)
-        toolbar.addStretch(1)
-        root.addLayout(toolbar)
+        root = QVBoxLayout(self)
+        ui_scale.set_margins(root, 0, 0, 0, 0)
         self._body_holder = QVBoxLayout()
         ui_scale.set_margins(self._body_holder, 0, 0, 0, 0)
         root.addLayout(self._body_holder, 1)
@@ -715,9 +746,16 @@ class GameBananaPane(QWidget):
         return value if value in LAYOUTS else "cards3"
 
     def _search_placeholder(self):
+        if self._is_demo():
+            return i18n.t("dl.gb.search.demo_tools" if self.kind == "tools"
+                          else "dl.gb.search.demo_mods")
         if self.kind == "tools":
-            return "Search MHGU tools on GameBanana"
-        return "Search MHGU mods on GameBanana"
+            return i18n.t("dl.gb.search.tools")
+        return i18n.t("dl.gb.search.mods")
+
+    def _is_demo(self):
+        # the offline bootleg catalog stands in for the live client
+        return bool(getattr(self.client, "is_demo", False))
 
     def _kind_selected(self, index):
         kind = "tools" if index == 1 else "mods"
@@ -788,13 +826,14 @@ class GameBananaPane(QWidget):
         pager = QHBoxLayout()
         ui_scale.set_spacing(pager, 10)
         pager.addStretch(1)
-        self.previous_btn = QPushButton("Previous", self.body)
+        self.previous_btn = QPushButton(i18n.t("dl.page.previous"), self.body)
         self.previous_btn.clicked.connect(lambda: self._change_page(-1))
         self.previous_btn.setEnabled(False)
         pager.addWidget(self.previous_btn)
-        self.page_label = QLabel("Page 1 of 1", self.body)
+        self.page_label = QLabel(
+            i18n.t("dl.page.status", current=1, total=1), self.body)
         pager.addWidget(self.page_label)
-        self.next_btn = QPushButton("Next", self.body)
+        self.next_btn = QPushButton(i18n.t("dl.page.next"), self.body)
         self.next_btn.clicked.connect(lambda: self._change_page(1))
         self.next_btn.setEnabled(False)
         pager.addWidget(self.next_btn)
@@ -875,7 +914,7 @@ class GameBananaPane(QWidget):
         if with_header:
             head = QHBoxLayout()
             ui_scale.set_margins(head, 2, 0, 2, 0)
-            head.addWidget(self._small_caption("Description", rail))
+            head.addWidget(self._small_caption(i18n.t("dl.gb.description"), rail))
             head.addStretch(1)
             self.desc_toggle = QPushButton(rail)
             self.desc_toggle.setObjectName("linkBtn")
@@ -907,7 +946,7 @@ class GameBananaPane(QWidget):
     def _options_heading(self, parent):
         head = QHBoxLayout()
         ui_scale.set_margins(head, 2, 0, 2, 0)
-        heading = QLabel("Download options", parent)
+        heading = QLabel(i18n.t("dl.options.heading"), parent)
         heading.setObjectName("sectionHeading")
         head.addWidget(heading)
         head.addStretch(1)
@@ -915,8 +954,10 @@ class GameBananaPane(QWidget):
 
     def _build_list_body(self, splitter):
         self.results = QTableWidget(0, 5, splitter)
-        self.results.setHorizontalHeaderLabels(
-            ("Preview", "Mod", "File size", "Category", "Updated"))
+        self.results.setHorizontalHeaderLabels((
+            i18n.t("dl.gb.col.preview"), i18n.t("dl.gb.col.mod"),
+            i18n.t("dl.gb.col.size"), i18n.t("dl.gb.col.category"),
+            i18n.t("dl.gb.col.updated")))
         self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.results.setSelectionMode(QAbstractItemView.SingleSelection)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -968,15 +1009,14 @@ class GameBananaPane(QWidget):
         ui_scale.set_fixed(self.gallery_scroll, h=112)
         self.gallery_scroll.setWidget(self.gallery)
         detail_layout.addWidget(self.gallery_scroll)
-        self.gallery_hint = QLabel(
-            "Select a mod to view its images.", details)
+        self.gallery_hint = QLabel(i18n.t("dl.gb.select_images"), details)
         detail_layout.addWidget(self.gallery_hint)
         self.description = QTextBrowser(details)
         self.description.setOpenLinks(False)
         self.description.setOpenExternalLinks(False)
         ui_scale.set_limits(self.description, max_h=240)
         detail_layout.addWidget(self.description, 1)
-        self.file_hint = QLabel("Available downloads", details)
+        self.file_hint = QLabel(i18n.t("dl.gb.available"), details)
         self.file_hint.setObjectName("optionHint")
         detail_layout.addWidget(self.file_hint)
         detail_layout.addWidget(self._build_files(details), 2)
@@ -1001,10 +1041,10 @@ class GameBananaPane(QWidget):
     # search / filter
 
     def search(self):
-        if not self.search_btn.isEnabled():
+        if not self.search_action.isEnabled():
             return
         self._search_generation += 1
-        self.search_btn.setEnabled(False)
+        self.search_action.setEnabled(False)
         self.category.setEnabled(False)
         self.sort.setEnabled(False)
         self.blur_nsfw.setEnabled(False)
@@ -1012,7 +1052,8 @@ class GameBananaPane(QWidget):
             self.previous_btn.setEnabled(False)
         if self.next_btn is not None:
             self.next_btn.setEnabled(False)
-        self.set_status("Searching GameBanana…")
+        self.set_status(i18n.t("dl.gb.status.demo_loading") if self._is_demo()
+                        else i18n.t("dl.gb.status.searching"))
         self._items = []
         self._filtered_items = []
         self._clear_cards()
@@ -1022,7 +1063,7 @@ class GameBananaPane(QWidget):
         self._selected_mod_id = ""
         self.files.clear()
         self._update_download_state()
-        self._clear_gallery("Select a mod to view its images.")
+        self._clear_gallery(i18n.t("dl.gb.select_images"))
         self._gallery_urls = {}
         search = (self.client.search_tools if self.kind == "tools"
                   else self.client.search_mods)
@@ -1031,46 +1072,48 @@ class GameBananaPane(QWidget):
                       on_error=self._show_error)
 
     def _show_results(self, items):
-        self.search_btn.setEnabled(True)
+        self.search_action.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
         self._items = items
         self._all_categories.update(item.get("category") for item in items
                                     if item.get("category"))
-        selected_category = self.category.currentText()
+        selected_category = self.category.currentData() or ""
         self.category.blockSignals(True)
         self.category.clear()
-        self.category.addItem("All categories")
-        self.category.addItems(sorted(self._all_categories, key=str.casefold))
-        self.category.setCurrentText(selected_category)
+        self.category.addItem(i18n.t("dl.gb.category.all"), "")
+        for name in sorted(self._all_categories, key=str.casefold):
+            self.category.addItem(name, name)
+        index = self.category.findData(selected_category)
+        self.category.setCurrentIndex(index if index >= 0 else 0)
         self.category.blockSignals(False)
         self._apply_filters()
 
     def _apply_filters(self, *_args):
-        category = self.category.currentText()
+        category = self.category.currentData() or ""
         query = self.search_edit.text().strip().casefold()
         self._filtered_items = [item for item in self._items
-                                if (category == "All categories"
+                                if (not category
                                     or item.get("category") == category)
                                 and (not query or query in item.get(
                                     "searchable", item.get("name", "")).casefold())]
-        order = self.sort.currentText()
-        if order == "Newest":
+        order = self.sort.currentData()
+        if order == "newest":
             self._filtered_items.sort(
                 key=lambda item: item.get("created_at") or 0, reverse=True)
-        elif order in ("A–Z", "Z–A"):
+        elif order in ("az", "za"):
             self._filtered_items.sort(
                 key=lambda item: item.get("name", "").casefold(),
-                reverse=order == "Z–A")
-        elif order == "File size":
+                reverse=order == "za")
+        elif order == "size":
             missing = [str(item["mod_id"]) for item in self._filtered_items
                        if str(item["mod_id"]) not in self._size_cache]
             if missing:
-                self.search_btn.setEnabled(False)
+                self.search_action.setEnabled(False)
                 self.category.setEnabled(False)
                 self.sort.setEnabled(False)
-                self.set_status("Loading file sizes for sorting…")
+                self.set_status(i18n.t("dl.gb.status.sizes_loading"))
                 run_in_thread(self, self._load_sizes, missing,
                               on_done=self._finish_size_sort,
                               on_error=self._show_error)
@@ -1086,7 +1129,7 @@ class GameBananaPane(QWidget):
 
     def _finish_size_sort(self, sizes):
         self._store_sizes(sizes)
-        self.search_btn.setEnabled(True)
+        self.search_action.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self._apply_filters()
@@ -1106,8 +1149,8 @@ class GameBananaPane(QWidget):
         if self.next_btn is not None:
             self.next_btn.setEnabled(self._page + 1 < pages)
         if self.page_label is not None:
-            self.page_label.setText(
-                "Page %d of %d" % (self._page + 1, pages))
+            self.page_label.setText(i18n.t(
+                "dl.page.status", current=self._page + 1, total=pages))
         items = self._filtered_items[
             self._page * RESULTS_PER_PAGE:(self._page + 1) * RESULTS_PER_PAGE]
         self._search_generation += 1
@@ -1117,9 +1160,9 @@ class GameBananaPane(QWidget):
         self._profile = None
         self.files.clear()
         self._update_download_state()
-        self._clear_gallery("Select a mod to view its images.")
+        self._clear_gallery(i18n.t("dl.gb.select_images"))
         self._gallery_urls = {}
-        self._set_title_state("Select a mod to view its details.", linked=False)
+        self._set_title_state(i18n.t("dl.gb.select_details"), linked=False)
         if self.meta_label is not None:
             self.meta_label.setText("")
         self.description.clear()
@@ -1128,7 +1171,7 @@ class GameBananaPane(QWidget):
             self._render_table(items)
         else:
             self._render_cards(items)
-        self.set_status("%d results" % count)
+        self.set_status(i18n.t("dl.gb.status.results", count=count))
         missing_sizes = [str(item["mod_id"]) for item in items
                          if str(item["mod_id"]) not in self._size_cache]
         if missing_sizes:
@@ -1159,7 +1202,8 @@ class GameBananaPane(QWidget):
         for row, item in enumerate(items):
             mod_id = str(item.get("mod_id") or "")
             preview_url = str(item.get("preview_image_url") or "")
-            preview = QTableWidgetItem("Loading…" if preview_url else "—")
+            preview = QTableWidgetItem(
+                i18n.t("dl.loading") if preview_url else "—")
             preview.setData(Qt.UserRole, mod_id)
             self.results.setItem(row, 0, preview)
             title = QTableWidgetItem(item.get("name") or "")
@@ -1167,17 +1211,16 @@ class GameBananaPane(QWidget):
             self.results.setItem(row, 1, title)
             cached = self._size_cache.get(mod_id)
             self.results.setItem(row, 2, QTableWidgetItem(
-                (format_size(cached.get("size")) or "n/a")
-                if cached else "Loading…"))
+                (format_size(cached.get("size")) or i18n.t("dl.na"))
+                if cached else i18n.t("dl.loading")))
             if cached:
                 self.results.item(row, 2).setToolTip(
-                    cached.get("error") or
-                    "Total size of available current-version files")
-            category = QTableWidgetItem(item.get("category") or "n/a")
+                    cached.get("error") or i18n.t("dl.gb.size_tooltip"))
+            category = QTableWidgetItem(item.get("category") or i18n.t("dl.na"))
             category.setToolTip(str(item.get("category") or ""))
             self.results.setItem(row, 3, category)
-            self.results.setItem(row, 4,
-                                 QTableWidgetItem(item.get("updated_at") or "n/a"))
+            self.results.setItem(row, 4, QTableWidgetItem(
+                item.get("updated_at") or i18n.t("dl.na")))
             if mod_id and preview_url:
                 self._preview_urls[mod_id] = preview_url
         self.results.resizeRowsToContents()
@@ -1220,7 +1263,7 @@ class GameBananaPane(QWidget):
         else:
             host = viewport_width
         _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
-                        host, empty_text="No mods found.")
+                        host, empty_text=i18n.t("dl.gb.no_mods"))
 
     def _relayout_cards(self):
         if self.layout_mode != "list" and self.cards:
@@ -1265,15 +1308,14 @@ class GameBananaPane(QWidget):
                 row = self._find_result_row(mod_id)
                 if row is not None:
                     self.results.item(row, 2).setText(
-                        format_size(size) or "n/a")
+                        format_size(size) or i18n.t("dl.na"))
                     self.results.item(row, 2).setToolTip(
-                        error or
-                        "Total size of available current-version files")
+                        error or i18n.t("dl.gb.size_tooltip"))
             card = self.cards.get(mod_id)
             if card is not None:
                 card.set_version(version)
         if errors:
-            self.set_status("%d file size(s) could not be loaded." % errors)
+            self.set_status(i18n.t("dl.gb.status.sizes_failed", count=errors))
 
     def _find_result_row(self, mod_id):
         if self.results is None:
@@ -1313,9 +1355,10 @@ class GameBananaPane(QWidget):
         self.files.clear()
         self._profile = None
         self._update_download_state()
-        self._clear_gallery("Loading images…")
+        self._clear_gallery(i18n.t("dl.gb.status.images_loading"))
         self._gallery_urls = {}
-        self._set_title_state("Loading mod details…", linked=False)
+        self._set_title_state(i18n.t("dl.gb.status.details_loading"),
+                              linked=False)
         if self.meta_label is not None:
             self.meta_label.setText("")
         self.description.clear()
@@ -1334,12 +1377,14 @@ class GameBananaPane(QWidget):
         _repolish(self.title)
         if linked:
             self.title.setCursor(Qt.PointingHandCursor)
-            self.title.setToolTip("Open on GameBanana")
+            self.title.setToolTip(i18n.t("dl.gb.open_page"))
         else:
             self.title.unsetCursor()
             self.title.setToolTip("")
 
     def _open_mod_link(self):
+        if self._is_demo():
+            return
         if not self._profile or not self._selected_mod_id.isdigit():
             return
         host = ("https://gamebanana.com/tools/%s"
@@ -1353,7 +1398,8 @@ class GameBananaPane(QWidget):
         self._profile = profile
         self._profile_loading = False
         self._restricted = self._restricted or profile.get("restricted", True)
-        self._set_title_state(profile.get("name") or "Unknown mod", linked=True)
+        self._set_title_state(profile.get("name") or i18n.t("dl.gb.unknown_mod"),
+                              linked=not self._is_demo())
         is_tool = profile.get("kind") == "tool"
         if self.meta_label is not None:
             files = (current_tool_files(profile) if is_tool
@@ -1362,16 +1408,16 @@ class GameBananaPane(QWidget):
             total = sum(sizes) if sizes and all(sizes) else 0
             version = profile.get("version") or ""
             bits = [
-                _meta_slot("by ", profile.get("author")),
+                _meta_slot(i18n.t("dl.meta.by"), profile.get("author")),
                 _meta_slot("", github_catalog_version(version) if version else ""),
                 _meta_slot("", format_size(total) if total else ""),
                 _meta_slot("", profile.get("category")),
-                _meta_slot("Updated ", profile.get("updated_at")),
+                _meta_slot(i18n.t("dl.meta.updated"), profile.get("updated_at")),
             ]
             self.meta_label.setText(" · ".join(bits))
         description_html = (
             profile.get("text") or profile.get("description") or
-            "No description provided.")
+            i18n.t("dl.gb.no_description"))
         self.description.setHtml(_safe_html(strip_marker(description_html)))
         image_urls = profile.get("screenshot_urls") or []
         if image_urls:
@@ -1380,32 +1426,32 @@ class GameBananaPane(QWidget):
             self._request_images(image_urls, MAX_IMAGE_BYTES)
             self._refresh_images()
         else:
-            self._clear_gallery("No images available.")
+            self._clear_gallery(i18n.t("dl.gb.no_images"))
         reason = check_tool_profile(profile) if is_tool else check_profile(profile)
         if reason:
             self.file_hint.setText(reason)
             self.set_status(reason)
             return
         usable = current_tool_files(profile) if is_tool else current_files(profile)
-        prompt = ("Select one or more files to import:"
-                  if is_tool else "Select one or more files to install:")
+        prompt = i18n.t("dl.gb.prompt.import" if is_tool
+                        else "dl.gb.prompt.install")
         if self.layout_mode == "list":
             self.file_hint.setText(prompt)
         else:
             self.file_hint.setText(
-                prompt if usable
-                else "No supported archive files are available.")
+                prompt if usable else i18n.t("dl.gb.no_files"))
         for index, file in enumerate(usable):
             size = format_size(file.get("size"))
-            label = (file.get("name") or "Unnamed file") + "  ·  " + (size or "n/a")
+            label = ((file.get("name") or i18n.t("dl.unnamed_file"))
+                     + "  ·  " + (size or i18n.t("dl.na")))
             item = QListWidgetItem(label, self.files)
             item.setData(Qt.UserRole, str(file.get("id") or ""))
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if index == 0 else Qt.Unchecked)
         if not usable and self.layout_mode == "list":
-            self.file_hint.setText(
-                "No supported archive files are available.")
-        self.set_status("%d results" % len(self._filtered_items))
+            self.file_hint.setText(i18n.t("dl.gb.no_files"))
+        self.set_status(i18n.t("dl.gb.status.results",
+                               count=len(self._filtered_items)))
         self._update_download_state()
 
     def _checked_file_ids(self):
@@ -1433,11 +1479,14 @@ class GameBananaPane(QWidget):
         self._update_download_state()
 
     def _show_error(self, message):
-        self.search_btn.setEnabled(True)
+        self.search_action.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
         self.set_status(str(message))
+        if not self._is_demo() and is_unreachable_message(message):
+            # the dialog may swap in the offline bootleg catalog
+            self.offlineFallback.emit()
 
     def _show_result_error(self, message, generation):
         if generation == self._search_generation:
@@ -1469,7 +1518,7 @@ class GameBananaPane(QWidget):
         self._refresh_images()
         if error and (key[0] in self._preview_urls.values()
                       or key[0] in self._gallery_urls.values()):
-            self.set_status("An image could not be loaded: %s" % error)
+            self.set_status(i18n.t("dl.image.load_failed", error=error))
 
     def _refresh_images(self, *_args):
         # previews in the grid/table
@@ -1495,7 +1544,7 @@ class GameBananaPane(QWidget):
                 preview = self.results.item(row, 0)
                 preview.setText("")
                 preview.setIcon(QIcon(QPixmap.fromImage(image)))
-                preview.setToolTip("Click the mod to view its image gallery.")
+                preview.setToolTip(i18n.t("dl.gb.preview_tip"))
         elif self.cards:
             for mod_id, card in self.cards.items():
                 url = self._preview_urls.get(mod_id)
@@ -1533,7 +1582,7 @@ class GameBananaPane(QWidget):
         if not images and missing:
             return
         if not images:
-            self._clear_gallery("Images could not be loaded.")
+            self._clear_gallery(i18n.t("dl.gb.images_failed"))
             return
         self._gallery_images = images
         self._apply_gallery_images()
@@ -1558,7 +1607,7 @@ class GameBananaPane(QWidget):
             pixmaps.append(QPixmap.fromImage(image))
         self.carousel.set_pixmaps(pixmaps)
         if not pixmaps:
-            self._clear_gallery("Images could not be loaded.")
+            self._clear_gallery(i18n.t("dl.gb.images_failed"))
         else:
             self.gallery_hint.setText("")
 
@@ -1582,7 +1631,7 @@ class GameBananaPane(QWidget):
             ui_scale.set_fixed(thumbnail, w=148, h=88)
             thumbnail.setAlignment(Qt.AlignCenter)
             thumbnail.setCursor(Qt.PointingHandCursor)
-            thumbnail.setToolTip("Click to view the full-size image.")
+            thumbnail.setToolTip(i18n.t("dl.gb.thumb_tip"))
             thumbnail.clicked.connect(
                 lambda image_key=key:
                 self._show_full_image(image_key, self._selected_mod_id))
@@ -1590,8 +1639,8 @@ class GameBananaPane(QWidget):
             added += 1
         self.gallery_layout.addStretch(1)
         self.gallery_hint.setText(
-            "Click an image to view it larger." if added else
-            "No images available.")
+            i18n.t("dl.gb.gallery_tip") if added else
+            i18n.t("dl.gb.no_images"))
 
     def _carousel_index_changed(self, index, count):
         for position, dot in enumerate(self.dot_labels):
@@ -1626,8 +1675,7 @@ class GameBananaPane(QWidget):
         if selected_id != self._selected_mod_id:
             return
         if self._restricted and self.blur_nsfw.isChecked():
-            self.set_status(
-                "Disable sensitive image blur to view this image.")
+            self.set_status(i18n.t("dl.gb.blur_block"))
             return
         data = self._gallery_images.get(image_key)
         if not data:
@@ -1646,7 +1694,7 @@ class GameBananaPane(QWidget):
         label.setAlignment(Qt.AlignCenter)
         label.setPixmap(QPixmap.fromImage(image))
         layout.addWidget(label, 1)
-        close = QPushButton("Close", dialog)
+        close = QPushButton(i18n.t("dialog.common.close"), dialog)
         close.clicked.connect(dialog.accept)
         layout.addWidget(close, 0, Qt.AlignRight)
         dialog.exec()
@@ -1667,7 +1715,7 @@ class GameBananaPane(QWidget):
             metrics = QFontMetrics(self.description.font())
             self.description.setFixedHeight(
                 metrics.lineSpacing() * DESC_COLLAPSED_LINES + 14)
-            self.desc_toggle.setText("Expand")
+            self.desc_toggle.setText(i18n.t("dl.desc.expand"))
             self._rail_box.setStretchFactor(self.description, 0)
             ui_scale.set_limits(self.files, min_h=0)
             ui_scale.set_limits(self.files, max_h=16777215)
@@ -1675,7 +1723,7 @@ class GameBananaPane(QWidget):
         else:
             ui_scale.set_limits(self.description, min_h=60)
             ui_scale.set_limits(self.description, max_h=16777215)
-            self.desc_toggle.setText("Minimise")
+            self.desc_toggle.setText(i18n.t("dl.desc.minimise"))
             self._rail_box.setStretchFactor(self.description, 1)
             self.files.setFixedHeight(OPTIONS_HEIGHT)
             self._rail_box.setStretchFactor(self.files, 0)
@@ -1738,12 +1786,14 @@ class GitHubPane(QWidget):
     github_requested = Signal(object)
     status_changed = Signal(str)
     options_changed = Signal()
+    demoFallback = Signal()
 
     def __init__(self, parent, token, sources, save_sources, prefs,
-                 save_prefs):
+                 save_prefs, client=None):
         super().__init__(parent)
         self.token = str(token or "")
-        self.client = GitHubClient(self.token)
+        self.client = (client if client is not None
+                       else GitHubClient(self.token))
         self.sources = list(sources or [])
         self._save_sources = save_sources
         self.prefs = prefs
@@ -1784,23 +1834,25 @@ class GitHubPane(QWidget):
         self._rail_box = None
         self._resize_watcher = None
 
-        root = QVBoxLayout(self)
-        ui_scale.set_margins(root, 0, 0, 0, 0)
-        ui_scale.set_spacing(root, 10)
-        toolbar = QHBoxLayout()
+        # bar lives in the dialog header row, like the GameBanana one
+        self.toolbar = QWidget(self)
+        toolbar = QHBoxLayout(self.toolbar)
+        ui_scale.set_margins(toolbar, 0, 0, 0, 0)
         ui_scale.set_spacing(toolbar, 8)
-        toolbar.addWidget(QLabel("Repository:", self))
-        self.repo_combo = QComboBox(self)
+        toolbar.addWidget(QLabel(i18n.t("dl.gh.repository"), self.toolbar))
+        self.repo_combo = QComboBox(self.toolbar)
         ui_scale.set_limits(self.repo_combo, min_w=360)
         toolbar.addWidget(self.repo_combo)
-        self.add_btn = QPushButton("Add repository…", self)
+        self.add_btn = QPushButton(i18n.t("dl.gh.add_repo"), self.toolbar)
         self.add_btn.clicked.connect(self._add_repository)
         toolbar.addWidget(self.add_btn)
-        self.pre_releases = QCheckBox("Include prereleases", self)
+        self.pre_releases = QCheckBox(i18n.t("dl.gh.prereleases"),
+                                      self.toolbar)
         self.pre_releases.toggled.connect(self._render_releases)
         toolbar.addWidget(self.pre_releases)
         toolbar.addStretch(1)
-        root.addLayout(toolbar)
+        root = QVBoxLayout(self)
+        ui_scale.set_margins(root, 0, 0, 0, 0)
         self._body_holder = QVBoxLayout()
         ui_scale.set_margins(self._body_holder, 0, 0, 0, 0)
         root.addLayout(self._body_holder, 1)
@@ -1844,14 +1896,14 @@ class GitHubPane(QWidget):
 
     def _add_repository(self):
         url = dialogs.ask_text(
-            self, "Add GitHub Repository",
-            "Paste the repository link (github.com/owner/repo):")
+            self, i18n.t("dl.gh.add_repo.title"),
+            i18n.t("dl.gh.add_repo.prompt"))
         if not url:
             return
         parsed = parse_repo(url)
         if not parsed:
-            dialogs.error(self, "Add Repository",
-                          "That does not look like a GitHub repository link.")
+            dialogs.error(self, i18n.t("error.title.add_repository"),
+                          i18n.t("error.msg.github_repo_link_invalid"))
             return
         for source in self.sources:
             if (source["owner"].lower() == parsed["owner"].lower()
@@ -1887,7 +1939,8 @@ class GitHubPane(QWidget):
         self._generation += 1
         self._loading = True
         generation = self._generation
-        self.set_status("Loading releases…")
+        self.set_status(i18n.t("dl.gh.status.demo_loading")
+                        if self._is_demo() else i18n.t("dl.gh.status.loading"))
         self._all_releases = []
         self._releases = []
         self._clear_cards()
@@ -1900,6 +1953,10 @@ class GitHubPane(QWidget):
             on_error=lambda message, request_generation=generation:
             self._show_repo_error(message, request_generation))
 
+    def _is_demo(self):
+        # the offline bootleg releases stand in for the live client
+        return bool(getattr(self.client, "is_demo", False))
+
     def _fetch_repo(self, source):
         releases = self.client.list_releases(source["owner"], source["repo"])
         cover = b""
@@ -1909,8 +1966,14 @@ class GitHubPane(QWidget):
             cover = b""
         return {"source": source, "releases": releases, "cover": cover}
 
+    def _fetch_cover(self, owner, repo):
+        # the demo client draws its own cover instead of githubassets
+        if self._is_demo():
+            return self.client.cover_image(owner, repo)
+        return self._fetch_site_cover(owner, repo)
+
     @staticmethod
-    def _fetch_cover(owner, repo):
+    def _fetch_site_cover(owner, repo):
         import urllib.request
         from ..network import https_context
         url = "https://opengraph.githubassets.com/1/%s/%s" % (owner, repo)
@@ -1934,6 +1997,9 @@ class GitHubPane(QWidget):
             return
         self._loading = False
         self.set_status(str(message))
+        if not self._is_demo() and is_unreachable_message(message):
+            # the dialog may swap in the offline bootleg releases
+            self.demoFallback.emit()
 
     def _render_releases(self, *_args):
         include_pre = self.pre_releases.isChecked()
@@ -1944,11 +2010,12 @@ class GitHubPane(QWidget):
         self._selected_tag = ""
         self._clear_cards()
         self._render_release_view()
-        self.set_status("%d releases" % len(self._releases))
+        self.set_status(i18n.t("dl.gh.status.releases",
+                               count=len(self._releases)))
         if self._releases:
             self._select_release(self._releases[0]["tag"])
         else:
-            self.title.setText("No releases found.")
+            self.title.setText(i18n.t("dl.gh.no_releases"))
             self.meta_label.setText("")
             self._populate_options(None)
 
@@ -1972,7 +2039,8 @@ class GitHubPane(QWidget):
             return
         for release in self._releases:
             tag = release.get("tag") or ""
-            badge = tag + (" · pre" if release.get("prerelease") else "")
+            badge = tag + (i18n.t("dl.gh.pre_badge")
+                           if release.get("prerelease") else "")
             card = _ModCard(tag, name, self._grid_host)
             card.set_version(badge)
             if self._cover:
@@ -2042,8 +2110,9 @@ class GitHubPane(QWidget):
             left_box = QVBoxLayout(left)
             ui_scale.set_margins(left_box, 0, 0, 0, 0)
             self.results = QTableWidget(0, 4, left)
-            self.results.setHorizontalHeaderLabels(
-                ("Release", "Tag", "Published", "Assets"))
+            self.results.setHorizontalHeaderLabels((
+                i18n.t("dl.gh.col.release"), i18n.t("dl.gh.col.tag"),
+                i18n.t("dl.gh.col.published"), i18n.t("dl.gh.col.assets")))
             self.results.setSelectionBehavior(QAbstractItemView.SelectRows)
             self.results.setSelectionMode(QAbstractItemView.SingleSelection)
             self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -2118,7 +2187,7 @@ class GitHubPane(QWidget):
         # description / release notes, same minimisable box as GameBanana
         head = QHBoxLayout()
         ui_scale.set_margins(head, 2, 0, 2, 0)
-        self._notes_caption = QLabel("Release notes", rail)
+        self._notes_caption = QLabel(i18n.t("dl.gh.notes"), rail)
         self._notes_caption.setObjectName("optionHeader")
         head.addWidget(self._notes_caption)
         head.addStretch(1)
@@ -2136,7 +2205,7 @@ class GitHubPane(QWidget):
         rail_box.addWidget(self.notes_box, 1)
         rail_box.setStretchFactor(self.notes_box, 1)
 
-        heading = QLabel("Download options", rail)
+        heading = QLabel(i18n.t("dl.options.heading"), rail)
         heading.setObjectName("sectionHeading")
         rail_box.addWidget(heading)
         self.file_hint = QLabel("", rail)
@@ -2177,8 +2246,9 @@ class GitHubPane(QWidget):
     def _apply_notes_state(self):
         if self.layout_mode == "list" or self.notes_box is None:
             return
-        self.desc_toggle.setText("Expand" if self._desc_collapsed
-                                 else "Minimise")
+        self.desc_toggle.setText(i18n.t("dl.desc.expand")
+                                 if self._desc_collapsed
+                                 else i18n.t("dl.desc.minimise"))
         self._fit_rail()
 
     def resizeEvent(self, event):
@@ -2282,6 +2352,9 @@ class GitHubPane(QWidget):
         if not name or name == tag:
             name = "%s %s" % (source.get("name") or repo, tag.lstrip("v"))
         self.title.setText(name)
+        self.title.setProperty("link",
+                               "false" if self._is_demo() else "true")
+        _repolish(self.title)
         repo_name = "%s/%s" % (owner, repo) if (owner or repo) else ""
         published = str(release.get("published_at") or "")[:10]
         bits = [
@@ -2382,18 +2455,11 @@ class GitHubPane(QWidget):
         if (source.get("kind") or "mod") == "app":
             self.file_hint.setText("")
             self.file_hint.setVisible(False)
-            self.footer.setText(
-                "Saved to dreamSort's downloads folder — nothing is installed. "
-                "Portable folders hold the app at the archive root next to "
-                "empty downloads/ and update_cache/ folders.")
+            self.footer.setText(i18n.t("dl.gh.footer.app"))
         else:
-            self.file_hint.setText(
-                "Mod archives install through dreamSort; installers are saved "
-                "only.")
+            self.file_hint.setText(i18n.t("dl.gh.footer.mod"))
             self.file_hint.setVisible(True)
-            self.footer.setText(
-                "Installers are saved to dreamSort's downloads folder and "
-                "never run.")
+            self.footer.setText(i18n.t("dl.gh.footer.installers"))
         self._apply_notes_state()
         self.options_changed.emit()
         QTimer.singleShot(0, self._fit_rail)
@@ -2490,6 +2556,8 @@ class GitHubPane(QWidget):
                 "size": int(asset.get("size") or 0), "label": label}
 
     def _open_release_page(self):
+        if self._is_demo():
+            return
         release = next((item for item in self._releases
                         if str(item.get("tag") or "") == self._selected_tag),
                        None)
@@ -2519,14 +2587,15 @@ class DownloadCenterDialog(QDialog):
     github_requested = Signal(object)
 
     def __init__(self, parent, gb_client, github_token="", prefs=None,
-                 save_prefs=None, github_sources=None, save_sources=None):
+                 save_prefs=None, github_sources=None, save_sources=None,
+                 github_client=None):
         super().__init__(parent)
         self.prefs = dict(prefs or {})
         self._save_prefs = save_prefs
         self._layout = GameBananaPane._normalised_layout(
             self.prefs.get("layout"))
         self._queued_count = 0
-        self.setWindowTitle("Mod Downloader")
+        self.setWindowTitle(i18n.t("dl.title"))
         self.setModal(True)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMinimizeButtonHint
                             | Qt.WindowMaximizeButtonHint)
@@ -2540,8 +2609,22 @@ class DownloadCenterDialog(QDialog):
         ui_scale.set_margins(root, 14, 12, 14, 12)
         ui_scale.set_spacing(root, 10)
 
+        self.stack = QStackedWidget(self)
+        self.gb_pane = GameBananaPane(
+            self.stack, gb_client, self.prefs, self._persist_prefs)
+        self.gh_pane = GitHubPane(
+            self.stack, github_token, sources, save_sources, self.prefs,
+            self._persist_prefs, client=github_client)
+        self.gh_pane.repo_combo.currentIndexChanged.connect(
+            self.gh_pane._on_source_changed)
+        self.stack.addWidget(self.gb_pane)
+        self.stack.addWidget(self.gh_pane)
+        self.gb_pane.offlineFallback.connect(self._fallback_to_demo)
+        self.gh_pane.demoFallback.connect(self._fallback_gh_to_demo)
+
+        # one toolbar row: source switch, the pane's own controls, layout
         header = QHBoxLayout()
-        ui_scale.set_spacing(header, 6)
+        ui_scale.set_spacing(header, 8)
         self.source_group = QButtonGroup(self)
         self.source_group.setExclusive(True)
         self.gb_btn = QPushButton("GameBanana", self)
@@ -2553,37 +2636,41 @@ class DownloadCenterDialog(QDialog):
             button.setCursor(Qt.PointingHandCursor)
             self.source_group.addButton(button, index)
             header.addWidget(button)
-        header.addSpacing(10)
-        header.addStretch(1)
-        layout_label = QLabel("Layout:", self)
-        layout_label.setObjectName("mutedLabel")
-        header.addWidget(layout_label)
+        header.addWidget(self._toolbar_rule())
+        header.addWidget(self.gb_pane.toolbar, 1)
+        header.addWidget(self.gh_pane.toolbar, 1)
+        header.addWidget(self._toolbar_rule())
         self.layout_group = QButtonGroup(self)
         self.layout_group.setExclusive(True)
         self.layout_buttons = {}
-        for index, (label, mode) in enumerate(LAYOUT_LABELS):
-            button = QPushButton(label, self)
+        for index, (label, mode) in enumerate(_layout_labels()):
+            button = QPushButton(self)
             button.setObjectName("segBtn")
+            button.setProperty("iconOnly", True)
             button.setCheckable(True)
-            _fit_seg_button(button)
+            button.setToolTip(label)
+            button.setAccessibleName(label)
             button.setCursor(Qt.PointingHandCursor)
+            _fit_icon_seg_button(button, LAYOUT_ICONS[mode])
             self.layout_group.addButton(button, index)
             self.layout_buttons[mode] = button
             header.addWidget(button)
         self.layout_buttons[self._layout].setChecked(True)
+        # tab through the row in reading order; hidden source controls skip
+        order = [self.gb_btn, self.gh_btn,
+                 self.gb_pane.kind_buttons["mods"],
+                 self.gb_pane.kind_buttons["tools"],
+                 self.gb_pane.search_edit, self.gb_pane.category,
+                 self.gb_pane.sort, self.gb_pane.blur_nsfw,
+                 self.gh_pane.repo_combo, self.gh_pane.add_btn,
+                 self.gh_pane.pre_releases,
+                 self.layout_buttons["list"], self.layout_buttons["cards2"],
+                 self.layout_buttons["cards3"]]
+        for first, second in zip(order, order[1:]):
+            QWidget.setTabOrder(first, second)
         root.addLayout(header)
-
-        self.stack = QStackedWidget(self)
-        self.gb_pane = GameBananaPane(
-            self.stack, gb_client, self.prefs, self._persist_prefs)
-        self.gh_pane = GitHubPane(
-            self.stack, github_token, sources, save_sources, self.prefs,
-            self._persist_prefs)
-        self.gh_pane.repo_combo.currentIndexChanged.connect(
-            self.gh_pane._on_source_changed)
-        self.stack.addWidget(self.gb_pane)
-        self.stack.addWidget(self.gh_pane)
         root.addWidget(self.stack, 1)
+        self.gh_pane.toolbar.hide()
 
         bottom = QHBoxLayout()
         ui_scale.set_spacing(bottom, 12)
@@ -2600,16 +2687,16 @@ class DownloadCenterDialog(QDialog):
         self.queue_label.setObjectName("mutedLabel")
         bottom.addWidget(self.queue_label)
         bottom.addStretch(1)
-        self.queue_btn = QPushButton("Add to queue", self)
+        self.queue_btn = QPushButton(i18n.t("dl.queue.add"), self)
         self.queue_btn.setEnabled(False)
         self.queue_btn.clicked.connect(self._add_to_queue)
         bottom.addWidget(self.queue_btn)
-        self.download_btn = QPushButton("Start download queue", self)
+        self.download_btn = QPushButton(i18n.t("dl.queue.start"), self)
         self.download_btn.setObjectName("primaryBtn")
         self.download_btn.setEnabled(False)
         self.download_btn.clicked.connect(self.accept)
         bottom.addWidget(self.download_btn)
-        close = QPushButton("Close", self)
+        close = QPushButton(i18n.t("dialog.common.close"), self)
         close.clicked.connect(self.reject)
         bottom.addWidget(close)
         root.addLayout(bottom)
@@ -2625,6 +2712,7 @@ class DownloadCenterDialog(QDialog):
         self.gh_pane.github_requested.connect(self.github_requested.emit)
         self.gb_pane.set_queued_count(0)
         self._refresh_add_button()
+        self._apply_demo_markers()
 
     def _persist_prefs(self, prefs):
         data = dict(prefs)
@@ -2633,18 +2721,30 @@ class DownloadCenterDialog(QDialog):
         if self._save_prefs is not None:
             self._save_prefs(data)
 
+    def _toolbar_rule(self):
+        # thin vertical divider between toolbar groups
+        rule = QFrame(self)
+        rule.setObjectName("dividerRule")
+        ui_scale.set_fixed(rule, w=1, h=16)
+        return rule
+
     def active_pane(self):
         return self.gb_pane if self.stack.currentIndex() == 0 else self.gh_pane
 
     def _source_selected(self, index):
+        self.gb_pane.toolbar.setVisible(index == 0)
+        self.gh_pane.toolbar.setVisible(index == 1)
         self.stack.setCurrentIndex(index)
-        self._pane_status_changed(self.active_pane().status_text())
+        self._refresh_status_label()
         if index == 1:
             self.gh_pane.start()
         self._refresh_add_button()
 
     def _layout_selected(self, index):
-        mode = LAYOUT_LABELS[index][1]
+        labels = _layout_labels()
+        if not 0 <= index < len(labels):
+            return
+        mode = labels[index][1]
         if mode == self._layout:
             return
         self._layout = mode
@@ -2656,9 +2756,54 @@ class DownloadCenterDialog(QDialog):
             pane._rebuild_body()
         self._refresh_add_button()
 
+    def demo_active(self):
+        # true while the GameBanana pane serves the offline bootleg catalog
+        return bool(getattr(self.gb_pane.client, "is_demo", False))
+
+    def gh_demo_active(self):
+        # true while the GitHub pane serves the offline bootleg releases
+        return bool(getattr(self.gh_pane.client, "is_demo", False))
+
+    def _apply_demo_markers(self):
+        if self.demo_active() or self.gh_demo_active():
+            self.setWindowTitle(i18n.t("dl.title.demo"))
+        else:
+            self.setWindowTitle(i18n.t("dl.title"))
+        self._refresh_status_label()
+
+    def _fallback_to_demo(self):
+        # GameBanana unreachable: keep the dialog usable with the demo catalog
+        if self.demo_active():
+            return
+        self.gb_pane.client = demo_client()
+        self.gb_pane._size_cache = {}
+        self.gb_pane.search_edit.setPlaceholderText(
+            self.gb_pane._search_placeholder())
+        self._apply_demo_markers()
+        self.gb_pane.search()
+
+    def _fallback_gh_to_demo(self):
+        # GitHub unreachable: serve the offline bootleg releases instead
+        if self.gh_demo_active():
+            return
+        self.gh_pane.client = github_demo_client()
+        self._apply_demo_markers()
+        self.gh_pane.load_repo()
+
     def _pane_status_changed(self, text):
         if self.sender() is self.active_pane() or self.sender() is None:
-            self.count_label.setText(str(text or ""))
+            self._set_status_label(self.active_pane(), text)
+
+    def _refresh_status_label(self):
+        # tab switches and demo swaps must not rely on whoever emitted last
+        self._set_status_label(self.active_pane(),
+                               self.active_pane().status_text())
+
+    def _set_status_label(self, pane, text):
+        text = str(text or "")
+        if text and pane._is_demo():
+            text = i18n.t("dl.demo.status", text=text)
+        self.count_label.setText(text)
 
     def _refresh_add_button(self, *_args):
         self.queue_btn.setEnabled(bool(self.active_pane().can_add()))
@@ -2671,7 +2816,7 @@ class DownloadCenterDialog(QDialog):
         # files waiting in the app's downloads queue, fed by the main window
         self._queued_count = int(count or 0)
         self.queue_label.setText(
-            "Waiting in downloads queue: %d" % self._queued_count
+            i18n.t("dl.queue.waiting", count=self._queued_count)
             if self._queued_count else "")
         self.download_btn.setEnabled(self._queued_count > 0)
         self.gb_pane.set_queued_count(self._queued_count)

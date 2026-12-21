@@ -1,10 +1,19 @@
 # runtime translator backed by plain JSON catalogs
 
+# i18n backlog: still hardcoded English, left alone for now
+# - main_window.py: install/update status and toast messages, cheats detail text,
+#   _pack_warning banner and _pack_gate prompts
+# - dialogs.py: UpdatesDialog._head_text/_gb_detail/_gh_detail/_parts_summary,
+#   _risk_line and _trimmed_line details
+# - arcbarber_dialog.py, gamebanana_catalog.py, ini_editor.py, profile_dialog.py,
+#   progress_dialog.py, update_dialog.py
+# - gamebanana/policy.py reasons and github/catalog.py release_options titles
+
 from __future__ import annotations
 
 import logging
 
-from .catalog import Catalog, load_catalog, locales_dir
+from .catalog import CATALOG_VERSION, Catalog, load_catalog, locales_dir
 from .locales import (
     BY_CODE, DEFAULT_LOCALE, SUPPORTED_LOCALES, enabled_locales,
     language_name, normalize_locale, qt_locale_name, resolve_preference,
@@ -132,6 +141,22 @@ def _english_safe():
         return None
 
 
+def error_text(name: str):
+    # localized error catalog line; English fills gaps, None when absent
+    if not name:
+        return None
+    active = _catalogs.get(_locale)
+    if active is not None and _locale != DEFAULT_LOCALE:
+        value = active.errors.get(name)
+        if isinstance(value, str) and value.strip():
+            return value
+    english = _english_safe()
+    value = english.errors.get(name) if english is not None else None
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
 def language(code=None) -> str:
     return language_name(code or _locale)
 
@@ -145,10 +170,10 @@ def catalog_strings(code: str) -> dict:
 
 
 __all__ = [
-    "Catalog", "BY_CODE", "DEFAULT_LOCALE", "SUPPORTED_LOCALES",
-    "catalog_strings", "clear_cache", "current_locale", "enabled_locales",
-    "initialize", "language", "languages", "load_catalog", "locales_dir",
-    "normalize_locale", "qt_locale_name", "required_categories",
-    "resolve_preference", "resolve_system_locale", "set_locale",
-    "system_ui_languages", "t",
+    "CATALOG_VERSION", "Catalog", "BY_CODE", "DEFAULT_LOCALE",
+    "SUPPORTED_LOCALES", "catalog_strings", "clear_cache", "current_locale",
+    "enabled_locales", "error_text", "initialize", "language", "languages",
+    "load_catalog", "locales_dir", "normalize_locale", "qt_locale_name",
+    "required_categories", "resolve_preference", "resolve_system_locale",
+    "set_locale", "system_ui_languages", "t",
 ]
