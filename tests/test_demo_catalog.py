@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtCore import QByteArray
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
@@ -416,16 +416,18 @@ class DemoCatalogDialogTests(unittest.TestCase):
         saved = {}
         messages = []
         view = mw.DreamSortView.__new__(mw.DreamSortView)
-        view.view = SimpleNamespace(_status=messages.append)
-        with patch.object(mw, "read_view_prefs",
-                          return_value={"demo": False}), \
-                patch.object(mw, "write_view_prefs",
-                             side_effect=lambda prefs: saved.update(prefs)):
+        view.status_label = SimpleNamespace(setText=messages.append)
+        with patch("dreamsort.ui.view.shell.read_view_prefs",
+                   return_value={"demo": False}), \
+                patch("dreamsort.ui.view.shell.write_view_prefs",
+                      side_effect=lambda prefs: saved.update(prefs)):
             mw.DreamSortView._toggle_demo_catalog(view, True)
             self.assertTrue(saved.get("demo"))
             mw.DreamSortView._toggle_demo_catalog(view, False)
             self.assertFalse(saved.get("demo"))
-        self.assertTrue(any("enabled" in text for text in messages))
+        self.assertEqual(len(messages), 2)
+        self.assertIn("enabled", messages[0])
+        self.assertIn("disabled", messages[1])
 
         service = SimpleNamespace(
             has_active_file=lambda _file_id: False,

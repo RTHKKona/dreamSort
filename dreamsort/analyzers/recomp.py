@@ -75,17 +75,8 @@ class RecompAnalyzer:
             self.engine_modules_path, self.MODULES_LIST_NAME)
         return True
 
-    def locate_recomp_exe(self):
-        if not self.root_path:
-            return None
-        for name in self.EXE_NAMES:
-            p = os.path.join(self.root_path, name)
-            if os.path.exists(p):
-                return p
-        return None
-
     def structure_status(self, path=None):
-        """Check the folder."""
+        # Check the folder.
         target = os.path.normpath(path) if path else self.root_path
         if not target:
             return True, "", None
@@ -114,7 +105,7 @@ class RecompAnalyzer:
         return (False, i18n.t("structure.recomp.not_recomp"), None)
 
     def clear_root(self):
-        """Drop the scanned root."""
+        # Drop the scanned root.
         self.root_path = ""
         self.mods_path = ""
         self.disabled_mods_path = ""
@@ -147,11 +138,6 @@ class RecompAnalyzer:
             name = name[1:]
         m = re.match(r"^(\d+)_(.*)$", name)
         return m.group(2) if m else name
-
-    @staticmethod
-    def _extract_prefix_number(name):
-        m = re.match(r"^(\d+)_", name)
-        return int(m.group(1)) if m else 10_000
 
     def scan(self):
         self.mods.clear()
@@ -280,7 +266,7 @@ class RecompAnalyzer:
     # load order
 
     def _read_load_order(self, raw_entries):
-        """Read mods/load_order.txt."""
+        # Read mods/load_order.txt.
         ordered, off = [], set()
         if not os.path.isfile(self.load_order_path):
             return ordered, off, False, False
@@ -306,7 +292,7 @@ class RecompAnalyzer:
         return ordered, off, True, ours
 
     def _write_load_order(self, enabled_raw, disabled_raw, progress_queue):
-        """Write mods/load_order.txt."""
+        # Write mods/load_order.txt.
         try:
             lines = [
                 self.LOAD_ORDER_MARK
@@ -433,7 +419,7 @@ class RecompAnalyzer:
     # conflicts
 
     def _pair_conflict(self, a, b, rel_lower, is_arc):
-        """Classify a shared file."""
+        # Classify a shared file.
         _ca, rel_orig_a, path_a = a
         _cb, rel_orig_b, path_b = b
         if not is_arc:
@@ -453,7 +439,7 @@ class RecompAnalyzer:
         return "conflict", note, tuple(sorted(set(entries)))
 
     def _add_entry_clash(self, mod, other, rel_lower, key):
-        """Note a differing entry."""
+        # Note a differing entry.
         per_file = self.conflict_entries.setdefault(mod, {}) \
             .setdefault(rel_lower, {})
         rivals = per_file.setdefault(key, [])
@@ -461,7 +447,7 @@ class RecompAnalyzer:
             rivals.append(other)
 
     def conflict_view(self, is_enabled=None):
-        """Conflict map for the ui."""
+        # Conflict map for the ui.
         if is_enabled is None:
             def is_enabled(_name):
                 return True
@@ -483,12 +469,12 @@ class RecompAnalyzer:
 
     @staticmethod
     def latest_mod(mods, order_index):
-        """Which mod wins a shared file."""
+        # Which mod wins a shared file.
         return max(mods, key=lambda name: order_index.get(name, 10_000))
 
     @classmethod
     def win_state(cls, mod, view, order_index):
-        """Winner or loser for one mod."""
+        # Winner or loser for one mod.
         mine = order_index.get(mod, 10_000)
         loses = wins = False
         for _rel, cell in view.get(mod, {}).items():
@@ -504,7 +490,7 @@ class RecompAnalyzer:
         return "none"
 
     def _game_arc_path(self, rel_lower):
-        """The game's own copy of an archive."""
+        # The game's own copy of an archive.
         for base in (os.path.join(self.root_path, "data", "romfs"),
                      os.path.join(self.root_path, "romfs")):
             if not os.path.isdir(base):
@@ -602,7 +588,7 @@ class RecompAnalyzer:
             return b""
 
     def _arc_digest(self, path, off, size):
-        """Digest of one entry."""
+        # Digest of one entry.
         if path is None or size <= 0:
             return b""
         table = self._arc_digest_cache.setdefault(path, {})
@@ -614,14 +600,14 @@ class RecompAnalyzer:
         return digest
 
     def _arc_same_entries(self, file_a, file_b, ea, eb):
-        """Compare two entries."""
+        # Compare two entries.
         if ea[1] != eb[1] or ea[2] != eb[2] or ea[3] != eb[3]:
             return False
         return (self._arc_digest(file_a, ea[4], ea[2]) ==
                 self._arc_digest(file_b, eb[4], eb[2]))
 
     def _arc_overlap(self, orig, path_a, path_b):
-        """Count entries both mods changed."""
+        # Count entries both mods changed.
         x = self._arc_entries(path_a)
         y = self._arc_entries(path_b)
         if x is None or y is None or x[0] != y[0]:
@@ -650,7 +636,7 @@ class RecompAnalyzer:
         return count, first, entries
 
     def _scan_mod_contents(self, mod_name, mod):
-        """Scan a mod."""
+        # Scan a mod.
         mod_path = mod["path"]
         enabled = mod["enabled"]
         romfs_root = self._romfs_root(mod_path)
@@ -663,7 +649,7 @@ class RecompAnalyzer:
         plugins_dir = self._find_plugins_dir(romfs_root)
 
         def under_scan_dir(scan_dir, root_abs):
-            """True for the scan dir or its disabled/."""
+            # True for the scan dir or its disabled/.
             if not scan_dir:
                 return False
             scan_abs = os.path.normcase(os.path.abspath(scan_dir))
@@ -773,7 +759,7 @@ class RecompAnalyzer:
 
     @staticmethod
     def _find_dir(root, want, depth):
-        """Shallowest folder named want."""
+        # Shallowest folder named want.
         from collections import deque
         queue = deque([(root, 0)])
         while queue:
@@ -803,7 +789,7 @@ class RecompAnalyzer:
     
     @staticmethod
     def _find_plugins_dir(romfs_root):
-        """Plugin .nro files for a mod."""
+        # Plugin .nro files for a mod.
         if not romfs_root:
             return None
         try:
@@ -1026,7 +1012,7 @@ class RecompAnalyzer:
         return True
 
     def _apply_patches_plugins(self, patch_states, plugin_states, progress_queue):
-        """Toggle patches and plugins."""
+        # Toggle patches and plugins.
         for entries, states, label in ((self.patches, patch_states, "patch"),
                                        (self.plugins, plugin_states, "plugin")):
             for entry in entries:
@@ -1064,4 +1050,3 @@ class RecompAnalyzer:
                                     "text": f"{label.title()} '{entry['filename']}' "
                                             f"{'enabled' if want else 'disabled'}."})
         return True
-

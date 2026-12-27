@@ -268,6 +268,3 @@ class ModFolderItem(QWidget):
 
     def begin_rename(self):
         self.header.begin_rename()
-
-    def member_count(self):
-        return len(self.body.order_ids())

@@ -1,20 +1,13 @@
 # release comparison
 
-from ..gamebanana.policy import archive_usable
 from ..rules.versions import compare_versions, parse_version
-from .catalog import pick_install_asset, usable_install_assets
+from .catalog import pick_install_asset
 
 NONE = "unlinked"
 UNKNOWN = "unknown"
 NO_ASSET = "no_asset"
 CURRENT = "up_to_date"
 UPDATE = "update_available"
-
-
-def usable_assets(release):
-    # what dreamSort can open once downloaded
-    assets = (release or {}).get("assets") or []
-    return [asset for asset in assets if archive_usable(asset.get("name"))]
 
 
 def pick_asset(release, want=""):

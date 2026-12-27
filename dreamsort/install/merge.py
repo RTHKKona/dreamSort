@@ -40,7 +40,7 @@ def _union(base, extra):
 
 
 def merge_manifest_files(existing, incoming):
-    """Fold a later part's root manifest into the one already staged."""
+    # Fold a later part's root manifest into the one already staged.
     base_text = _read(existing)
     extra_text = _read(incoming)
     name = os.path.basename(existing)

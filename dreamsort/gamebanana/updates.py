@@ -14,8 +14,6 @@ CURRENT = "up_to_date"
 UPDATE = "update_available"
 CHOICE = "needs_choice"
 
-# statuses that would download something
-ACTIONABLE = (UPDATE,)
 
 _CLEAN_VERSION = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.\d+)*$")
 _VERSION_TOKEN = re.compile(r"(?:[a-z]{1,3}\d+[a-z]?|\d{2,}[a-z]?)")

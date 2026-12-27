@@ -20,9 +20,6 @@ class Catalog:
     def get(self, key):
         return self.strings.get(key)
 
-    def get_error(self, name):
-        return self.errors.get(name)
-
 
 def locales_dir() -> Path:
     if getattr(sys, "frozen", False):

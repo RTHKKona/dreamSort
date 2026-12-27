@@ -9,13 +9,11 @@ import sys
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout,
-    QWidget,
+    QCheckBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+    QPushButton, QRadioButton, QVBoxLayout, QWidget,
 )
 
-from .. import app_logging
 from .. import i18n
 from .. import update_overview
 from ..constants import Colors, VERSION
@@ -846,12 +844,6 @@ def _gh_detail(item):
     if status == "up_to_date":
         return "up to date"
     return "not linked"
-
-
-def _option_label(option):
-    # the id keeps two uploads of the same name apart
-    return "%s  (id %s)" % (option.get("name") or "?",
-                            option.get("id") or "?")
 
 
 # unusual mod install

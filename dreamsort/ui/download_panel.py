@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from .. import i18n
 from ..constants import Colors
+from ..helpers.files import format_size
 
 STATE_KEYS = {
     "waiting": "dl.state.waiting",
@@ -26,15 +27,6 @@ STATE_KEYS = {
 def state_text(status):
     key = STATE_KEYS.get(status)
     return i18n.t(key) if key else str(status or "")
-
-
-def _format_size(num_bytes):
-    size = float(num_bytes or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return "%.1f %s" % (size, unit)
-        size /= 1024
-    return "%.1f GB" % size
 
 
 def _percent_text(entry):
@@ -142,7 +134,7 @@ class DownloadQueuePanel(QWidget):
                               % Colors.TEXT)
         ui_scale.set_fixed(percent, w=44)
         percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        size = QLabel(_format_size(received), row)
+        size = QLabel(format_size(received, zero="0.0 B"), row)
         ui_scale.set_fixed(size, w=90)
 
         row_layout.addWidget(name, 1)
@@ -168,7 +160,7 @@ class DownloadQueuePanel(QWidget):
             bar.setRange(0, 100)
             bar.setValue(int(received / total * 100) if total else 0)
         percent.setText(_percent_text(entry))
-        size.setText(_format_size(received))
+        size.setText(format_size(received, zero="0.0 B"))
 
     def _menu(self, pos):
         item = self.list.itemAt(pos)

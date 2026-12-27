@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..gamebanana.packages import root_group_label
+from ..helpers.files import format_size
 
 _SAFE_HTML_TAGS = {
     "b", "blockquote", "br", "code", "del", "div", "em", "h1", "h2",
@@ -80,20 +81,6 @@ def _safe_html(markup):
     parser.feed(str(markup or ""))
     parser.close()
     return parser.result()
-
-
-def format_size(value):
-    try:
-        size = int(value or 0)
-    except (TypeError, ValueError):
-        return ""
-    if size <= 0:
-        return ""
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return "%.1f %s" % (size, unit)
-        size /= 1024
-    return ""
 
 
 class GameBananaPackageDialog(QDialog):

@@ -193,7 +193,8 @@ class ConflictDisclosureTests(unittest.TestCase):
                      "open_arcbarber", "clear_all_mods"):
             setattr(view, name, lambda: None)
         with patch.object(mw.tool_registry, "read_registry", return_value={}), \
-                patch.object(mw, "action_icon", return_value=QIcon()):
+                patch("dreamsort.ui.view.shell.action_icon",
+                      return_value=QIcon()):
             DreamSortView._fill_more_menu(view)
             self.assertEqual(DreamSortView._imported_tools(view), [])
         self.assertTrue(view.more_menu.actions())

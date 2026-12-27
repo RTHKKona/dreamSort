@@ -238,7 +238,6 @@ def scan_archive(path):
     return None
 
 
-
 def scan_inputs(items):
     # anything about to be installed
     hits = []
@@ -257,13 +256,3 @@ def pixelpack_error(finding):
         context="%s at %s" % (finding.get("name", "unknown pack"),
                               finding.get("where", "")),
         details=finding)
-
-
-def assert_clean(items):
-    # hard gate for callers that must never accept a pixelpack
-    hits = scan_inputs(items)
-    if not hits:
-        return
-    err = pixelpack_error(hits[0])
-    err.details = {"hits": hits}
-    raise err

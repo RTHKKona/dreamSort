@@ -59,3 +59,20 @@ def open_in_file_explorer(path):
         return True
     except Exception:
         return False
+
+
+def format_size(value, zero="", whole_bytes=False):
+    # human readable size; zero is what callers show before any bytes arrive
+    try:
+        size = int(value or 0)
+    except (TypeError, ValueError):
+        return zero
+    if size <= 0:
+        return zero
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            if unit == "B" and whole_bytes:
+                return "%d B" % size
+            return "%.1f %s" % (size, unit)
+        size /= 1024
+    return zero

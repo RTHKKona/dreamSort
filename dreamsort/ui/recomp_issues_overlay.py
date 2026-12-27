@@ -4,7 +4,7 @@
 from __future__ import annotations
 from . import scale as ui_scale
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QFrame, QGraphicsBlurEffect, QGraphicsPixmapItem,

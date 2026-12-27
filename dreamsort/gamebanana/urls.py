@@ -106,7 +106,3 @@ def parse_link(text):
                     "kind": "tool"}
         return None
     return _parse_web_url(raw)
-
-
-def is_gb_link(text):
-    return parse_link(text) is not None

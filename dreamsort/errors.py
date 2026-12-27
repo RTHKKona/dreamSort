@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import functools
 import sys
 import traceback
 from enum import IntEnum
@@ -342,49 +341,3 @@ def log_error(err):
                 sys.stderr.write("%s\n" % err)
             except Exception:
                 pass
-
-
-class error_guard:
-    # catch around a block; default swallows after calling on_error so the
-    # caller decides what recovery looks like.
-
-    def __init__(self, code=None, *, context="", on_error=None,
-                 reraise=False):
-        self.code = code
-        self.context = context
-        self.on_error = on_error
-        self.reraise = reraise
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        if exc is None:
-            return False
-        err = capture(exc, code=self.code, context=self.context)
-        traceback.print_exc()
-        log_error(err)
-        if self.on_error is not None:
-            self.on_error(err)
-        return not self.reraise
-
-
-def guard(code=None, *, context="", on_error=None, reraise=True):
-    # wrap a function so every raised exception is normalized
-
-    def decorate(fn):
-        @functools.wraps(fn)
-        def wrapper(*args, **kwargs):
-            try:
-                return fn(*args, **kwargs)
-            except Exception as exc:
-                err = capture(exc, code=code, context=context)
-                traceback.print_exc()
-                log_error(err)
-                if on_error is not None:
-                    on_error(err)
-                if reraise:
-                    raise err
-                return None
-        return wrapper
-    return decorate

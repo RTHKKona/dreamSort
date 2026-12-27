@@ -33,9 +33,6 @@ BUILTIN_SOURCES = (
 ARCHIVE_EXTS = (".zip", ".7z", ".rar")
 INSTALLER_EXTS = (".exe", ".msi", ".appimage", ".dmg", ".pkg")
 METADATA_EXTS = (".json", ".txt", ".md", ".sha256", ".sig", ".asc")
-PORTABLE_SUFFIXES = (("-portable.tar.gz", ".tar.gz", "Portable folder (.tar.gz)"),
-                     ("-portable.7z", ".7z", "Portable folder (.7z)"),
-                     ("-portable.zip", ".zip", "Portable folder (.zip)"))
 
 _VERSION = re.compile(r"(?<![0-9a-z])v?\d+(?:\.\d+)+(?:[-+._][0-9a-z]+)*", re.I)
 _ICONS = re.compile(r"(?:^|[-_.])icons?(?:[-_.]|$)")
@@ -125,17 +122,6 @@ def portable_name(name):
                 return base + "-portable.zip", "Portable folder (.zip)"
             return base + "-portable.tar.gz", "Portable folder (.tar.gz)"
     return "", ""
-
-
-def portable_format(name):
-    low = _low(name)
-    if low.endswith(".7z"):
-        return "7z"
-    if low.endswith(".tar.gz"):
-        return "tar.gz"
-    if low.endswith(".zip"):
-        return "zip"
-    return ""
 
 
 def platform_of(name):

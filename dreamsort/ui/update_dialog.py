@@ -2,23 +2,13 @@
 
 from . import scale as ui_scale
 
-import threading
-
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
 )
 
 from ..constants import Colors
-
-
-def format_size(num):
-    size = float(num or 0)
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return "%d %s" % (size, unit) if unit == "B" else "%.1f %s" % (
-                size, unit)
-        size /= 1024
+from ..helpers.files import format_size
 
 
 class ProgressBridge(QObject):
@@ -49,7 +39,9 @@ class UpdateAvailableDialog(QDialog):
         body = QLabel(
             "Version %s  (%s)\n\nUpdate now to replace the current build "
             "after a restart. The download is verified with SHA-256 before "
-            "it is applied." % (info.version_text, format_size(info.size)),
+            "it is applied." % (info.version_text,
+                                format_size(info.size, zero="0 B",
+                                            whole_bytes=True)),
             self)
         body.setWordWrap(True)
         layout.addWidget(body)
@@ -99,7 +91,9 @@ class UpdateProgressDialog(QDialog):
         self.bar.setValue(0)
         layout.addWidget(self.bar)
 
-        self.label = QLabel("0%%  (%s)" % format_size(info.size), self)
+        self.label = QLabel("0%%  (%s)"
+                            % format_size(info.size, zero="0 B",
+                                          whole_bytes=True), self)
         muted = "color: %s; background: transparent;" % Colors.TEXT_MUTED
         self.label.setStyleSheet(muted)
         layout.addWidget(self.label)
@@ -122,6 +116,8 @@ class UpdateProgressDialog(QDialog):
             percent = min(int(received * 100 / total), 100)
             self.bar.setValue(percent)
             self.label.setText("%d%%  (%s / %s)" % (
-                percent, format_size(received), format_size(total)))
+                percent, format_size(received, zero="0 B", whole_bytes=True),
+                format_size(total, zero="0 B", whole_bytes=True)))
         else:
-            self.label.setText(format_size(received))
+            self.label.setText(format_size(received, zero="0 B",
+                                           whole_bytes=True))

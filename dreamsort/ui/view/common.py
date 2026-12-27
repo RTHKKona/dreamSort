@@ -1,0 +1,48 @@
+# shared view helpers: dependency keys and shared constants
+
+import re
+from ...rules.model import clean_folder
+from ...constants import Colors
+from ... import update_overview
+
+
+# dependency names arrive as manifest ids, folder names, or plugin file names
+_DEP_SUFFIXES = (".nro", ".arc", ".nsp", ".xci", ".kip", ".elf", ".nso", ".pchtxt")
+
+
+_DEP_VERSION = re.compile(r"[-_\s]?[\[(]\s*v?\d[\w.\- ]*[\])]\s*$|v\d+(?:\.\d+)?$"
+                          r"|[-_\s]\d+(?:\.\d+)+$", re.I)
+
+
+def dep_key(text):
+    # author/name, folder or file name -> one comparison key
+    value = str(text or "").strip().lower().replace("\\", "/").rsplit("/", 1)[-1]
+    for suffix in _DEP_SUFFIXES:
+        if value.endswith(suffix):
+            value = value[:-len(suffix)]
+            break
+    value = clean_folder(value)
+    value = _DEP_VERSION.sub("", value)
+    return re.sub(r"[^a-z0-9]", "", value)
+
+
+def dep_note(text):
+    # "0.33.0 \u2713" -> "0.33.0 installed"; plain states stay as they are
+    body = re.sub(r"\s*[\u2713\u2715\u26a0]", "", text).strip()
+    head, _sep, rest = body.partition(" ")
+    if not head[:1].isdigit():
+        return body
+    note = head + " installed"
+    if rest and not rest.startswith("needs"):
+        rest = "satisfies " + rest
+    return note + (" \u00b7 " + rest if rest else "")
+
+
+FILE_TAG_PRIORITY = {"conflict": 0, "enable_conflict": 1, "override": 2, "safe": 3}
+
+
+# a dependency chip's mark follows its status colour
+DEP_MARKS = {Colors.CONFLICT: "\u2715", Colors.DRAG_HIGHLIGHT: "\u26a0"}
+
+
+ENGINE_MODULE_UPDATE_PREFIX = update_overview.ENGINE_MODULE_PREFIX

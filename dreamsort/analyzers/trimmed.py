@@ -186,7 +186,7 @@ def _scan_7z(path, reference_root, hits, item):
 
 
 def scan_paths(items, reference_root=None):
-    """The .arc files in the items about to be installed that are trimmed."""
+    # The .arc files in the items about to be installed that are trimmed.
     hits = []
     for item in items or []:
         path = str(item or "").strip().strip('"')

@@ -433,8 +433,6 @@ class GitHubDemoDialogTests(unittest.TestCase):
             self.pump(0.25)
 
     def test_window_hands_both_demo_clients_to_the_dialog(self):
-        fake = QObject()
-
         class _FakeDialog(QObject):
             add_requested = Signal(str, list)
             tool_requested = Signal(str, list)

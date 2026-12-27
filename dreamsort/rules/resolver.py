@@ -2,7 +2,7 @@
 
 import heapq
 
-from .model import Plan, Violation
+from .model import Violation
 from .versions import satisfies
 
 # errors the user may knowingly bypass; conflicts and cycles stay hard blocks
@@ -17,23 +17,6 @@ def requirement_errors(violations):
 
 def _resolve(ref, aliases):
     return (aliases or {}).get(ref, ref)
-
-
-def _reverse_requires(rules, aliases):
-    out = {}
-    for node, rule in rules.items():
-        for ref in rule.requires:
-            out.setdefault(_resolve(ref, aliases), set()).add(node)
-    return out
-
-
-def _needed(mod, proposed, rules, aliases):
-    for node in proposed:
-        rule = rules.get(node)
-        if rule and _resolve(mod, aliases) in {
-                _resolve(ref, aliases) for ref in rule.requires}:
-            return True
-    return False
 
 
 def _closure(rules, aliases, installed, start):
@@ -74,67 +57,6 @@ def _closure(rules, aliases, installed, start):
 
     walk(start)
     return visited, missing, blocked, cycles
-
-
-def plan_enable(installed, enabled, rules, target, aliases=None):
-    aliases = aliases or {}
-    visited, missing, blocked, cycles = _closure(
-        rules, aliases, set(installed), target)
-    proposed = set(enabled) | set(visited)
-    disable = []
-
-    for node in list(visited):
-        rule = rules.get(node)
-        if not rule:
-            continue
-        for ref, constraint in rule.conflicts.items():
-            other = _resolve(ref, aliases)
-            if other == node or other not in proposed:
-                continue
-            if _needed(other, proposed, rules, aliases):
-                blocked.append((node, "conflicts with %s, which another "
-                                      "enabled mod needs" % other))
-            elif other not in disable:
-                disable.append(other)
-
-    for node, rule in rules.items():
-        if node not in proposed:
-            continue
-        for ref in rule.conflicts:
-            other = _resolve(ref, aliases)
-            if other in visited and node not in disable:
-                if _needed(node, proposed, rules, aliases):
-                    blocked.append((other, "conflicts with %s, which another "
-                                           "enabled mod needs" % node))
-                elif node not in disable:
-                    disable.append(node)
-
-    group_members = {}
-    for node in proposed:
-        rule = rules.get(node)
-        if not rule:
-            continue
-        for group in rule.groups:
-            group_members.setdefault(group, []).append(node)
-    for members in group_members.values():
-        active = [m for m in members if m in proposed]
-        for extra in active[1:]:
-            if not _needed(extra, proposed, rules, aliases):
-                disable.append(extra)
-
-    return Plan(enable=visited, disable=disable, missing=missing,
-                blocked=blocked, cycles=cycles)
-
-
-def plan_disable(installed, enabled, rules, target, aliases=None):
-    aliases = aliases or {}
-    target = _resolve(target, aliases)
-    reverse = _reverse_requires(rules, aliases)
-    dependents = [d for d in reverse.get(target, set()) if d in enabled]
-    if dependents:
-        return Plan(blocked=[(target, "still required by enabled mods: %s"
-                              % ", ".join(sorted(dependents)))])
-    return Plan(disable=[target])
 
 
 def _find_cycles(rules, aliases=None):

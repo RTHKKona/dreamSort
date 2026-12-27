@@ -2,8 +2,7 @@
 
 import time
 
-from ..updates import (CHOICE, CURRENT, GONE, UNKNOWN, UNLINKED, UPDATE,
-                       evaluate)
+from ..updates import (CURRENT, GONE, UNKNOWN, UNLINKED, UPDATE, evaluate)
 from .model import summary
 
 ERROR_TTL = 60 * 60          # a page that failed is worth one more look

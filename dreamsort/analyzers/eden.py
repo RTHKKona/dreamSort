@@ -309,7 +309,7 @@ class EdenAnalyzer(RyujinxAnalyzer):
     CHEAT_HEADER_RE = re.compile(r"(?m)^[ \t]*\[([^\[\]\r\n]+)\][ \t]*$")
 
     def cheat_code_files(self, name):
-        """The cheat .txt files in a cheat folder."""
+        # The cheat .txt files in a cheat folder.
         folder = os.path.join(self.cheat_folder_path(name), self.CHEATS_FOLDER)
         try:
             names = sorted(filename for filename in os.listdir(folder)
@@ -320,7 +320,7 @@ class EdenAnalyzer(RyujinxAnalyzer):
 
     @classmethod
     def cheat_block_spans(cls, text):
-        """Offsets of each block in text."""
+        # Offsets of each block in text.
         matches = list(cls.CHEAT_HEADER_RE.finditer(text))
         spans = []
         for index, match in enumerate(matches):
@@ -331,12 +331,12 @@ class EdenAnalyzer(RyujinxAnalyzer):
 
     @classmethod
     def cheat_blocks(cls, text):
-        """Split a cheat file into blocks."""
+        # Split a cheat file into blocks.
         return [(title, text[start:end].rstrip() + "\n")
                 for title, start, end in cls.cheat_block_spans(text)]
 
     def update_cheat_block(self, path, index, new_text):
-        """Swap one block in a cheat file."""
+        # Swap one block in a cheat file.
         try:
             with open(path, "r", encoding="utf-8",
                       errors="replace") as handle:
@@ -368,7 +368,7 @@ class EdenAnalyzer(RyujinxAnalyzer):
         return name
 
     def split_cheat_entry(self, name):
-        """Split a cheat entry into one folder per block."""
+        # Split a cheat entry into one folder per block.
         sources = self.cheat_code_files(name)
         if not sources:
             raise ValueError("No .txt inside '%s/%s'."

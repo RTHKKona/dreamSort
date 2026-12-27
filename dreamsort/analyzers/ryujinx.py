@@ -6,7 +6,6 @@ import re
 import shutil
 
 from .. import i18n
-from ..helpers.files import is_process_running
 from ..install.commit import is_scratch_name
 from ..storage.atomic import atomic_write_json, atomic_write_text
 
@@ -29,7 +28,7 @@ class RyujinxAnalyzer:
         self.structure_suggested = None
 
     def structure_status(self, path=None):
-        """Check the folder."""
+        # Check the folder.
         target = os.path.normpath(path) if path else self.mods_path
         if not target:
             return True, "", None
@@ -79,7 +78,7 @@ class RyujinxAnalyzer:
         return True
     
     def clear_mods_path(self):
-        """Drop the scanned folder."""
+        # Drop the scanned folder.
         self.mods_path = ""
         self.mods_json_path = None
         self.mod_files = {}
@@ -317,7 +316,7 @@ class RyujinxAnalyzer:
 
     @classmethod
     def cheat_sections(cls, text):
-        """Cheat blocks in one file."""
+        # Cheat blocks in one file.
         sections = []
         title = "<default>"
         start = 0
@@ -342,7 +341,7 @@ class RyujinxAnalyzer:
         return sections
 
     def discover_cheat_files(self):
-        """Every cheat file ryujinx would install."""
+        # Every cheat file ryujinx would install.
         found = []
         if not self.mods_path:
             return found
@@ -410,7 +409,7 @@ class RyujinxAnalyzer:
         return keys
 
     def update_cheat_section(self, path, index, new_text):
-        """Swap one block in a cheat file."""
+        # Swap one block in a cheat file.
         try:
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
                 text = handle.read()
@@ -435,7 +434,7 @@ class RyujinxAnalyzer:
         atomic_write_text(path, text[:start] + replacement + tail)
 
     def preferred_cheat_build_id(self):
-        """Build id for a new cheat file."""
+        # Build id for a new cheat file.
         counts = {}
         for entry in self.discover_cheat_files():
             counts[entry["build_id"]] = counts.get(entry["build_id"], 0) + 1
@@ -684,7 +683,7 @@ class RyujinxAnalyzer:
             blocked = self._unstage(remaining)
             progress_queue.put({
                 "type": "error",
-                "message": (f"Could not apply new order.\n\n"
+                "message": ("Could not apply new order.\n\n"
                             + self._restore_report(blocked) + f"\n\n{e}"),
             })
             return

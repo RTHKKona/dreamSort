@@ -5,7 +5,7 @@ import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QTimer, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QScrollArea, QWidget
+from PySide6.QtWidgets import QApplication, QScrollArea
 
 PRESETS = (75, 80, 90, 100, 110, 125, 150)
 DEFAULT_PERCENT = 100
@@ -164,10 +164,6 @@ def set_handle_width(splitter, width):
     _register(splitter, apply)
 
 
-def set_stretch(layout, index, stretch):
-    layout.setStretch(index, stretch)
-
-
 def make_font(family=None, size=BASE_FONT_PT, bold=None, mono=False):
     font = QFont(family or ("Consolas" if mono else QApplication.font().family()))
     if mono:
@@ -176,20 +172,6 @@ def make_font(family=None, size=BASE_FONT_PT, bold=None, mono=False):
     if bold is not None:
         font.setBold(bool(bold))
     return font
-
-
-def track_font(widget, size, *, family=None, mono=False, bold=None):
-    base_size = float(size)
-    def apply():
-        font = QFont(family or ("Consolas" if mono else widget.font().family()))
-        if mono:
-            font.setStyleHint(QFont.Monospace)
-        font.setPointSizeF(pt(base_size))
-        if bold is not None:
-            font.setBold(bool(bold))
-        widget.setFont(font)
-    apply()
-    _register(widget, apply)
 
 
 def track_style(widget, template):

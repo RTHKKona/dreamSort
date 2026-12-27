@@ -13,8 +13,6 @@ RECOMP_ONLY_SECTIONS = {"recompplugins"}
 MODULE_SECTIONS = {"recompmodule"}
 MHGU_GAME_ID = "17088"
 MHGU_GAME_HINTS = {"monsterhuntergenerationsultimate", "mhgu"}
-# author-set WIP marker; a page carrying it is not finished
-CONSTRUCTION_MARKER = "<&*hotdog^>"
 # GameBanana stores the marker HTML-entity encoded, so match each glyph literal
 # or encoded: < &lt;, & &amp;, > &gt;
 _CONSTRUCTION_RE = re.compile(

@@ -4,7 +4,7 @@ import re
 from dataclasses import replace
 
 from .manifest import split_targets
-from .model import ModRules, clean_folder
+from .model import ModRules
 from .sniffer import hides
 
 
@@ -172,23 +172,3 @@ def merge_overrides(rules, overrides, mode=None):
         merged[str(mod_id)] = replace(base, requires=requires,
                                       conflicts=conflicts)
     return merged
-
-
-def aliases_from_items(items):
-    # folder name and gb record id -> canonical node
-    aliases = {}
-    for item in items:
-        mod_id = item.get("mod_id")
-        record = item.get("record") or {}
-        folder = clean_folder(item.get("folder_name") or mod_id or "")
-        if folder:
-            aliases[folder] = mod_id
-        gb_id = record.get("gb_mod_id")
-        if gb_id:
-            aliases[str(gb_id)] = mod_id
-    return aliases
-
-
-def load_overrides(config):
-    rules = config.get("rules") if isinstance(config, dict) else None
-    return rules if isinstance(rules, dict) else {}

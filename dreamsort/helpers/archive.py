@@ -224,6 +224,8 @@ def _validate_extracted_tree(dest_dir, archive_size=0, allow_scripts=False,
         dirs[:] = [d for d in dirs if d.lower() not in SKIP_TOP]
         for name in dirs:
             full = os.path.join(root, name)
+            if os.path.islink(full):
+                raise ArchiveSafetyError("Archive contains a link: %s" % name)
             if not os.path.normcase(os.path.abspath(full)).startswith(root_abs + os.sep):
                 raise ArchiveSafetyError("Archive entry lands outside the mods folder.")
         for name in files:
@@ -440,25 +442,80 @@ def _unpack_7z(archive, dest_dir, total, progress):
             progress(max(total, 1), max(total, 1))
 
 
-def _extract_rar(path, dest_dir, progress=None):
+def _rar_command(backend, path, scratch):
+    # unrar takes a destination folder; 7-Zip takes -o<dir>
+    if os.path.basename(backend[0]).lower().startswith("unrar"):
+        return backend + ["x", "-y", path, scratch + os.sep]
+    return backend + ["x", "-y", "-o" + scratch, path]
+
+
+def _extract_rar(path, dest_dir, allow_scripts=False, progress=None,
+                 member_prefix=None, member_paths=None, allow_module=False,
+                 allow_executables=False):
+    # unpack to scratch first so only the selected entries reach dest_dir
     backend = rar_backend()
     if backend is None:
         raise ArchiveSafetyError(
             "A RAR extractor (7-Zip or unrar) was not found.")
-    command = backend + ["x", "-y", "-o" + dest_dir, path]
+    scratch = tempfile.mkdtemp(prefix="ds_rar_")
     startupinfo = None
     if os.name == "nt":
         startupinfo = subprocess.STARTUPINFO()
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     if progress:
         progress(0, 1)
-    result = subprocess.run(command, capture_output=True, text=True,
-                            encoding="utf-8", errors="replace",
-                            startupinfo=startupinfo)
-    if result.returncode != 0:
-        raise ArchiveSafetyError("Could not read the RAR archive.")
-    if progress:
-        progress(1, 1)
+    try:
+        result = subprocess.run(_rar_command(backend, path, scratch),
+                                capture_output=True, text=True,
+                                encoding="utf-8", errors="replace",
+                                startupinfo=startupinfo)
+        if result.returncode != 0:
+            raise ArchiveSafetyError("Could not read the RAR archive.")
+        members = []
+        for root, dirs, files in os.walk(scratch, followlinks=False):
+            for name in dirs:
+                if os.path.islink(os.path.join(root, name)):
+                    raise ArchiveSafetyError("Archive contains a link entry.")
+            for name in files:
+                full = os.path.join(root, name)
+                if os.path.islink(full):
+                    raise ArchiveSafetyError("Archive contains a link entry.")
+                rel = os.path.relpath(full, scratch).replace("\\", "/")
+                members.append((rel, full))
+        if len(members) > MAX_ENTRIES:
+            raise ArchiveSafetyError("Archive contains too many files.")
+        allowed = set(member_paths or ())
+        prefix = ""
+        if member_paths is not None:
+            prefix = member_prefix.rstrip("/") + "/" if member_prefix else ""
+            selected = [m for m in members if m[0] in allowed]
+        elif member_prefix:
+            prefix = member_prefix.rstrip("/") + "/"
+            selected = [
+                m for m in members
+                if (m[0].lower() in ROOT_MANIFEST_NAMES
+                    or m[0].startswith(prefix))
+            ]
+        else:
+            selected = members
+        if not selected:
+            raise ArchiveSafetyError(
+                "No archive entries matched the selected content.")
+        for rel, _full in selected:
+            ext = os.path.splitext(rel)[1].lower()
+            if _blocked(ext, allow_scripts, allow_module, allow_executables):
+                raise ArchiveSafetyError(
+                    "Archive contains an executable: %s" % rel)
+        for rel, full in selected:
+            name = (rel[len(prefix):]
+                    if prefix and rel.startswith(prefix) else rel)
+            target = _safe_join(dest_dir, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.move(full, target)
+        if progress:
+            progress(1, 1)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
@@ -479,7 +536,8 @@ def safe_extract(path, dest_dir, allow_scripts=False, progress=None,
         _extract_7z(path, dest_dir, allow_scripts, progress, member_prefix,
                     member_paths, allow_module, allow_executables)
     elif kind == "rar":
-        _extract_rar(path, dest_dir, progress)
+        _extract_rar(path, dest_dir, allow_scripts, progress, member_prefix,
+                     member_paths, allow_module, allow_executables)
     else:
         raise ArchiveSafetyError("Unsupported archive type: %s" % path)
     _validate_extracted_tree(dest_dir, packed, allow_scripts, allow_module,

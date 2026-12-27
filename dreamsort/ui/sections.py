@@ -48,10 +48,6 @@ class CollapsibleSection(QWidget):
         arrow = "\u25b6" if self.collapsed else "\u25bc"   # arrow
         self.header.setText("%s %s" % (arrow, self.title_text))
 
-    def set_title(self, title):
-        self.title_text = title
-        self._refresh_header()
-
     def toggle(self):
         self.collapsed = not self.collapsed
         self.body.setVisible(not self.collapsed)

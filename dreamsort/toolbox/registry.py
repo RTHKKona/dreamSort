@@ -247,15 +247,3 @@ def record_bundled_arcbarber(profile, file_payload):
     }
     save_tool(record)
     return record
-
-
-def remove_tool(tool_id):
-    registry = read_registry()
-    record = registry.pop(str(tool_id), None)
-    if record is None:
-        return False
-    folder = tool_dir(record)
-    if folder and os.path.isdir(folder):
-        shutil.rmtree(folder, ignore_errors=True)
-    write_registry(registry)
-    return True

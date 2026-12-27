@@ -9,8 +9,7 @@ from PySide6.QtGui import (
     QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen, QPixmap,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel,
-    QSizePolicy, QWidget,
+    QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QSizePolicy,
 )
 
 from ..constants import Colors

@@ -1,7 +1,6 @@
 # my Barber!
 
 import os
-import sys
 import threading
 import traceback
 from pathlib import Path
@@ -95,6 +94,9 @@ MODES = (
 )
 
 ARCHIVE_EXTS = (".zip", ".7z")
+
+# serialize hosted runs: the engine's temp folders and 7z probe are shared
+_run_lock = threading.Lock()
 
 
 def mode_spec(mode):
@@ -216,21 +218,22 @@ def run(mode, values, on_line=None):
                 pass
 
     writer = _LogWriter(emit)
-    old_out, old_err = sys.stdout, sys.stderr
-    sys.stdout = sys.stderr = writer
-    try:
-        code = _dispatch(mode, values)
-    except arctool.ArcError as exc:
-        emit("error: %s" % exc)
-        code = 2
-    except Exception as exc:
-        traceback.print_exc(file=writer)
-        writer.flush()
-        emit("error: %s: %s" % (type(exc).__name__, exc))
-        code = 2
-    finally:
-        writer.flush()
-        sys.stdout, sys.stderr = old_out, old_err
+    # one cut at a time; the sink is per-context, never the global streams
+    with _run_lock:
+        token = arctool._sink.set(writer)
+        try:
+            code = _dispatch(mode, values)
+        except arctool.ArcError as exc:
+            emit("error: %s" % exc)
+            code = 2
+        except Exception as exc:
+            traceback.print_exc(file=writer)
+            writer.flush()
+            emit("error: %s: %s" % (type(exc).__name__, exc))
+            code = 2
+        finally:
+            writer.flush()
+            arctool._sink.reset(token)
     return code, lines
 
 

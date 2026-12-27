@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 
 from PySide6.QtCore import (
-    QPoint, QPointF, QRect, QRectF, QSize, Qt, QEvent, QTimer, Signal,
+    QPoint, QPointF, QRectF, QSize, Qt, QEvent, QTimer, Signal,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF,
@@ -771,17 +771,6 @@ class DetailsPanel(QFrame):
         # RowGroup owns boundary separators
         return
 
-    @staticmethod
-    def _is_block_row(widget):
-        layout = widget.layout()
-        if layout is None or not layout.count():
-            return False
-        return isinstance(layout.itemAt(0).widget(), SheetRow)
-
-    @staticmethod
-    def _row_valid(row):
-        return row.is_valid() if isinstance(row, FieldRow) else True
-
     def placeholder(self, text=None):
         self.clear()
         if text is None:
@@ -968,48 +957,6 @@ class DetailsPanel(QFrame):
         ui_scale.set_margins(label, 0, 0, 0, 0)
         self.add_widget(label)
         return label
-
-    def list_card(self, title, rows):
-        # grouped rows: name (+ id), status on the right
-        card = QFrame(self._body)
-        card.setObjectName("detailsCard")
-        box = QVBoxLayout(card)
-        ui_scale.set_margins(box, 12, 10, 12, 10)
-        ui_scale.set_spacing(box, 6)
-        head = None
-        if title:
-            head = QLabel(str(title), card)
-            font = head.font()
-            font.setBold(True)
-            head.setFont(font)
-            box.addWidget(head)
-
-        for row in rows:
-            left, right = row[0], row[1]
-            color = row[2] if len(row) > 2 else None
-            secondary = row[3] if len(row) > 3 else ""
-            holder = QWidget(card)
-            line = QHBoxLayout(holder)
-            ui_scale.set_margins(line, 0, 0, 0, 0)
-            ui_scale.set_spacing(line, 8)
-            name = QLabel(holder)
-            name.setTextFormat(Qt.RichText)
-            name.setWordWrap(True)
-            name_text = html.escape(str(left))
-            if secondary:
-                name_text += (' <span style="color: %s; font-size: 8pt;">%s</span>'
-                              % (Colors.TEXT_MUTED, html.escape(str(secondary)))
-                              )
-            name.setText(name_text)
-            line.addWidget(name, 1)
-            note = QLabel(str(right), holder)
-            note.setStyleSheet("color: %s; background: transparent;"
-                               % (color or Colors.TEXT))
-            note.setAlignment(Qt.AlignRight | Qt.AlignTop)
-            line.addWidget(note, 0)
-            box.addWidget(holder)
-        self.add_widget(card)
-        return card
 
     def action_row(self, buttons):
         # one row of buttons under the cards
@@ -1280,4 +1227,3 @@ class DetailsPanel(QFrame):
         elif not opts.get("color"):
             cell.label.setProperty("role", "value")
         return cell, ui_scale.px(ACTION), 0
-

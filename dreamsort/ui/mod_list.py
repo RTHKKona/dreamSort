@@ -4,7 +4,7 @@ from . import scale as ui_scale
 
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QFrame, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from .dnd import (
@@ -54,13 +54,6 @@ class ModListWidget(QWidget):
     def add_row(self, row):
         self.rows[row.mod_id] = row
         self.add_item(row)
-
-    def add_header(self, text):
-        # group header, drawn as a row
-        label = QLabel(text, self)
-        label.setObjectName("listHeader")
-        self.add_item(label)
-        return label
 
     def clear_items(self):
         for widget in self._items:

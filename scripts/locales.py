@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 # validate and maintain the JSON locale catalogs
 import argparse
-import html
 from html.parser import HTMLParser
 import json
 import pathlib
 import re
-import string
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]

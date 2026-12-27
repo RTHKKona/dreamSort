@@ -6,8 +6,6 @@ from .errors import (
     ErrorCode,
     Severity,
     capture,
-    error_guard,
-    guard,
 )
 
 __version__ = VERSION

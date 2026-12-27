@@ -186,7 +186,7 @@ def _scan_rar(path, findings):
 
 
 def scan_paths(paths):
-    """Script files in the items about to be installed, with what they do."""
+    # Script files in the items about to be installed, with what they do.
     findings = []
     for path in paths or []:
         path = str(path or "").strip().strip('"')

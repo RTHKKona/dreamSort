@@ -46,8 +46,3 @@ def parse_repo(text):
         tag = parts[4]
     return {"owner": owner, "repo": repo, "tag": tag,
             "url": repo_url(owner, repo)}
-
-
-def key_of(owner, repo):
-    # cache key, github treats owner and repo as case-insensitive
-    return ("%s/%s" % (owner, repo)).lower()

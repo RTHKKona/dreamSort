@@ -8,17 +8,17 @@ import gzip
 import hashlib
 import io
 import json
-import random
 import tarfile
 import threading
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPen,
 )
 
+from ..helpers import demo as demo_kit
+from ..helpers.demo import DemoServerMixin
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from .client import GitHubClient, GitHubError, parse_release
 
@@ -196,18 +196,6 @@ _REPOS = {
 }
 
 
-def _slug(text):
-    cleaned = "".join(ch if ch.isalnum() else "-" for ch in str(text).lower())
-    while "--" in cleaned:
-        cleaned = cleaned.replace("--", "-")
-    return cleaned.strip("-") or "mod"
-
-
-def _filler(size, *seed_parts):
-    rng = random.Random(":".join(str(part) for part in seed_parts))
-    return rng.randbytes(int(size))
-
-
 def _page_url(repo, tag):
     return "https://github.com/%s/%s/releases/tag/%s" % (
         repo["owner"], repo["repo"], tag)
@@ -237,7 +225,7 @@ def _zip_bytes(entries):
 
 
 def _mod_zip(repo, release, name, filler, plugin=False):
-    slug = _slug(name.rsplit(".", 1)[0])
+    slug = demo_kit.slug(name.rsplit(".", 1)[0])
     manifest = {
         "manifest_version": CURRENT_MANIFEST_VERSION,
         "id": "bootleg/%s" % slug,
@@ -253,10 +241,10 @@ def _mod_zip(repo, release, name, filler, plugin=False):
                  + "\n").encode("utf-8"))]
     if plugin:
         entries.append(("romfs/nativeNX/plugins/%s.nro" % slug,
-                        b"NRO0" + _filler(2048, slug, "nro")))
+                        b"NRO0" + demo_kit.filler(2048, slug, "nro")))
     base = "romfs/data/bootleg/%s/" % slug
     entries.append((base + "readme.txt", _readme(repo, release, name)))
-    entries.append((base + "payload.bin", _filler(384, slug, "payload")))
+    entries.append((base + "payload.bin", demo_kit.filler(384, slug, "payload")))
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for path, data in entries:
@@ -267,7 +255,7 @@ def _mod_zip(repo, release, name, filler, plugin=False):
             info = zipfile.ZipInfo(base + "textures_4k.bin",
                                    date_time=ZIP_DATE)
             info.compress_type = zipfile.ZIP_STORED
-            archive.writestr(info, _filler(filler, repo["repo"], name))
+            archive.writestr(info, demo_kit.filler(filler, repo["repo"], name))
     return buffer.getvalue()
 
 
@@ -282,7 +270,7 @@ def _icon_png(repo):
     painter.setBrush(QColor(255, 235, 205, 210))
     painter.drawRoundedRect(QRectF(14, 14, 36, 36), 8.0, 8.0)
     painter.end()
-    return _png(image)
+    return demo_kit.png_bytes(image)
 
 
 def _tar_gz(name, payload, filler):
@@ -329,10 +317,10 @@ def _asset_bytes(repo, release, spec):
             "note": "Offline demo metadata file.",
         }, indent=2) + "\n").encode("utf-8")
     if kind == "tar.gz":
-        payload = b"\x7fELF" + _filler(filler or 120000, repo["repo"], name)
+        payload = b"\x7fELF" + demo_kit.filler(filler or 120000, repo["repo"], name)
         return _tar_gz("dreamSort", payload, filler)
     if kind == "appzip":
-        binary = b"\xcf\xfa\xed\xfe" + _filler(
+        binary = b"\xcf\xfa\xed\xfe" + demo_kit.filler(
             filler or 120000, repo["repo"], name)
         return _zip_bytes([
             ("dreamSort.app/Contents/Info.plist",
@@ -347,7 +335,7 @@ def _asset_bytes(repo, release, spec):
         head = b"BOOTLEG-DMG\n"
     else:
         head = b"DREAMSORT-OFFLINE-BOOTLEG\n"
-    return head + _filler(filler or 2048, repo["repo"], name)
+    return head + demo_kit.filler(filler or 2048, repo["repo"], name)
 
 
 def _asset_id(repo, release, spec):
@@ -382,44 +370,6 @@ def _generic_repo(owner, repo):
             },
         ],
     }
-
-
-def _wrap(text, metrics, max_width, max_lines):
-    words = str(text or "").split()
-    lines, line = [], ""
-    truncated = False
-    for word in words:
-        trial = (line + " " + word).strip()
-        if not line or metrics.horizontalAdvance(trial) <= max_width:
-            line = trial
-            continue
-        lines.append(line)
-        line = word
-        if len(lines) == max_lines:
-            truncated = True
-            line = ""
-            break
-    if line and len(lines) < max_lines:
-        lines.append(line)
-    elif line:
-        truncated = True
-    if not lines:
-        lines = [""]
-    if truncated:
-        lines[-1] = lines[-1] + "\u2026"
-    return lines
-
-
-def _png(image):
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    image.save(buffer, "PNG")
-    return bytes(buffer.data())
-
-
-def _elide(text, font, max_width):
-    metrics = QFontMetrics(font)
-    return metrics.elidedText(str(text or ""), Qt.ElideRight, int(max_width))
 
 
 def _render_cover(repo, releases):
@@ -474,7 +424,7 @@ def _render_cover(repo, releases):
     title_font.setBold(True)
     painter.setFont(title_font)
     title_metrics = QFontMetrics(title_font)
-    title_lines = _wrap(key, title_metrics, width - 130, 2)
+    title_lines = demo_kit.wrap_text(key, title_metrics, width - 130, 2)
     line_height = title_metrics.height()
     block = line_height * len(title_lines)
     y = (height - block) / 2.0 - 22
@@ -492,7 +442,7 @@ def _render_cover(repo, releases):
     subtitle = "Latest: %s" % latest if latest else "No stable release yet"
     painter.drawText(QRectF(60, y + 12, width - 120, 30),
                      Qt.AlignHCenter | Qt.AlignVCenter,
-                     _elide(subtitle, latest_font, width - 150))
+                     demo_kit.elide_text(subtitle, latest_font, width - 150))
 
     footer_font = QFont()
     footer_font.setPixelSize(13)
@@ -503,36 +453,15 @@ def _render_cover(repo, releases):
     painter.drawText(QRectF(58, height - 84, width - 116, 22),
                      Qt.AlignHCenter | Qt.AlignVCenter, footer)
     painter.end()
-    return _png(image)
+    return demo_kit.png_bytes(image)
 
 
-class _DemoAssetHandler(BaseHTTPRequestHandler):
-    # serves the generated release assets on loopback only
-    server_version = "dreamSortDemoGitHub/1.0"
-
-    def do_GET(self):
-        data = self.server.demo_client.asset_for_path(self.path)
-        if data is None:
-            self.send_error(404, "Not Found")
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("ETag", '"%s"' % hashlib.md5(data).hexdigest())
-        self.end_headers()
-        try:
-            self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
-
-    def log_message(self, *_args):
-        pass
-
-
-class DemoGitHubClient(GitHubClient):
+class DemoGitHubClient(DemoServerMixin, GitHubClient):
     # offline stand-in for the releases api with the same parsed shapes
 
     is_demo = True
+    _server_thread_name = "dreamSortDemoGitHub"
+    _server_version = "dreamSortDemoGitHub/1.0"
 
     def __init__(self):
         super().__init__("", timeout=5)
@@ -546,34 +475,7 @@ class DemoGitHubClient(GitHubClient):
 
     # server
 
-    def _ensure_server(self):
-        with self._lock:
-            if self._base_url:
-                return self._base_url
-            server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                         _DemoAssetHandler)
-            server.daemon_threads = True
-            server.demo_client = self
-            threading.Thread(
-                target=server.serve_forever, name="dreamSortDemoGitHub",
-                daemon=True).start()
-            self._server = server
-            self._base_url = "http://127.0.0.1:%d" % server.server_address[1]
-            return self._base_url
-
-    def close(self):
-        with self._lock:
-            server = self._server
-            self._server = None
-            self._base_url = ""
-        if server is not None:
-            try:
-                server.shutdown()
-                server.server_close()
-            except OSError:
-                pass
-
-    def asset_for_path(self, path):
+    def demo_response(self, path):
         parts = str(path or "").split("?", 1)[0].strip("/").split("/")
         if len(parts) != 2 or parts[0] != "gh":
             return None

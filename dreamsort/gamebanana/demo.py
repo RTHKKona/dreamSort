@@ -9,19 +9,19 @@ import hashlib
 import io
 import json
 import os
-import random
 import re
 import threading
 import zipfile
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPen,
 )
 
 from ..errors import ErrorCode
+from ..helpers import demo as demo_kit
+from ..helpers.demo import DemoServerMixin
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from ..storage import read_config
 from .client import GBError, GameBananaClient
@@ -551,21 +551,9 @@ def _ts(text):
     return int(moment.timestamp())
 
 
-def _slug(text):
-    cleaned = "".join(ch if ch.isalnum() else "-" for ch in str(text).lower())
-    while "--" in cleaned:
-        cleaned = cleaned.replace("--", "-")
-    return cleaned.strip("-") or "mod"
-
-
 def _image_url(spec, index):
     return "https://images.gamebanana.com/demo/%s/%d.png" % (
         spec["id"], index)
-
-
-def _filler(size, *seed_parts):
-    rng = random.Random(":".join(str(part) for part in seed_parts))
-    return rng.randbytes(int(size))
 
 
 def _readme(spec):
@@ -585,7 +573,7 @@ def _readme(spec):
 def _manifest_text(spec, file_spec):
     manifest = {
         "manifest_version": CURRENT_MANIFEST_VERSION,
-        "id": "bootleg/%s" % _slug(spec["name"]),
+        "id": "bootleg/%s" % demo_kit.slug(spec["name"]),
         "name": spec["name"],
         "authors": [spec["author"]],
         "version": str(file_spec.get("version") or spec["version"]),
@@ -599,8 +587,8 @@ def _archive_bytes(spec, file_spec):
     # every file is a real zip built in memory, deterministic per file id
     if file_spec.get("raw"):
         return (b"DREAMSORT-OFFLINE-BOOTLEG-DUMP\n"
-                + _filler(2048, spec["id"], "raw:" + file_spec["id"]))
-    slug = _slug(spec["name"])
+                + demo_kit.filler(2048, spec["id"], "raw:" + file_spec["id"]))
+    slug = demo_kit.slug(spec["name"])
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         def write(name, data, stored=False):
@@ -618,58 +606,20 @@ def _archive_bytes(spec, file_spec):
                 write("manifest.json", _manifest_text(spec, file_spec))
             if file_spec.get("plugin"):
                 write("romfs/nativeNX/plugins/%s.nro" % slug,
-                      b"NRO0" + _filler(2048, spec["id"], "nro"))
+                      b"NRO0" + demo_kit.filler(2048, spec["id"], "nro"))
             if file_spec.get("exefs"):
                 write("exefs/%s.pchtxt" % slug,
                       "@nsobid-BOOTLEG%s\n00000000 00000000\n" % spec["id"])
             base = "romfs/data/bootleg/%s/" % slug
             write(base + "readme_%s.txt" % file_spec["id"], _readme(spec))
             write(base + "%s_%s.bin" % (slug, file_spec["id"]),
-                  _filler(384, spec["id"], file_spec["id"]))
+                  demo_kit.filler(384, spec["id"], file_spec["id"]))
             filler = int(file_spec.get("filler") or 0)
             if filler:
                 write(base + "textures_4k_%s.bin" % file_spec["id"],
-                      _filler(filler, spec["id"],
+                      demo_kit.filler(filler, spec["id"],
                               file_spec["id"] + ":filler"), stored=True)
     return buffer.getvalue()
-
-
-def _wrap(text, metrics, max_width, max_lines):
-    words = str(text or "").split()
-    lines, line = [], ""
-    truncated = False
-    for word in words:
-        trial = (line + " " + word).strip()
-        if not line or metrics.horizontalAdvance(trial) <= max_width:
-            line = trial
-            continue
-        lines.append(line)
-        line = word
-        if len(lines) == max_lines:
-            truncated = True
-            line = ""
-            break
-    if line and len(lines) < max_lines:
-        lines.append(line)
-    elif line:
-        truncated = True
-    if not lines:
-        lines = [""]
-    if truncated:
-        lines[-1] = lines[-1] + "\u2026"
-    return lines
-
-
-def _png(image):
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    image.save(buffer, "PNG")
-    return bytes(buffer.data())
-
-
-def _elide(text, font, max_width):
-    metrics = QFontMetrics(font)
-    return metrics.elidedText(str(text or ""), Qt.ElideRight, int(max_width))
 
 
 def _render_showcase(spec, index):
@@ -721,7 +671,7 @@ def _render_showcase(spec, index):
     title_font.setBold(True)
     painter.setFont(title_font)
     title_metrics = QFontMetrics(title_font)
-    title_lines = _wrap(spec["name"], title_metrics, width - 130, 2)
+    title_lines = demo_kit.wrap_text(spec["name"], title_metrics, width - 130, 2)
     line_height = title_metrics.height()
     block = line_height * len(title_lines)
     y = (height - block) / 2.0 - 12
@@ -739,7 +689,7 @@ def _render_showcase(spec, index):
     caption = str(screens[index % len(screens)] if screens else "")
     painter.drawText(QRectF(60, y + 10, width - 120, 28),
                      Qt.AlignHCenter | Qt.AlignVCenter,
-                     _elide(caption, caption_font, width - 140))
+                     demo_kit.elide_text(caption, caption_font, width - 140))
 
     footer_font = QFont()
     footer_font.setPixelSize(12)
@@ -750,36 +700,14 @@ def _render_showcase(spec, index):
     painter.drawText(QRectF(54, height - 78, width - 108, 20),
                      Qt.AlignLeft | Qt.AlignVCenter, footer)
     painter.end()
-    return _png(image)
+    return demo_kit.png_bytes(image)
 
 
-class _DemoRequestHandler(BaseHTTPRequestHandler):
-    # serves the generated zip archives on loopback only
-    server_version = "dreamSortDemo/1.0"
-
-    def do_GET(self):
-        data = self.server.demo_client.archive_for_path(self.path)
-        if data is None:
-            self.send_error(404, "Not Found")
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("ETag", '"%s"' % hashlib.md5(data).hexdigest())
-        self.end_headers()
-        try:
-            self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
-
-    def log_message(self, *_args):
-        pass
-
-
-class DemoGameBananaClient(GameBananaClient):
+class DemoGameBananaClient(DemoServerMixin, GameBananaClient):
     # offline stand-in with the live client's surface and data shapes
 
     is_demo = True
+    _server_thread_name = "dreamSortDemoFiles"
 
     def __init__(self):
         super().__init__(timeout=5)
@@ -791,35 +719,7 @@ class DemoGameBananaClient(GameBananaClient):
 
     # server
 
-    def _ensure_server(self):
-        with self._lock:
-            if self._base_url:
-                return self._base_url
-            server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                         _DemoRequestHandler)
-            server.daemon_threads = True
-            server.demo_client = self
-            thread = threading.Thread(
-                target=server.serve_forever, name="dreamSortDemoFiles",
-                daemon=True)
-            thread.start()
-            self._server = server
-            self._base_url = "http://127.0.0.1:%d" % server.server_address[1]
-            return self._base_url
-
-    def close(self):
-        with self._lock:
-            server = self._server
-            self._server = None
-            self._base_url = ""
-        if server is not None:
-            try:
-                server.shutdown()
-                server.server_close()
-            except OSError:
-                pass
-
-    def archive_for_path(self, path):
+    def demo_response(self, path):
         parts = str(path or "").split("?", 1)[0].strip("/").split("/")
         if len(parts) != 2 or parts[0] != "dl" or parts[1] not in _FILE_SPECS:
             return None

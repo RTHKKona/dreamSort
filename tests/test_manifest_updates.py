@@ -698,7 +698,7 @@ class ManifestUpdateTests(unittest.TestCase):
                                "batch_groups": groups,
                                "batch_payloads": [{"entry_id": 1},
                                                   {"entry_id": 2}]}}
-        with patch("dreamsort.ui.main_window.run_worker") as run:
+        with patch("dreamsort.ui.view.install.run_worker") as run:
             DreamSortView._build_install_jobs(view, context)
         worker = run.call_args.args[1]
         results = []

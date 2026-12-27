@@ -2,7 +2,6 @@
 
 from . import scale as ui_scale
 
-import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -15,8 +14,8 @@ from PySide6.QtCore import (
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFont, QFontMetrics, QFontMetricsF, QIcon,
-    QImage, QImageReader, QPainter, QPixmap,
+    QColor, QDesktopServices, QFontMetrics, QFontMetricsF, QIcon,
+    QImageReader, QPainter, QPixmap,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
@@ -34,9 +33,10 @@ from ..gamebanana.demo import demo_client, is_unreachable_message
 from ..gamebanana.policy import check_profile, check_tool_profile, strip_marker
 from ..gamebanana.updates import current_files, current_tool_files
 from ..github import catalog as github_catalog
-from ..github.client import GitHubClient, GitHubError
+from ..github.client import GitHubClient
 from ..github.demo import github_demo_client
 from ..github.urls import parse_repo
+from ..helpers.files import format_size
 from ..storage import read_config, write_config
 from ..workers import run_in_thread, run_worker
 from ..workers.thread_worker import Worker
@@ -145,20 +145,6 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none;
 QSplitter::handle { background: transparent; }
 QSplitter::handle:hover { background: transparent; }
 """)
-
-
-def format_size(value):
-    try:
-        size = int(value or 0)
-    except (TypeError, ValueError):
-        return ""
-    if size <= 0:
-        return ""
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return "%.1f %s" % (size, unit)
-        size /= 1024
-    return ""
 
 
 def _meta_slot(prefix, value, suffix=""):
@@ -532,9 +518,6 @@ class ImageCarousel(QFrame):
 
     def count(self):
         return len(self._pixmaps)
-
-    def current_index(self):
-        return self._index
 
     def _step(self, delta):
         if len(self._pixmaps) < 2:
@@ -2309,10 +2292,6 @@ class GitHubPane(QWidget):
                 ui_scale.set_limits(self.notes_box, min_h=46)
                 ui_scale.set_limits(self.notes_box, max_h=16777215)
 
-    def _options_count(self):
-        return len([1 for _row, check in self._option_rows
-                    if check is not None])
-
     # release selection
 
     def _table_selection_changed(self):
@@ -2853,4 +2832,3 @@ class DownloadCenterDialog(QDialog):
     def closeEvent(self, event):
         self._cancel_panes()
         super().closeEvent(event)
-

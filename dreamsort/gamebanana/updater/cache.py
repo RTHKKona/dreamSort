@@ -1,52 +1,23 @@
 # page observations on disk
 
-import hashlib
-import json
-import os
-
-from ...storage import atomic_write_json
+from ...storage.cache import cache_path as _entry_path
+from ...storage.cache import load_cache, save_cache
 
 TTL = 24 * 60 * 60           # a page older than this is worth a fresh look
 KEEP = 14 * 24 * 60 * 60     # entries older than this are dropped
 
 
-def app_dir():
-    from ... import storage
-    return os.path.dirname(storage.config_path())
-
-
-def root_key(root):
-    norm = os.path.normcase(os.path.abspath(root or ""))
-    return hashlib.sha1(norm.encode("utf-8", "replace")).hexdigest()[:12]
-
-
 def cache_path(mode, root):
     # one file per install root, so modes never share a page's answer
-    return os.path.join(app_dir(), "update_cache",
-                        "%s-%s.json" % (mode, root_key(root)))
+    return _entry_path(mode, root)
 
 
 def load(mode, root):
-    empty = {"checked_at": 0, "pages": {}}
-    try:
-        with open(cache_path(mode, root), "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, ValueError):
-        return empty
-    if not isinstance(data, dict) or not isinstance(data.get("pages"), dict):
-        return empty
-    return {"checked_at": int(data.get("checked_at") or 0),
-            "pages": data["pages"]}
+    return load_cache(cache_path(mode, root), "pages")
 
 
 def save(mode, root, data):
-    path = cache_path(mode, root)
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        atomic_write_json(path, data)
-    except OSError:
-        # a lost cache costs one refetch
-        pass
+    save_cache(cache_path(mode, root), data)
 
 
 def merge(pages, result, now):

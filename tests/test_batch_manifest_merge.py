@@ -102,7 +102,7 @@ def _run_install(target_dir, paths, groups, payloads=None):
             "batch_payloads": payloads,
         },
     }
-    with patch("dreamsort.ui.main_window.run_worker") as run:
+    with patch("dreamsort.ui.view.install.run_worker") as run:
         DreamSortView._build_install_jobs(view, context)
     worker = run.call_args.args[1]
     results = []

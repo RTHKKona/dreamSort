@@ -2,7 +2,7 @@
 # My barber!
 # based on arcBarber v2
 
-import argparse, atexit, multiprocessing, os, re, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
+import argparse, atexit, contextvars, multiprocessing, os, re, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
 from concurrent.futures import ProcessPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,6 +12,15 @@ from typing import Optional
 HEAD, ENTRY, ALIGN, NAME_FIELD = 12, 80, 0x8000, 64
 
 class ArcError(Exception): pass
+
+# set per run so a hosted cut logs into its own sink instead of stdout
+_sink = contextvars.ContextVar("arctool_sink", default=None)
+
+def _say(*args, **kwargs):
+    sink = _sink.get()
+    if sink is not None:
+        kwargs["file"] = sink
+    print(*args, **kwargs)
 
 def _u16(b, o): return struct.unpack_from("<H", b, o)[0]
 def _u32(b, o): return struct.unpack_from("<I", b, o)[0]
@@ -207,39 +216,39 @@ def cmd_inspect(args):
     arc = read_arc(Path(args.archive))
     methods = classify(arc)
     kinds = Counter(methods)
-    print(f"version={arc.version} entries={len(arc.entries)} methods={dict(kinds)}")
+    _say(f"version={arc.version} entries={len(arc.entries)} methods={dict(kinds)}")
     fits = detect_sf_layout(arc, methods)
     if fits:
         for f in fits:
-            print(f"  sf layout {f['layout']:<10} flags={'uniform '+hex(f['flags']) if f['flags'] is not None else 'vary':<12}"
+            _say(f"  sf layout {f['layout']:<10} flags={'uniform '+hex(f['flags']) if f['flags'] is not None else 'vary':<12}"
                   f" capacity={f['capacity']:#x}")
     else:
-        print("  sf layouts: NONE (sizes disagree with every candidate mask)")
-    print()
+        _say("  sf layouts: NONE (sizes disagree with every candidate mask)")
+    _say()
     want = (args.find or "").lower()
     for e, m in zip(arc.entries, methods):
         if want and want not in e.name.lower(): continue
         raw = len(decompress(e.blob, m)) if m != "none" else e.csize
-        print(f"  {e.name[:44]:<44} type={e.type:#010x} {m:<5} csize={e.csize:>9} sf={e.sf:#010x} raw={raw:>9}")
+        _say(f"  {e.name[:44]:<44} type={e.type:#010x} {m:<5} csize={e.csize:>9} sf={e.sf:#010x} raw={raw:>9}")
     return 0
 
 def cmd_self_test(args):
     arc = read_arc(Path(args.archive))
     for m in _METHODS:
         ok = sum(1 for e in arc.entries if _roundtrips(e.blob, m))
-        print(f"  {m:<8} round-trips: {ok}/{len(arc.entries)}")
+        _say(f"  {m:<8} round-trips: {ok}/{len(arc.entries)}")
     return 0
 
 def cmd_build(args):
     game = read_arc(Path(args.game))
     comp = args.compression
     if comp != "zlib":
-        print(f"[build] WARNING: compression={comp}; the game's inflate() is zlib 1.2.8 and expects zlib streams. "
+        _say(f"[build] WARNING: compression={comp}; the game's inflate() is zlib 1.2.8 and expects zlib streams. "
               f"Entries written as {comp} will fail to inflate in-game.", file=sys.stderr)
     methods = classify(game)
     if comp == "auto":
         comp = "zlib" if all(m == "zlib" for m in methods) else Counter(methods).most_common(1)[0][0]
-    print(f"[build] compression: {comp}")
+    _say(f"[build] compression: {comp}")
 
     fits = detect_sf_layout(game, methods)
     layout = None if args.sf_layout == "auto" else next((f for f in fits if f["layout"] == args.sf_layout), None)
@@ -248,9 +257,9 @@ def cmd_build(args):
     if layout is None and fits:
         layout = choose_layout(fits)
         if layout:
-            print(f"[build] sf layout: {layout['layout']} flags=0x{layout['flags']:x} (detected; verify in-game for resizes/additions)")
+            _say(f"[build] sf layout: {layout['layout']} flags=0x{layout['flags']:x} (detected; verify in-game for resizes/additions)")
     if not fits:
-        print("[build] sf layout: UNKNOWN — resizes/additions cannot be encoded; same-size replacements still fine")
+        _say("[build] sf layout: UNKNOWN — resizes/additions cannot be encoded; same-size replacements still fine")
 
     types = {}
     for spec in args.type:
@@ -272,18 +281,17 @@ def cmd_build(args):
         raw_old = decompress(orig.blob, m) if m != "none" else orig.blob
         raw_new = Path(host).read_bytes()
         if raw_new == raw_old:
-            print(f"[build] {name}: unchanged, skipped"); continue
+            _say(f"[build] {name}: unchanged, skipped"); continue
         new_blob = compress(raw_new, comp)
         if len(raw_new) == len(raw_old):
             new_sf = orig.sf  # (size and flags unchanged: always safe)
         else:
             if not args.allow_resize: raise ArcError(f"--replace: {name}: raw {len(raw_old)} -> {len(raw_new)}; --allow-resize")
             if not layout: raise ArcError(f"--replace: {name}: size changed but sf layout unknown; --sf-layout")
-            _, flags = layout["smask"], layout["fshift"]  # (flags from the chosen layout)
             new_sf = make_sf(layout, len(raw_new), layout["flags"])
         partial.append(Entry(name, orig.type, len(new_blob), new_sf, 0, new_blob))
         n_rep += 1
-        print(f"[build] replace {name}: raw {len(raw_old)}->{len(raw_new)}, stored {orig.csize}->{len(new_blob)}")
+        _say(f"[build] replace {name}: raw {len(raw_old)}->{len(raw_new)}, stored {orig.csize}->{len(new_blob)}")
 
     for spec in args.add:
         name, _, host = spec.partition("=")
@@ -292,13 +300,13 @@ def cmd_build(args):
         t = types.pop(name)
         if game.find(name, t): raise ArcError(f"--add: {name!r} type {t:#x} already in game; use --replace")
         if any(e.name == name and e.type == t for e in partial): raise ArcError(f"--add: duplicate {name!r}")
-        if not layout: raise ArcError(f"--add: sf layout unknown; --sf-layout")
+        if not layout: raise ArcError("--add: sf layout unknown; --sf-layout")
         raw = Path(host).read_bytes()
         blob = compress(raw, comp)
         sf = make_sf(layout, len(raw), layout["flags"])
         partial.append(Entry(name, t, len(blob), sf, 0, blob))
         n_add += 1
-        print(f"[build] add {name} type={t:#x}: raw {len(raw)}, stored {len(blob)}, sf={sf:#x}")
+        _say(f"[build] add {name} type={t:#x}: raw {len(raw)}, stored {len(blob)}, sf={sf:#x}")
 
     if types: raise ArcError(f"--type for unknown names: {list(types)}")
     if not partial: raise ArcError("nothing to write")
@@ -307,34 +315,33 @@ def cmd_build(args):
     lacks = len(game.entries) - shared
     if shared == 0 or lacks == 0:
         why = "shares no game entry" if shared == 0 else "covers every game entry"
-        print(f"[build] WARNING: partial {why}; arc_partial() is false -> merge() will REPLACE, not merge")
+        _say(f"[build] WARNING: partial {why}; arc_partial() is false -> merge() will REPLACE, not merge")
         if not args.force: raise ArcError("refusing to write; --force to override")
     else:
-        print(f"[build] arc_partial() true: {shared}/{len(game.entries)} game entries kept, {len(partial)} partial entries")
+        _say(f"[build] arc_partial() true: {shared}/{len(game.entries)} game entries kept, {len(partial)} partial entries")
 
     if args.dry_run:
-        print(f"[build] dry run: {len(partial)} entries ({n_rep} replaced, {n_add} added)")
+        _say(f"[build] dry run: {len(partial)} entries ({n_rep} replaced, {n_add} added)")
         for e in partial:
-            print(f"  {e.name!r} type={e.type:#x} csize={e.csize} sf={e.sf:#x}")
+            _say(f"  {e.name!r} type={e.type:#x} csize={e.csize} sf={e.sf:#x}")
         return 0
     write_arc(Arc(game.version, partial), Path(args.output))
     read_arc(Path(args.output))  # sanity check
-    print(f"[build] wrote {len(partial)} entries to {args.output}")
+    _say(f"[build] wrote {len(partial)} entries to {args.output}")
     return 0
 
 def cmd_verify(args):
     game = read_arc(Path(args.game)); part = read_arc(Path(args.partial))
     if game.version != part.version:
-        print(f"[verify] FAIL: version mismatch (game {game.version}, partial {part.version})"); return 1
+        _say(f"[verify] FAIL: version mismatch (game {game.version}, partial {part.version})"); return 1
     if not simulate_partial(game, part):
         shared = sum(1 for ge in game.entries if any(pe.name == ge.name and pe.type == ge.type for pe in part.entries))
-        print(f"[verify] FAIL: arc_partial() false ({'no shared' if shared == 0 else 'covers all'}); merge() REPLACES"); return 1
+        _say(f"[verify] FAIL: arc_partial() false ({'no shared' if shared == 0 else 'covers all'}); merge() REPLACES"); return 1
     merged = simulate_merge(game, game, part)
-    print(f"[verify] OK: arc_merge() -> {len(merged.entries)} entries (game {len(game.entries)}, partial {len(part.entries)})")
-    methods = classify(game)
+    _say(f"[verify] OK: arc_merge() -> {len(merged.entries)} entries (game {len(game.entries)}, partial {len(part.entries)})")
     for pe in part.entries:
         if not any(_roundtrips(pe.blob, m) for m in _METHODS) and pe.csize != 0:
-            print(f"[verify] WARNING: {pe.name!r} is not a valid zlib stream (the game's inflate will fail)")
+            _say(f"[verify] WARNING: {pe.name!r} is not a valid zlib stream (the game's inflate will fail)")
     return 0
 
 def _nesting_from_romfs(arc_path: Path) -> Path:
@@ -421,7 +428,7 @@ def _extract_into(zp: Path, dest: Path) -> None:
                     continue
                 target = dest / info.filename
                 if dest.resolve() not in target.resolve().parents:
-                    print(f"[trim] SKIP  {zp.name}: unsafe zip member {info.filename!r} (path traversal)")
+                    _say(f"[trim] SKIP  {zp.name}: unsafe zip member {info.filename!r} (path traversal)")
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(info) as src, open(target, "wb") as out:
@@ -508,9 +515,6 @@ def _canon_key(rel: str) -> str:
     # that wrapped another mod (romfs/nativeNX/HD/romfs/nativeNX/...).
     return "/".join(_anchor_parts(_split_rel(rel)))
 
-def _mod_rel(mod_root: Path, arc_abs: Path) -> str:
-    # Matching key for a mod arc.
-    return _canon_key(_tree_rel(mod_root, arc_abs))
 
 def _game_rel(game_root: Path, arc_abs: Path) -> str:
     # Matching key for a game arc.
@@ -543,10 +547,10 @@ def _angry_customer(gmap: dict, tails: dict, parts, noted, tag="trim"):
             head = k[:-len(want)]
             if noted is not None and head not in noted:
                 noted.add(head)
-                print(f"[{tag}] note: '{'/'.join(tail)}' is in the game as "
+                _say(f"[{tag}] note: '{'/'.join(tail)}' is in the game as "
                       f"'{head}/{'/'.join(tail)}' - this source is missing '{head}/' in front")
             return gmap[k][0], k, head
-        print(f"[{tag}] note: {'/'.join(tail)} fits {len(hits)} game paths "
+        _say(f"[{tag}] note: {'/'.join(tail)} fits {len(hits)} game paths "
               f"({', '.join(sorted(hits)[:3])}) - left as a new arc", file=sys.stderr)
         break
     return None
@@ -590,7 +594,7 @@ def _warn_nested(root: Path, arcs, tag: str) -> None:
     for a in arcs:
         parts = _split_rel(_tree_rel(root, a))
         if sum(1 for p in parts if p.lower() == "romfs") > 1:
-            print(f"[{tag}] note: source tree is nested (romfs/nativeNX appears more than "
+            _say(f"[{tag}] note: source tree is nested (romfs/nativeNX appears more than "
                   f"once) - anchoring on the deepest romfs level")
             return
 
@@ -608,7 +612,7 @@ def _nesting_of(root: Path, arc_abs: Path, tag: str = "") -> str:
     if not anchored:
         raise ArcError(f"cannot place {arc_abs}: path is all wrapper folders")
     if tag and not any(p.lower() in _WRAPPER_DIRS for p in parts):
-        print(f"[{tag}] note: {root} has no romfs/nativeNX wrapper - "
+        _say(f"[{tag}] note: {root} has no romfs/nativeNX wrapper - "
               f"nesting under nativeNX/{'/'.join(anchored)}", file=sys.stderr)
     return "/".join(["nativeNX"] + anchored)
 
@@ -793,9 +797,9 @@ def cmd_bulk(args):
             if fp.suffix.lower() in _NOT_ENTRY_SUFFIXES:
                 if len(parts) > 1:
                     passthrough.append((fp, vrel))
-                    print(f"[bulk] COPY  {vrel}  (never an arc entry - copied as a file)")
+                    _say(f"[bulk] COPY  {vrel}  (never an arc entry - copied as a file)")
                 else:
-                    print(f"[bulk] SKIP  {vrel}: a bare {fp.suffix} file carries no folder "
+                    _say(f"[bulk] SKIP  {vrel}: a bare {fp.suffix} file carries no folder "
                           f"path, so there is nowhere to put it")
                 continue
             cands = []
@@ -812,7 +816,7 @@ def cmd_bulk(args):
             if not uniq:
                 if len(parts) > 1:  # a file with a tree of its own: keep it, path intact
                     passthrough.append((fp, vrel))
-                    print(f"[bulk] COPY  {vrel}  (no arc entry matches - copied as a file)")
+                    _say(f"[bulk] COPY  {vrel}  (no arc entry matches - copied as a file)")
                 else:
                     unmatched.append((vrel, "no entry found"))
             elif len(uniq) > 1:
@@ -823,10 +827,10 @@ def cmd_bulk(args):
         if getattr(args, "no_passthrough", False):
             passthrough = []
         for f, why in unmatched:
-            print(f"[bulk] SKIP  {f}: {why}")
+            _say(f"[bulk] SKIP  {f}: {why}")
         for f, cs in ambiguous:
             shown = ", ".join(f"{c[1]!r} in {c[0]}" for c in cs[:4])
-            print(f"[bulk] SKIP  {f}: ambiguous ({shown}) - restrict with --arc or mirror the entry path in the files folder")
+            _say(f"[bulk] SKIP  {f}: ambiguous ({shown}) - restrict with --arc or mirror the entry path in the files folder")
         if not assignments and not passthrough:
             raise ArcError("bulk: nothing matched; see skips above")
         out_root = Path(args.out) if args.out else Path.cwd() / "mods" / (args.name or _mod_out_name(files_root))
@@ -844,7 +848,7 @@ def cmd_bulk(args):
         if tasks:
             with ProcessPoolExecutor(max_workers=jobs) as ex:
                 for rel, out_bytes, n_inj, n_skip, msgs in ex.map(_bulk_worker, tasks, chunksize=1):
-                    for msg in msgs: print(msg)
+                    for msg in msgs: _say(msg)
                     if out_bytes is None:
                         continue
                     dst = out_root / "romfs" / out_by_rel[rel.lower()]
@@ -854,7 +858,7 @@ def cmd_bulk(args):
                         read_arc(dst)
                         tot["bytes_out"] += dst.stat().st_size
                     tot["arcs"] += 1; tot["injected"] += n_inj; tot["skipped"] += n_skip
-                    print(f"[bulk] {rel}: {n_inj} injected, {n_skip} skipped -> {dst}")
+                    _say(f"[bulk] {rel}: {n_inj} injected, {n_skip} skipped -> {dst}")
         # loose files that are not arc content (plugins, manifests): copied with their
         # own folder path, so a forge plugin dropped in the same batch still arrives
         for fp, vrel in passthrough:
@@ -866,13 +870,13 @@ def cmd_bulk(args):
                 shutil.copyfile(fp, dst)
                 tot["bytes_out"] += dst.stat().st_size
             tot["loose"] += 1
-            print(f"[bulk] kept {rel}")
+            _say(f"[bulk] kept {rel}")
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
-    print(f"[bulk] done: {tot['arcs']} arcs, {tot['injected']} entries injected, "
+    _say(f"[bulk] done: {tot['arcs']} arcs, {tot['injected']} entries injected, "
           f"{tot['skipped']} skipped" + (f", {tot['loose']} loose file(s) copied" if tot["loose"] else ""))
     if tot["bytes_out"]:
-        print(f"[bulk] output: {out_root} ({tot['bytes_out']} bytes) — copy into the game's data directory")
+        _say(f"[bulk] output: {out_root} ({tot['bytes_out']} bytes) — copy into the game's data directory")
     return 0
 
 def _sanitize_name(s: str) -> str:
@@ -968,14 +972,14 @@ def _write_inject(args, arc: Arc, partial, arc_path: Path) -> int:
     else:
         nesting = _nesting_from_romfs(arc_path)
         if "romfs" not in [p.lower() for p in arc_path.parts]:
-            print(f"[inject] WARNING: no 'romfs' in {arc_path}; nesting assumed to be just the filename",
+            _say(f"[inject] WARNING: no 'romfs' in {arc_path}; nesting assumed to be just the filename",
                   file=sys.stderr)
-        print(f"[inject] romfs nesting: {nesting}")
+        _say(f"[inject] romfs nesting: {nesting}")
         out = Path.cwd() / "mods" / args.mod / "romfs" / nesting
     _ensure_no_input_overwrite(out, [arc_path, Path(args.file)])
     write_arc(Arc(arc.version, partial), out)
     read_arc(out)  # sanity check
-    print(f"[inject] wrote {len(partial)} entry to {out}")
+    _say(f"[inject] wrote {len(partial)} entry to {out}")
     return 0
 
 def cmd_inject(args):
@@ -993,7 +997,7 @@ def cmd_inject(args):
     comp = args.compression
     if comp == "auto":
         comp = "zlib" if all(m == "zlib" for m in methods) else Counter(methods).most_common(1)[0][0]
-    print(f"[inject] compression: {comp}")
+    _say(f"[inject] compression: {comp}")
 
     fits = detect_sf_layout(arc, methods)
     layout = None if args.sf_layout == "auto" else next((f for f in fits if f["layout"] == args.sf_layout), None)
@@ -1002,9 +1006,9 @@ def cmd_inject(args):
     if layout is None and fits:
         layout = choose_layout(fits)
         if layout:
-            print(f"[inject] sf layout: {layout['layout']} flags=0x{layout['flags']:x}")
+            _say(f"[inject] sf layout: {layout['layout']} flags=0x{layout['flags']:x}")
     if not layout:
-        print("[inject] sf layout: UNKNOWN - same-size replacements only; resizes/additions need --sf-layout")
+        _say("[inject] sf layout: UNKNOWN - same-size replacements only; resizes/additions need --sf-layout")
 
     raw_new = file_path.read_bytes()
     t_arg = int(args.type, 0) if args.type else None
@@ -1024,13 +1028,12 @@ def cmd_inject(args):
                 raise ArcError(f"inject: add {args.match!r}: sf layout unknown; --sf-layout")
             blob = compress(raw_new, comp)
             partial = [Entry(args.match, t_arg, len(blob), make_sf(layout, len(raw_new), layout["flags"]), 0, blob)]
-            print(f"[inject] add {args.match} type={t_arg:#x}: raw {len(raw_new)}, stored {len(blob)}")
+            _say(f"[inject] add {args.match} type={t_arg:#x}: raw {len(raw_new)}, stored {len(blob)}")
             return _write_inject(args, arc, partial, arc_path)
         if len(cands) > 1:
             raise ArcError(f"inject: {args.match!r} ambiguous: types {[hex(e.type) for e in cands]}; pass --type")
         orig = cands[0]
     else:
-        fn = file_path.name.lower()
         fn_stem = Path(file_path.name).stem.lower()
         cands = [e for e in arc.entries
                  if Path(_norm(e.name).split("/")[-1].lower()).stem == fn_stem]
@@ -1048,7 +1051,7 @@ def cmd_inject(args):
     m = methods[arc.entries.index(orig)]
     raw_old = decompress(orig.blob, m) if m != "none" else orig.blob
     if raw_new == raw_old:
-        print(f"[inject] {orig.name}: unchanged, skipped")
+        _say(f"[inject] {orig.name}: unchanged, skipped")
         return 0
     blob = compress(raw_new, comp)
     if len(raw_new) == len(raw_old):
@@ -1058,7 +1061,7 @@ def cmd_inject(args):
             raise ArcError(f"inject: {orig.name}: raw {len(raw_old)} -> {len(raw_new)} but sf layout unknown; --sf-layout")
         sf = make_sf(layout, len(raw_new), layout["flags"])
     partial = [Entry(orig.name, orig.type, len(blob), sf, 0, blob)]
-    print(f"[inject] {orig.name}: raw {len(raw_old)}->{len(raw_new)}, stored {len(blob)}, sf={sf:#x}")
+    _say(f"[inject] {orig.name}: raw {len(raw_old)}->{len(raw_new)}, stored {len(blob)}, sf={sf:#x}")
     return _write_inject(args, arc, partial, arc_path)
 
 def _trim_worker(task):
@@ -1166,7 +1169,7 @@ def _trim_one(game_root: Path, mod_src: Path, out_root: Path, args, name: str):
     if not getattr(args, "no_passthrough", False):
         for f, why in _loose_files(mod_root):
             if why == _EXEFS:
-                print(f"[trim] SKIP  {f.relative_to(mod_root)}: exefs/ belongs to the "
+                _say(f"[trim] SKIP  {f.relative_to(mod_root)}: exefs/ belongs to the "
                       f"loader - a mod must never ship one")
                 continue
             loose.append(f)
@@ -1191,7 +1194,7 @@ def _trim_one(game_root: Path, mod_src: Path, out_root: Path, args, name: str):
         matched += 1
         rel = _nesting_of(game_root, o)  # nest by where the original really lives
         if rel.lower() in seen_rel:
-            print(f"[trim] note: {rel} occurs twice in the source - "
+            _say(f"[trim] note: {rel} occurs twice in the source - "
                   f"using the first copy ({m.name}), skipping "
                   f"{seen_rel[rel.lower()].name}")
             continue
@@ -1207,14 +1210,14 @@ def _trim_one(game_root: Path, mod_src: Path, out_root: Path, args, name: str):
             dst.write_bytes(m.read_bytes())
             read_arc(dst)
         tot["new"] += 1; tot["arcs"] += 1; tot["bytes_out"] += m.stat().st_size
-        print(f"[trim] NEW   {rel}  (no original; copied whole)")
+        _say(f"[trim] NEW   {rel}  (no original; copied whole)")
     if tasks:
         with ProcessPoolExecutor(max_workers=jobs) as ex:
             for rel, out_bytes, stats, msgs in ex.map(_trim_worker, tasks, chunksize=1):
                 n_changed, n_added, n_identical, n_removed, n_type_changed = stats
                 tot["arcs"] += 1; tot["changed"] += n_changed; tot["added"] += n_added
                 tot["identical"] += n_identical; tot["removed"] += n_removed; tot["type_changed"] += n_type_changed
-                for msg in msgs: print(msg)
+                for msg in msgs: _say(msg)
                 if out_bytes is None:
                     continue  # no differences -> this arc needs no mod file at all
                 dst = _dest(out_root, name, rel, partial=True, flat=flat)
@@ -1236,20 +1239,20 @@ def _trim_one(game_root: Path, mod_src: Path, out_root: Path, args, name: str):
                 shutil.copyfile(f, dst)
                 tot["bytes_out"] += f.stat().st_size
             tot["loose"] += 1
-            print(f"[trim] COPY  {rel}")
+            _say(f"[trim] COPY  {rel}")
     if tot["arcs"] and tot["new"] == tot["arcs"]:
-        print(f"[trim] WARNING: all {tot['arcs']} arcs were copied whole - nothing matched an original. "
+        _say(f"[trim] WARNING: all {tot['arcs']} arcs were copied whole - nothing matched an original. "
               f"That output is a pack of FULL arcs, not a partial mod: check the game root "
               f"(first argument) and the folder nesting before shipping it")
-    print(f"[trim] done: {tot['arcs']} arcs, {tot['changed']} changed, {tot['added']} added, "
+    _say(f"[trim] done: {tot['arcs']} arcs, {tot['changed']} changed, {tot['added']} added, "
           f"{tot['identical']} identical dropped, {tot['new']} new arcs, "
           f"{tot['removed']} removed-unexpressible, {tot['type_changed']} re-typed"
           + (f", {tot['loose']} loose file(s) copied" if tot["loose"] else ""))
     if tot["rerooted"]:
-        print(f"[trim] note: {tot['rerooted']} arc(s) sat lower down the game tree than this "
+        _say(f"[trim] note: {tot['rerooted']} arc(s) sat lower down the game tree than this "
               f"source does - matched anyway, but that pack is missing folders in front")
     if tot["bytes_out"]:
-        print(f"[trim] output: {out_root} ({tot['bytes_out']} bytes) — copy this into the game's data directory")
+        _say(f"[trim] output: {out_root} ({tot['bytes_out']} bytes) — copy this into the game's data directory")
     return tot
 
 def cmd_trim(args):
@@ -1279,17 +1282,17 @@ def cmd_trim(args):
     ok = fail = 0
     for src, name in named:
         out_root = out_parent / name if multi else (out_parent if args.out else out_parent / name)
-        print(f"[trim] === source: {name} ({src}) ===")
+        _say(f"[trim] === source: {name} ({src}) ===")
         try:
             tot = _trim_one(game_root, src, out_root, args, name)
         except ArcError as e:
             fail += 1
-            print(f"[trim] ERROR  {name}: {e}", file=sys.stderr)
+            _say(f"[trim] ERROR  {name}: {e}", file=sys.stderr)
             continue
         ok += 1
         for k in grand: grand[k] += tot[k]
     if multi:
-        print(f"[trim] all sources done: {ok} ok, {fail} failed — totals: "
+        _say(f"[trim] all sources done: {ok} ok, {fail} failed — totals: "
               f"{grand['arcs']} arcs, {grand['changed']} changed, {grand['added']} added, "
               f"{grand['identical']} identical dropped, {grand['new']} new arcs, "
               f"{grand['loose']} loose file(s) copied")
@@ -1347,7 +1350,7 @@ def cmd_merge(args):
             # the default name is the input tree itself (regrowing a folder that
             # arc-trim wrote into mods\) - write beside it instead of into it
             out_root = Path.cwd() / "mods" / (name + "-full")
-            print(f"[merge] note: '{name}' is the input tree - writing to "
+            _say(f"[merge] note: '{name}' is the input tree - writing to "
                   f"'{out_root.name}' next to it instead")
     if _inside(game_root, out_root):
         raise ArcError(f"merge: refusing to write inside the game romfs root: {out_root} "
@@ -1375,7 +1378,7 @@ def cmd_merge(args):
     if not getattr(args, "no_passthrough", False):
         for f, why in _loose_files(mod_root):
             if why == _EXEFS:
-                print(f"[merge] SKIP  {f.relative_to(mod_root)}: exefs/ belongs to the "
+                _say(f"[merge] SKIP  {f.relative_to(mod_root)}: exefs/ belongs to the "
                       f"loader - a mod must never ship one")
                 continue
             loose.append(f)
@@ -1388,7 +1391,7 @@ def cmd_merge(args):
         matched += 1
         rel = _nesting_of(game_root, o)  # nest by where the original really lives
         if rel.lower() in seen_rel:
-            print(f"[merge] note: {rel} occurs twice in the source - "
+            _say(f"[merge] note: {rel} occurs twice in the source - "
                   f"using the first copy ({m.name}), skipping "
                   f"{seen_rel[rel.lower()].name}")
             continue
@@ -1404,13 +1407,13 @@ def cmd_merge(args):
             dst.write_bytes(m.read_bytes())
             read_arc(dst)
         tot["new"] += 1; tot["arcs"] += 1; tot["bytes_out"] += m.stat().st_size
-        print(f"[merge] NEW   {rel}  (no original; copied whole)")
+        _say(f"[merge] NEW   {rel}  (no original; copied whole)")
     if tasks:
         with ProcessPoolExecutor(max_workers=jobs) as ex:
             for rel, out_bytes, stats, msgs in ex.map(_merge_worker, tasks, chunksize=1):
                 n_replaced, n_added = stats
                 tot["arcs"] += 1; tot["replaced"] += n_replaced; tot["added"] += n_added
-                for msg in msgs: print(msg)
+                for msg in msgs: _say(msg)
                 dst = out_root / "romfs" / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 if not args.dry_run:
@@ -1429,14 +1432,14 @@ def cmd_merge(args):
                 shutil.copyfile(f, dst)
                 tot["bytes_out"] += f.stat().st_size
             tot["loose"] += 1
-            print(f"[merge] COPY  {rel}")
+            _say(f"[merge] COPY  {rel}")
     if tot["arcs"] and tot["new"] == tot["arcs"]:
-        print(f"[merge] WARNING: all {tot['arcs']} arcs were copied whole - nothing matched an original. "
+        _say(f"[merge] WARNING: all {tot['arcs']} arcs were copied whole - nothing matched an original. "
               f"Check the game root (first argument) and the folder nesting")
-    print(f"[merge] done: {tot['arcs']} arcs, {tot['replaced']} replaced, {tot['added']} added, "
+    _say(f"[merge] done: {tot['arcs']} arcs, {tot['replaced']} replaced, {tot['added']} added, "
           f"{tot['new']} new arcs" + (f", {tot['loose']} loose file(s) copied" if tot["loose"] else ""))
     if tot["bytes_out"]:
-        print(f"[merge] output: {out_root} ({tot['bytes_out']} bytes) — full arcs ready for distribution")
+        _say(f"[merge] output: {out_root} ({tot['bytes_out']} bytes) — full arcs ready for distribution")
     return 0
 
 # ---- comb: re-part mods written by the pre-v2 layout -------------------
@@ -1498,28 +1501,28 @@ def _comb_one(game_root: Path, src: Path, out_root, args, name_override=None):
         anchored = _anchor_parts(_split_rel(_tree_rel(work, m)))
         if anchored and anchored[0].lower() == "partial":
             tot["already"] += 1
-            print(f"[comb] ok    {shown}: already in partial/<name>/")
+            _say(f"[comb] ok    {shown}: already in partial/<name>/")
             continue
         g, key, head = _lookup_original(gmap, work, m, tails, noted, "comb")
         if g is None:
             tot["new"] += 1
-            print(f"[comb] keep  {shown}: the game has no arc at that path - "
+            _say(f"[comb] keep  {shown}: the game has no arc at that path - "
                   f"a new arc, not a partial")
             continue
         gm, mm = read_arc_table(g), read_arc_table(m)
         if gm.version != mm.version:
             tot["skip"] += 1
-            print(f"[comb] SKIP  {shown}: arc version {mm.version} vs the game's "
+            _say(f"[comb] SKIP  {shown}: arc version {mm.version} vs the game's "
                   f"{gm.version} - not touching it")
             continue
         if len(mm.entries) >= len(gm.entries):
             tot["full"] += 1
-            print(f"[comb] keep  {shown}: full arc ({len(mm.entries)} of the game's "
+            _say(f"[comb] keep  {shown}: full arc ({len(mm.entries)} of the game's "
                   f"{len(gm.entries)} entries) - the loader needs this one at that path")
             continue
         if not mm.entries:
             tot["skip"] += 1
-            print(f"[comb] SKIP  {shown}: empty entry table - not a usable partial")
+            _say(f"[comb] SKIP  {shown}: empty entry table - not a usable partial")
             continue
         extra = sum(1 for e in mm.entries if not gm.find(e.name, e.type))
         dst = _nx_base(m, anchored) / "partial" / name / "/".join(anchored)
@@ -1531,7 +1534,7 @@ def _comb_one(game_root: Path, src: Path, out_root, args, name_override=None):
                 dupe = False
             if not dupe:
                 tot["skip"] += 1
-                print(f"[comb] SKIP  {shown}: {dst.relative_to(work)} already exists and "
+                _say(f"[comb] SKIP  {shown}: {dst.relative_to(work)} already exists and "
                       f"differs - leaving both alone", file=sys.stderr)
                 continue
             tot["dup"] += 1
@@ -1548,7 +1551,7 @@ def _comb_one(game_root: Path, src: Path, out_root, args, name_override=None):
                 _prune_empty(m.parent, work)
         tot["moved"] += 1
         tot["bytes"] += size
-        print(f"[comb] {'would move' if args.dry_run else 'move'}  {shown}  ->  "
+        _say(f"[comb] {'would move' if args.dry_run else 'move'}  {shown}  ->  "
               f"{dst.relative_to(work) if _inside(work, dst) else dst}"
               + (f"   (also has {extra} entries the game lacks - moved anyway)" if extra else ""))
     if archive:
@@ -1562,10 +1565,10 @@ def _comb_one(game_root: Path, src: Path, out_root, args, name_override=None):
             src_tree = kids[0]
         if not args.dry_run:
             if Path(out_root).exists() and any(Path(out_root).iterdir()):
-                print(f"[comb] note: {out_root} already has files - adding into it")
+                _say(f"[comb] note: {out_root} already has files - adding into it")
             shutil.copytree(src_tree, out_root, dirs_exist_ok=True)
-        print(f"[comb] wrote {out_root}")
-    print(f"[comb] done: {tot['moved']} moved, {tot['already']} already v2, "
+        _say(f"[comb] wrote {out_root}")
+    _say(f"[comb] done: {tot['moved']} moved, {tot['already']} already v2, "
           f"{tot['full']} full arcs kept, {tot['new']} new arcs kept, "
           f"{tot['dup']} duplicate copies, {tot['skip']} skipped")
     return tot
@@ -1589,17 +1592,17 @@ def cmd_comb(args):
     grand = dict(moved=0, already=0, full=0, new=0, dup=0, skip=0, bytes=0)
     ok = fail = 0
     for src in sources:
-        print(f"[comb] === source: {src} ===")
+        _say(f"[comb] === source: {src} ===")
         try:
             tot = _comb_one(game_root, src, out_root, args, override)
         except ArcError as e:
             fail += 1
-            print(f"[comb] ERROR  {src}: {e}", file=sys.stderr)
+            _say(f"[comb] ERROR  {src}: {e}", file=sys.stderr)
             continue
         ok += 1
         for k in grand: grand[k] += tot[k]
     if len(sources) > 1:
-        print(f"[comb] all sources done: {ok} ok, {fail} failed — totals: "
+        _say(f"[comb] all sources done: {ok} ok, {fail} failed — totals: "
               f"{grand['moved']} moved, {grand['already']} already v2, "
               f"{grand['full']} full arcs kept")
     return 2 if (fail and not ok) else 0
@@ -1637,17 +1640,17 @@ def _ask_path(text, kind=None):
     while True:
         p = _ask(text)
         if not p:
-            print("  need a path - drag it into this window, or type it")
+            _say("  need a path - drag it into this window, or type it")
             continue
         pp = Path(p)
         if not pp.exists():
-            print(f"  not found: {pp}")
+            _say(f"  not found: {pp}")
             continue
         if kind == "file" and not pp.is_file():
-            print(f"  that is a folder - a file is needed: {pp}")
+            _say(f"  that is a folder - a file is needed: {pp}")
             continue
         if kind == "dir" and not pp.is_dir():
-            print(f"  that is a file - a folder is needed: {pp}")
+            _say(f"  that is a file - a folder is needed: {pp}")
             continue
         return str(pp)
 
@@ -1659,41 +1662,41 @@ def _ns(**kw):
     return argparse.Namespace(**base)
 
 def _run_fade():
-    print("\n[FADE] one replacement file into one arc")
+    _say("\n[FADE] one replacement file into one arc")
     arc = _ask_path("  original game .arc", "file")
     fil = _ask_path("  replacement file (its name must match an entry)", "file")
     mod = _ask("  output mod folder name", "MyMod")
     return cmd_inject(_ns(arc=arc, file=fil, mod=mod))
 
 def _run_clippers():
-    print("\n[CLIPPERS] loose replacement files -> partial arcs")
+    _say("\n[CLIPPERS] loose replacement files -> partial arcs")
     game = _ask_path("  game romfs root, or the nativeNX folder inside it", "dir")
     files = _ask_path("  replacement files: a folder, or one .zip/.7z")
     return cmd_bulk(_ns(game=game, files=files))
 
 def _run_trim():
-    print("\n[TRIM] a tree of FULL .arc files -> partial arcs")
+    _say("\n[TRIM] a tree of FULL .arc files -> partial arcs")
     game = _ask_path("  game romfs root, or the nativeNX folder inside it", "dir")
-    print("  mod sources: .zip/.7z archives or mod folders, one per line;")
-    print("  any .arc anywhere inside a source counts - not only nativeNX\\arc")
-    print("  an empty line starts the run")
+    _say("  mod sources: .zip/.7z archives or mod folders, one per line;")
+    _say("  any .arc anywhere inside a source counts - not only nativeNX\\arc")
+    _say("  an empty line starts the run")
     mods = []
     while True:
         p = _ask(f"  mod source #{len(mods) + 1} (empty = start)")
         if not p:
             if mods:
                 break
-            print("  need at least one mod source")
+            _say("  need at least one mod source")
             continue
         pp = Path(p)
         if not pp.exists():
-            print(f"  not found: {pp}")
+            _say(f"  not found: {pp}")
             continue
         mods.append(str(pp))
     return cmd_trim(_ns(game=game, mod=mods))
 
 def _run_regrow():
-    print("\n[REGROW] partial arcs -> FULL arcs")
+    _say("\n[REGROW] partial arcs -> FULL arcs")
     game = _ask_path("  game romfs root, or the nativeNX folder inside it", "dir")
     mod = _ask_path("  partial mod tree (a folder) or .zip/.7z")
     # default to a fresh folder name: regrowing the output of TRIM would otherwise
@@ -1702,36 +1705,36 @@ def _run_regrow():
     return cmd_merge(_ns(game=game, mod=mod, name=name))
 
 def _run_comb():
-    print("\n[COMB] an old trimmed mod -> the partial/<name>/ layout")
+    _say("\n[COMB] an old trimmed mod -> the partial/<name>/ layout")
     game = _ask_path("  game romfs root, or the nativeNX folder inside it", "dir")
-    print("  mod sources: old trimmed mod folders or .zip/.7z, one per line;")
-    print("  a folder of several mods is fine. A folder is re-parted in place.")
-    print("  an empty line starts the run")
+    _say("  mod sources: old trimmed mod folders or .zip/.7z, one per line;")
+    _say("  a folder of several mods is fine. A folder is re-parted in place.")
+    _say("  an empty line starts the run")
     mods = []
     while True:
         p = _ask(f"  mod source #{len(mods) + 1} (empty = start)")
         if not p:
             if mods:
                 break
-            print("  need at least one mod source")
+            _say("  need at least one mod source")
             continue
         pp = Path(p)
         if not pp.exists():
-            print(f"  not found: {pp}")
+            _say(f"  not found: {pp}")
             continue
         mods.append(str(pp))
     nam = _ask("  folder name to nest partials under (blank = each mod's own name)")
     return cmd_comb(_ns(game=game, mod=mods, name=nam or None))
 
 def _print_menu():
-    print()
-    print("=" * 66)
-    print(" MHGU arcBarber - pick a cut")
-    print("=" * 66)
+    _say()
+    _say("=" * 66)
+    _say(" MHGU arcBarber - pick a cut")
+    _say("=" * 66)
     for k, (name, desc) in _MENU_ACTS.items():
-        print(f"  {k}  {name:<9}{desc}")
-    print("  0  exit")
-    print("=" * 66)
+        _say(f"  {k}  {name:<9}{desc}")
+    _say("  0  exit")
+    _say("=" * 66)
 
 def _pick_act():
     while True:
@@ -1742,16 +1745,16 @@ def _pick_act():
             return None
         if c in _MENU_ACTS:
             return c
-        print("  pick 1, 2, 3, 4, 5 - or 0 to quit")
+        _say("  pick 1, 2, 3, 4, 5 - or 0 to quit")
 
 def _after(rc):
     while True:
-        print()
-        print("-" * 66)
-        print("  done." if rc == 0 else "  stopped with an error (see above).")
-        print("  1  again   - same kind of cut, new inputs")
-        print("  2  switch  - choose another kind of cut")
-        print("  3  exit")
+        _say()
+        _say("-" * 66)
+        _say("  done." if rc == 0 else "  stopped with an error (see above).")
+        _say("  1  again   - same kind of cut, new inputs")
+        _say("  2  switch  - choose another kind of cut")
+        _say("  3  exit")
         sys.stdout.flush()
         c = input("  what next? ").strip().lower()
         if c in ("", "3", "q", "quit", "exit"):
@@ -1760,7 +1763,7 @@ def _after(rc):
             return "again"
         if c in ("2", "switch"):
             return "switch"
-        print("  pick 1, 2 or 3")
+        _say("  pick 1, 2 or 3")
 
 def interactive():
     # Bare double-click entry point: pick a cut, run it, then offer
@@ -1768,35 +1771,35 @@ def interactive():
     _settle_cwd()
     runners = {"1": _run_fade, "2": _run_clippers, "3": _run_trim, "4": _run_regrow,
                "5": _run_comb}
-    print()
-    print("Drag a file or folder into this window to paste its path, then Enter.")
+    _say()
+    _say("Drag a file or folder into this window to paste its path, then Enter.")
     act = None
     while True:
         try:
             if act is None:
                 act = _pick_act()
                 if act is None:
-                    print("  bye.")
+                    _say("  bye.")
                     return 0
             rc = runners[act]()
         except (KeyboardInterrupt, EOFError):
-            print("\n  bye.")
+            _say("\n  bye.")
             return 0
         except ArcError as e:
             sys.stdout.flush()
-            print(f"error: {e}", file=sys.stderr)
+            _say(f"error: {e}", file=sys.stderr)
             rc = 2
         except Exception as e:  # bad input must never close the menu
             sys.stdout.flush()
-            print(f"error: {type(e).__name__}: {e}", file=sys.stderr)
+            _say(f"error: {type(e).__name__}: {e}", file=sys.stderr)
             rc = 2
         try:
             nxt = _after(rc)
         except (KeyboardInterrupt, EOFError):
-            print("\n  bye.")
+            _say("\n  bye.")
             return 0
         if nxt == "exit":
-            print("  bye.")
+            _say("  bye.")
             return 0
         if nxt == "switch":
             act = None
@@ -1806,7 +1809,7 @@ def main():
     wrong = argv and argv[0] not in _SUBCMDS and argv[0] not in ("-h", "--help")
     if not argv or wrong:
         if wrong:
-            print(f"note: '{argv[0]}' is not a mode - opening the menu instead.",
+            _say(f"note: '{argv[0]}' is not a mode - opening the menu instead.",
                   file=sys.stderr)
         return interactive()
     ap = argparse.ArgumentParser(description=__doc__)
@@ -1880,7 +1883,7 @@ def main():
     p.set_defaults(fn=cmd_comb)
     a = ap.parse_args()
     try: return a.fn(a)
-    except ArcError as e: print(f"error: {e}", file=sys.stderr); return 2
+    except ArcError as e: _say(f"error: {e}", file=sys.stderr); return 2
 
 if __name__ == "__main__":
     # Frozen (PyInstaller) build: the process-pool workers re-execute this exe
