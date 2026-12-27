@@ -56,9 +56,6 @@ class ViewProfilesMixin:
             return {}
         snapshot = {mod_id: self._is_mod_enabled(mod_id)
                     for mod_id in container.order_ids()}
-        if self.mode == "recomp":
-            for mod_id in self._recomp_plugin_mod_ids():
-                snapshot.setdefault(mod_id, self._is_mod_enabled(mod_id))
         return snapshot
 
     def save_profile(self):
@@ -91,10 +88,7 @@ class ViewProfilesMixin:
             self._status(i18n.t("profile.status.scan_before_load"))
             return
         known = set(container.order_ids())
-        content_known = set(known)
-        if self.mode == "recomp":
-            known.update(self._recomp_plugin_mod_ids())
-        order = [mod_id for mod_id in profile.keys() if mod_id in content_known]
+        order = [mod_id for mod_id in profile.keys() if mod_id in known]
         applied = True
         if order:
             applied = self._apply_flat_order(container, order)

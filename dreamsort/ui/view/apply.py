@@ -113,7 +113,7 @@ class ViewApplyMixin:
 
         ordered_mods = list(self._recomp_load_order_ids())
         all_mod_ids = list(getattr(self.recomp, "mods", {}) or {})
-        for mod_id in self._recomp_plugin_mod_ids():
+        for mod_id in ordered_mods:
             if mod_id not in all_mod_ids:
                 all_mod_ids.append(mod_id)
         mod_enabled = {name: self._is_mod_enabled(name) for name in all_mod_ids}
@@ -146,9 +146,8 @@ class ViewApplyMixin:
                  "Enabled plugins: %d\n"
                  "Enabled engine modules: %d\n\n"
                  "This will:\n"
-                 "  \u2022 write mods/load_order.txt (native settings-menu format; "
-                 "plugin-only mods keep their Plugin Mods order, manifest load "
-                 "rules pull dependencies ahead of dependents)\n"
+                 "  \u2022 write mods/load_order.txt in the list order (manifest load "
+                 "rules pull enabled dependencies ahead of dependents)\n"
                  "  \u2022 write engine_modules/enabled.txt (module load list)\n"
                  "  \u2022 rename cheat .txt files with '_' to match their state\n"
                  "  \u2022 move patches/plugins into/out of a 'disabled/' subfolder\n"

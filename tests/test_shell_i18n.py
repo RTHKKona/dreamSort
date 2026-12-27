@@ -21,7 +21,7 @@ NEW_KEYS = [
     "shell.profile.none", "shell.profile.default_name",
     "shell.placeholder.select",
     "shell.section.mods", "shell.section.romfs_mods",
-    "shell.section.plugin_mods", "shell.section.forge_plugins",
+    "shell.section.forge_plugins",
     "shell.section.exefs_patches", "shell.section.cheats",
     "shell.section.engine_modules",
     "status.scanning", "status.scanning.recomp", "status.scan_failed",
@@ -32,7 +32,7 @@ NEW_KEYS = [
     "status.mods_json_missing",
     "shell.empty.mods_installed", "shell.empty.cheats",
     "shell.empty.cheats_installed", "shell.empty.mods",
-    "shell.empty.romfs_mods", "shell.empty.plugin_mods",
+    "shell.empty.romfs_mods",
     "shell.empty.forge_plugins", "shell.empty.exefs_patches",
     "shell.empty.cheat_files", "shell.empty.engine_modules",
     "shell.empty.engine_modules_folder",
@@ -270,16 +270,11 @@ class ShellLocaleWidgetTests(unittest.TestCase):
         titles = [widget.title_text for widget in self.view.list_widget._items
                   if isinstance(widget, CollapsibleSection)]
         all_mods = self.analyzer.get_ordered_mods()
-        ordered = [(name, data) for name, data in all_mods
-                   if data.get("orderable", True)]
-        plugin_mods = [(name, data) for name, data in all_mods
-                       if not data.get("orderable", True)]
-        romfs_mods = [(name, data) for name, data in ordered
+        romfs_mods = [(name, data) for name, data in all_mods
                       if data.get("has_romfs")]
         self.assertEqual(titles, [
-            ko["shell.section.mods"].format(count=len(ordered)),
+            ko["shell.section.mods"].format(count=len(all_mods)),
             ko["shell.section.romfs_mods"].format(count=len(romfs_mods)),
-            ko["shell.section.plugin_mods"].format(count=len(plugin_mods)),
             ko["shell.section.forge_plugins"].format(
                 count=len(self.analyzer.plugins)),
             ko["shell.section.exefs_patches"].format(

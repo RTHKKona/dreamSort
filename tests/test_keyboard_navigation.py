@@ -151,12 +151,15 @@ class KeyboardNavTests(unittest.TestCase):
             self.assertIs(view.focusWidget(), view.list_scroll)
 
             # a collapsed section is skipped over
-            view.recomp_plugin_mods_section.toggle()
+            plugin_section = view.list_widget._items[2]
+            plugin_section.toggle()
             self.app.processEvents()
             collapsed = view._nav_rows()
-            hidden = {id(row) for row in
-                      view.recomp_plugin_mods_section.body.row_widgets()}
+            hidden = {id(row) for row in plugin_section.body.items()
+                      if isinstance(row, FileRow)}
             self.assertTrue(hidden)
+            self.assertTrue(any(id(row) in hidden
+                                for row in view.plugin_rows.values()))
             self.assertEqual([id(row) for row in collapsed],
                              [id(row) for row in rows
                               if id(row) not in hidden])

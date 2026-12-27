@@ -355,99 +355,28 @@ class ViewEmulatorListMixin:
             by_id.setdefault(key, []).append(mod_id)
         return [by_id[key].pop(0) for key in ordered if by_id.get(key)]
 
-    def _merged_load_order(self, content_ids, plugin_ids, rules, aliases):
-        # keep both section orders; pull plugin deps ahead of dependents
-        if not content_ids or not plugin_ids:
-            return list(content_ids) + list(plugin_ids)
-
-        def canon(mod_id):
-            return aliases.get(mod_id, mod_id)
-
-        plugin_canon = [canon(mod_id) for mod_id in plugin_ids]
-        plugin_enabled = {
-            key for mod_id, key in zip(plugin_ids, plugin_canon)
-            if self._is_mod_enabled(mod_id)}
-
-        content_canon = {}
-        content_enabled = set()
-        for mod_id in content_ids:
-            key = canon(mod_id)
-            content_canon[mod_id] = key
-            if self._is_mod_enabled(mod_id):
-                content_enabled.add(key)
-        required = {}
-        for mod_id in content_ids:
-            key = content_canon[mod_id]
-            rule = rules.get(key) if key in content_enabled else None
-            if not rule:
-                continue
-            for ref in rule.load_after:
-                target = aliases.get(ref, ref)
-                if target in plugin_enabled:
-                    required.setdefault(key, set()).add(target)
-        for mod_id, key in zip(plugin_ids, plugin_canon):
-            rule = rules.get(key) if key in plugin_enabled else None
-            if not rule:
-                continue
-            for ref in rule.load_before:
-                target = aliases.get(ref, ref)
-                if target in content_enabled:
-                    required.setdefault(target, set()).add(key)
-        if not required:
-            return list(content_ids) + list(plugin_ids)
-
-        remaining = list(plugin_ids)
-        out = []
-        for mod_id in content_ids:
-            key = content_canon[mod_id]
-            need = required.get(key) if key in content_enabled else None
-            if need:
-                last = -1
-                for index, pid in enumerate(remaining):
-                    if canon(pid) in need:
-                        last = index
-                if last >= 0:
-                    out.extend(remaining[:last + 1])
-                    remaining = remaining[last + 1:]
-            out.append(mod_id)
-        out.extend(remaining)
-        return out
-
     def _apply_manifest_load_order(self):
         # load_after/load_before reorder enabled rows only, other rows stay put
         container = self._reorder_container()
         if container is None or self.current_state == "working":
             return False
         ids = container.order_ids()
-        plugin_section = (getattr(self, "recomp_plugin_mods_section", None)
-                          if self.mode == "recomp" else None)
-        plugin_ids = (plugin_section.body.order_ids()
-                      if plugin_section is not None else [])
-        if len(ids) < 2 and len(plugin_ids) < 2:
+        if len(ids) < 2:
             return False
         _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
-        changed = False
-        if len(ids) >= 2:
-            new_ids = self._manifest_sorted_ids(ids, rules, aliases)
-            if new_ids != ids:
-                state = self._folder_state()
-                if state["folders"]:
-                    projected = mod_folders.project_flat_order(state, new_ids)
-                    if projected is None:
-                        self._status("Load order rules cross the current "
-                                     "folders; move the affected mods into "
-                                     "one folder.")
-                        return False
-                    changed = self._apply_flat_order(container, projected)
-                else:
-                    changed = container.reorder_to(new_ids)
-        if len(plugin_ids) >= 2:
-            new_plugin_ids = self._manifest_sorted_ids(
-                plugin_ids, rules, aliases)
-            if new_plugin_ids != plugin_ids:
-                plugin_section.body.reorder_to(new_plugin_ids)
-                changed = True
-        return changed
+        new_ids = self._manifest_sorted_ids(ids, rules, aliases)
+        if new_ids == ids:
+            return False
+        state = self._folder_state()
+        if state["folders"]:
+            projected = mod_folders.project_flat_order(state, new_ids)
+            if projected is None:
+                self._status("Load order rules cross the current "
+                             "folders; move the affected mods into "
+                             "one folder.")
+                return False
+            return self._apply_flat_order(container, projected)
+        return container.reorder_to(new_ids)
 
     def _load_numbers(self):
         # numbers only for loadable mods
@@ -457,7 +386,7 @@ class ViewEmulatorListMixin:
             row = self.mod_rows.get(mod_id)
             if row is None or row.checkbox is None:
                 continue
-            if getattr(row, "variant", "") != "romfs":
+            if getattr(row, "variant", "") not in ("romfs", "plugin"):
                 continue
             if not self.mod_enabled.get(mod_id, row.checkbox.isChecked()):
                 continue
@@ -471,8 +400,8 @@ class ViewEmulatorListMixin:
             for row in rows:
                 if not hasattr(row, "set_index"):
                     continue
-                # gutter stays hidden
-                mod_row = getattr(row, "variant", "") == "romfs"
+                # gutter stays hidden for rows that are not part of load order
+                mod_row = getattr(row, "variant", "") in ("romfs", "plugin")
                 row.set_index(value, reserve=mod_row and row.checkbox is not None)
         self.refresh_update_badges()
 
@@ -495,11 +424,6 @@ class ViewEmulatorListMixin:
         if raw is None:
             return mod_folders.new_state()
         state = mod_folders.clean_state(raw)
-        if self.mode == "recomp":
-            mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
-            for mod_id, data in mods.items():
-                if not data.get("orderable", True):
-                    state["assign"].pop(mod_id, None)
         self.mod_folders[key] = state
         return state
 
@@ -707,9 +631,6 @@ class ViewEmulatorListMixin:
         state = self._folder_state()
         flat_ids = container.order_ids()
         targets = [mod_id for mod_id in mod_ids if mod_id in flat_ids]
-        if self.mode == "recomp":
-            targets = [mod_id for mod_id in targets
-                       if self._is_recomp_orderable(mod_id)]
         if not targets:
             return
         before_assign = {mod_id: state["assign"].get(mod_id) for mod_id in targets}

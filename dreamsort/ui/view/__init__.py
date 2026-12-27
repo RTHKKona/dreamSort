@@ -64,7 +64,6 @@ class DreamSortView(
         self.selected_mods = set()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
-        self.recomp_plugin_mods_section = None
         self.mod_section = None
         self.view_mode = "list"
         self.current_state = "idle"

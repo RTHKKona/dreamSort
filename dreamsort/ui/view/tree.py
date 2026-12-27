@@ -189,7 +189,12 @@ class ViewTreeMixin:
         index_of = self._recomp_order_index()
 
         numbers = self._load_numbers()
-        for clean_name, data in analyzer.get_ordered_mods():
+        mods = getattr(analyzer, "mods", {}) or {}
+        ordered = [(mod_id, mods[mod_id]) for mod_id in self._recomp_order_ids()
+                   if mod_id in mods]
+        if not ordered:
+            ordered = analyzer.get_ordered_mods()
+        for clean_name, data in ordered:
             if not data.get("has_romfs"):
                 continue
             enabled = self.mod_enabled.get(clean_name, True)
@@ -238,7 +243,10 @@ class ViewTreeMixin:
                         "winner" if key_winner == clean_name else "loser")
             top.setExpanded(bool(conflicts))
 
-        for entry in analyzer.plugins:
+        for entry in sorted(
+                analyzer.plugins,
+                key=lambda item: (index_of.get(item["mod"], 10_000),
+                                  item["filename"].lower())):
             tag = "loaded" if entry["enabled"] else "disabled"
             self.tree.add_item(None,
                                i18n.t("tree.plugin",

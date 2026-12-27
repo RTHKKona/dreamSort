@@ -240,17 +240,17 @@ QLabel#chip {
     font-size: 10px;
     font-weight: bold;
     color: #1a1a1a;
-    background: #4fc3f7;
+    background: #b0a898;
 }
-QLabel#chip[kind="romfs"] { background: #4fc3f7; }
-QLabel#chip[kind="exefs"] { background: #ffb74d; }
-QLabel#chip[kind="forge"] { background: #ce93d8; }
-QLabel#chip[kind="module"] { background: $engineModule; }
-QLabel#chip[kind="arc"]   { background: #3eff65; }
-QLabel#chip[kind="muted"] { background: #6e6e6e; }
-QLabel#chip[kind="update"] { background: #ffd166; color: #1f1f1f; }
-QLabel#chip[kind="choice"] { background: #c9dcae; color: #1f1f1f; }
-QLabel#chip[kind="none"]  { background: $noConflict; color: #1a1a1a; }
+QLabel#chip[kind="romfs"] { background: #86b9d8; color: #14222b; }
+QLabel#chip[kind="exefs"] { background: #d9b27a; color: #241a0c; }
+QLabel#chip[kind="forge"] { background: #b9a0c4; color: #1f1626; }
+QLabel#chip[kind="module"] { background: #74c8c2; color: #0e2422; }
+QLabel#chip[kind="arc"]   { background: #8fbf96; color: #102014; }
+QLabel#chip[kind="muted"] { background: #9a9488; color: #1a1a1a; }
+QLabel#chip[kind="update"] { background: #d9c27a; color: #201a0a; }
+QLabel#chip[kind="choice"] { background: #b5c79a; color: #1a2010; }
+QLabel#chip[kind="none"]  { background: $noConflict; color: #141a21; }
 
 QLabel#dragHandle {
     color: $text;

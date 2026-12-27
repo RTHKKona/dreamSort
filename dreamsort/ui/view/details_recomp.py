@@ -134,8 +134,8 @@ class ViewRecompDetailsMixin:
             + order + [("Load order", self._load_order_text(rule), {})])
         if not data.get("orderable", True):
             self.details.sheet_text(
-                "Plugin-only mod. Drag it in Plugin Mods to set its order; "
-                "manifest load rules still pull it ahead of mods that need it.",
+                "Plugin-only mod. Drag it in the Mods list to set its slot in the load "
+                "order; manifest load rules can also move it.",
                 top=4, colour=Colors.TEXT_MUTED, wrap=True)
 
         contents = []

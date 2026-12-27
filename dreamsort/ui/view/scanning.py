@@ -252,7 +252,7 @@ class ViewScanMixin:
         self.populate_recomp_list(view_state)
         order_adjusted = self._apply_manifest_load_order()
         if order_adjusted:
-            # rebuild so both sections follow the adjusted order
+            # rebuild so the list follows the adjusted order
             for index, clean in enumerate(self._recomp_load_order_ids()):
                 data = self.recomp.mods.get(clean)
                 if data is not None:
@@ -280,7 +280,6 @@ class ViewScanMixin:
         self.list_widget.clear_items()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
-        self.recomp_plugin_mods_section = None
         self.mod_section = None
         self.mod_rows = {}
         self._rows_by_id = {}

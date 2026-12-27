@@ -4,7 +4,7 @@ from . import scale as ui_scale
 
 import math
 
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor, QDrag, QFont, QFontMetricsF, QPainter, QPen, QPixmap,
 )
@@ -107,6 +107,41 @@ class CheckMark(QAbstractButton):
         painter.drawRoundedRect(box, 3.0, 3.0)
 
 
+class ElidedLabel(QLabel):
+    # keeps the full name for layout, shows an ellipsis when the row narrows
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self._full_text = text
+
+    def setText(self, text):
+        self._full_text = str(text or "")
+        self._apply_elide()
+
+    def fullText(self):
+        return self._full_text
+
+    def _apply_elide(self):
+        shown = self._full_text
+        if self.width() > 0:
+            shown = self.fontMetrics().elidedText(
+                self._full_text, Qt.ElideRight, self.width())
+        if shown != super().text():
+            super().setText(shown)
+        self.setToolTip(self._full_text if shown != self._full_text else "")
+
+    def sizeHint(self):
+        base = super().sizeHint()
+        full = self.fontMetrics().horizontalAdvance(self._full_text)
+        return QSize(full + 2, base.height())
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_elide()
+
+
 class ModRow(QFrame):
     # one mod row
 
@@ -156,7 +191,7 @@ class ModRow(QFrame):
             self.checkbox.toggled.connect(self._on_toggled)
             self._layout.addWidget(self.checkbox, 0)
 
-        self.name_label = QLabel(name, self)
+        self.name_label = ElidedLabel(name, self)
         self.name_label.setObjectName("modName")
         self.name_label.setSizePolicy(QSizePolicy.Expanding,
                                       QSizePolicy.Preferred)

@@ -19,7 +19,6 @@ class ViewRecompListMixin:
         self.list_widget.clear_items()
         self.recomp_mods_section = None
         self.recomp_romfs_section = None
-        self.recomp_plugin_mods_section = None
         self.mod_rows = {}
         self._rows_by_id = {}
         self.mod_enabled = {}
@@ -35,12 +34,10 @@ class ViewRecompListMixin:
 
         analyzer = self.recomp
         all_mods = analyzer.get_ordered_mods()
-        ordered = [(n, d) for n, d in all_mods if d.get("orderable", True)]
-        plugin_mods = [(n, d) for n, d in all_mods
-                       if not d.get("orderable", True)]
 
-        # orderable content mods carry the load order; bundled plugins ride along
-        order_title = i18n.t("shell.section.mods", count=len(ordered))
+        # every mod shares one load-order list; load_order.txt is one flat
+        # sequence, so plugin-only rows interleave with content rows
+        order_title = i18n.t("shell.section.mods", count=len(all_mods))
         order_section = CollapsibleSection(
             order_title, collapsed=section_states.get(order_title, False),
             body=ModListWidget())
@@ -54,9 +51,9 @@ class ViewRecompListMixin:
         order_section.body.modIntoFolder.connect(
             lambda mod_id, folder_id, body=order_section.body:
             self._on_mod_dropped_into_folder(mod_id, folder_id, body))
-        self._build_recomp_mod_rows(order_section.body, ordered, analyzer,
+        self._build_recomp_mod_rows(order_section.body, all_mods, analyzer,
                                     draggable=True, primary=True)
-        if not ordered:
+        if not all_mods:
             order_section.body.add_item(
                 self._empty_label(i18n.t("shell.empty.mods")))
         else:
@@ -65,7 +62,7 @@ class ViewRecompListMixin:
         self.recomp_mods_section = order_section
 
         # romfs mods, a read-only view of the list above
-        romfs_mods = [(n, d) for n, d in ordered if d.get("has_romfs")]
+        romfs_mods = [(n, d) for n, d in all_mods if d.get("has_romfs")]
         romfs_title = i18n.t("shell.section.romfs_mods", count=len(romfs_mods))
         romfs_section = CollapsibleSection(
             romfs_title, collapsed=section_states.get(romfs_title, True),
@@ -82,33 +79,19 @@ class ViewRecompListMixin:
         self.list_widget.add_item(romfs_section)
         self.recomp_romfs_section = romfs_section
 
-        # plugin-only mods: toggleable and drag-reorderable, manifest rules still win
-        plugin_title = i18n.t("shell.section.plugin_mods",
-                              count=len(plugin_mods))
-        plugin_section = CollapsibleSection(
-            plugin_title, collapsed=section_states.get(plugin_title, False),
-            body=ModListWidget())
-        plugin_section.body.dropPaths.connect(self._on_paths_dropped)
-        plugin_section.body.reorderRequested.connect(
-            lambda mod_id, index, body=plugin_section.body:
-            self._on_reorder_requested(mod_id, index, body))
-        self._build_recomp_mod_rows(
-            plugin_section.body, plugin_mods, analyzer,
-            draggable=True, primary=True, variant="plugin")
-        if not plugin_mods:
-            plugin_section.body.add_item(self._empty_label(
-                i18n.t("shell.empty.plugin_mods")))
-        self.list_widget.add_item(plugin_section)
-        self.recomp_plugin_mods_section = plugin_section
-
-        # forge plugins
+        # forge plugins, in their mod's load-order position
         plugins_title = i18n.t("shell.section.forge_plugins",
                                count=len(analyzer.plugins))
         plugins_section = CollapsibleSection(
             plugins_title, collapsed=section_states.get(plugins_title, False),
             body=ModListWidget())
         plugins_section.body.dropPaths.connect(self._on_paths_dropped)
-        for entry in analyzer.plugins:
+        mod_order = {mod_id: index
+                     for index, mod_id in enumerate(self._recomp_order_ids())}
+        for entry in sorted(
+                analyzer.plugins,
+                key=lambda item: (mod_order.get(item["mod"], 1_000_000),
+                                  item["filename"].lower())):
             key = (entry["mod"], entry["rel_path"])
             row = FileRow(key, "  \u2514 " + entry["filename"],
                           checked=entry["enabled"],
@@ -219,7 +202,7 @@ class ViewRecompListMixin:
         return label
 
     def _build_recomp_mod_rows(self, container, entries, analyzer, *,
-                               draggable, primary, variant="romfs"):
+                               draggable, primary):
         for clean_name, data in entries:
             chips = []
             if data.get("has_romfs"):
@@ -230,29 +213,21 @@ class ViewRecompListMixin:
                 chips.append(("forge", "forge", False))
             if data.get("has_arc"):
                 chips.append(("arc", "arc", True))
+            variant = "romfs" if data.get("orderable", True) else "plugin"
             row = ModRow(clean_name, clean_name, checkbox=True, chips=chips,
                          variant=variant, draggable=draggable)
             if variant == "plugin":
                 row.setToolTip(
-                    "Plugin-only mod. Drag to reorder it; manifest load rules "
-                    "still move dependencies ahead of what needs them. Its "
-                    ".nro files stay listed under Forge Plugins and can be "
-                    "toggled there.")
+                    "Plugin-only mod. Drag it in this list to set its slot in "
+                    "mods/load_order.txt; manifest load rules can also move "
+                    "it. Its .nro files stay under Forge Plugins.")
             row.set_mod_enabled(bool(data.get("enabled", True)))
-            if primary:
-                row.toggled.connect(self._recomp_mod_toggled)
-                row.activated.connect(self._on_row_activated)
-                row.ctrlClicked.connect(self._on_row_ctrl_clicked)
-                row.contextRequested.connect(
-                    lambda mid, pos, body=container:
-                    self._on_row_context_menu(mid, pos, reorder_body=body))
-            else:
-                row.toggled.connect(self._recomp_mod_toggled)
-                row.activated.connect(self._on_row_activated)
-                row.ctrlClicked.connect(self._on_row_ctrl_clicked)
-                row.contextRequested.connect(
-                    lambda mid, pos, body=container:
-                    self._on_row_context_menu(mid, pos, reorder_body=body))
+            row.toggled.connect(self._recomp_mod_toggled)
+            row.activated.connect(self._on_row_activated)
+            row.ctrlClicked.connect(self._on_row_ctrl_clicked)
+            row.contextRequested.connect(
+                lambda mid, pos, body=container:
+                self._on_row_context_menu(mid, pos, reorder_body=body))
             container.add_row(row)
             self._register_row(row, primary=primary)
             if primary:
@@ -339,28 +314,8 @@ class ViewRecompListMixin:
             return []
         return self.recomp_mods_section.body.order_ids()
 
-    def _is_recomp_orderable(self, mod_id):
-        mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
-        data = mods.get(mod_id)
-        return True if data is None else bool(data.get("orderable", True))
-
-    def _recomp_plugin_mod_ids(self):
-        section = getattr(self, "recomp_plugin_mods_section", None)
-        if section is not None:
-            return section.body.order_ids()
-        mods = getattr(getattr(self, "recomp", None), "mods", {}) or {}
-        return sorted(
-            (mid for mid, data in mods.items()
-             if not data.get("orderable", True)),
-            key=lambda name: (name.lower(), name))
-
     def _recomp_load_order_ids(self):
-        content_ids = self._recomp_order_ids()
-        plugin_ids = self._recomp_plugin_mod_ids()
-        if not content_ids or not plugin_ids:
-            return content_ids + plugin_ids
-        _installed, _enabled, rules, aliases, _folders = self._rules_snapshot()
-        return self._merged_load_order(content_ids, plugin_ids, rules, aliases)
+        return self._recomp_order_ids()
 
     def _recomp_enabled(self, mod_id):
         return bool(self.mod_enabled.get(mod_id, True))

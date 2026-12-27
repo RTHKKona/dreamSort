@@ -189,29 +189,27 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.view.deleteLater()
         self.app.processEvents()
 
-    def test_plugin_mods_structure_context_rules_and_toggle(self):
+    def test_unified_list_structure_context_rules_and_toggle(self):
         order_section = self.view.recomp_mods_section
-        plugin_section = self.view.recomp_plugin_mods_section
-        self.assertIsNotNone(plugin_section)
-        content_ids = order_section.body.order_ids()
-        self.assertNotIn("PluginAlpha", content_ids)
-        self.assertNotIn("PluginZeta", content_ids)
-        self.assertEqual(set(content_ids),
-                         {"Bundled", "ContentA", "ContentB", "PatchMod"})
-        self.assertEqual(plugin_section.body.order_ids(),
-                         ["PluginAlpha", "PluginZeta"])
-        for mod_id in ("PluginAlpha", "PluginZeta"):
+        body = order_section.body
+        unified = ["Bundled", "ContentA", "ContentB", "PatchMod",
+                   "PluginAlpha", "PluginZeta"]
+        self.assertEqual(body.order_ids(), unified)
+        self.assertEqual(self.view._recomp_order_ids(), unified)
+        self.assertEqual(self.view._recomp_load_order_ids(), unified)
+        self.assertEqual(
+            self.view.recomp_romfs_section.body.order_ids(),
+            ["Bundled", "ContentA", "ContentB"])
+        for mod_id, number in (("PluginAlpha", 5), ("PluginZeta", 6)):
             row = self.view.mod_rows[mod_id]
             self.assertTrue(row.draggable)
             self.assertEqual(row.variant, "plugin")
-            self.assertIsNone(row._index)
-        self.assertFalse(self.view._is_recomp_orderable("PluginAlpha"))
-        self.assertTrue(self.view._is_recomp_orderable("ContentA"))
+            self.assertEqual(row._index, number)
+            self.assertEqual(row.chip_labels[0].text(), "forge")
         numbers = self.view._load_numbers()
-        self.assertNotIn("PluginAlpha", numbers)
-        self.assertNotIn("PluginZeta", numbers)
-        self.assertIn("ContentA", numbers)
-        self.assertEqual(self.view._recomp_order_ids(), content_ids)
+        self.assertEqual(numbers["PluginAlpha"], 5)
+        self.assertEqual(numbers["PluginZeta"], 6)
+        self.assertEqual(numbers["ContentA"], 2)
 
         menu = QMenu()
         self.view._build_row_context_menu(menu, "PluginAlpha")
@@ -220,7 +218,7 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.assertIn("Move down", actions)
         self.assertIn("Move to top", actions)
         self.assertIn("Move to bottom", actions)
-        self.assertNotIn("New folder\u2026", actions)
+        self.assertIn("New folder\u2026", actions)
         self.assertIn("Open mod folder", actions)
 
         menu = QMenu()
@@ -233,45 +231,53 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
             self.view._rules_snapshot())
         self.assertIn("tester/plugin-alpha", installed)
         self.assertIn("tester/plugin-alpha", enabled)
+        before = self.view._rule_violations()
+        self.assertEqual(
+            [(v.kind, v.severity, v.mod) for v in before],
+            [("ORDER_VIOLATION", "warning", "tester/content-a")])
+        self.assertTrue(self.view._apply_manifest_load_order())
+        self.assertEqual(
+            body.order_ids(),
+            ["Bundled", "ContentB", "PatchMod", "PluginAlpha", "ContentA",
+             "PluginZeta"])
+        self.assertEqual(self.view._recomp_load_order_ids(), body.order_ids())
         self.assertEqual(self.view._rule_violations(), [])
-        self.assertEqual(
-            self.view._apply_manifest_load_order(), False)
-        self.assertEqual(
-            self.view.recomp_plugin_mods_section.body.order_ids(),
-            ["PluginAlpha", "PluginZeta"])
 
-        before = self.view.recomp_mods_section.body.order_ids()
+        adjusted = body.order_ids()
         self.view.mod_rows["PluginAlpha"].checkbox.setChecked(False)
         self.app.processEvents()
-        self.assertEqual(self.view.recomp_mods_section.body.order_ids(), before)
+        self.assertEqual(body.order_ids(), adjusted)
         self.assertFalse(self.view._is_mod_enabled("PluginAlpha"))
 
-    def test_plugin_mods_drag_reorder_feeds_load_order(self):
-        plugin_body = self.view.recomp_plugin_mods_section.body
-        self.assertEqual(plugin_body.order_ids(),
-                         ["PluginAlpha", "PluginZeta"])
-        # drop below PluginZeta: a downward slot still lands one step
-        self.view._on_reorder_requested("PluginAlpha", 2, plugin_body)
-        self.assertEqual(plugin_body.order_ids(),
-                         ["PluginZeta", "PluginAlpha"])
-        # user plugin order holds; ContentA's load_after still pulls Alpha ahead
+    def test_plugin_drag_reorder_feeds_load_order(self):
+        body = self.view.recomp_mods_section.body
+        self.view._on_reorder_requested("PluginAlpha", 1, body)
         self.assertEqual(
-            self.view._recomp_load_order_ids(),
-            ["Bundled", "PluginZeta", "PluginAlpha", "ContentA",
-             "ContentB", "PatchMod"])
-        self.view._move_recomp_visible("PluginAlpha", "top", plugin_body)
-        self.assertEqual(plugin_body.order_ids(),
-                         ["PluginAlpha", "PluginZeta"])
+            body.order_ids(),
+            ["Bundled", "PluginAlpha", "ContentA", "ContentB", "PatchMod",
+             "PluginZeta"])
+        self.assertEqual(self.view._recomp_load_order_ids(), body.order_ids())
+        self.assertEqual(self.view._rule_violations(), [])
+
+        # moving a plugin after its dependent leaves a rule warning
+        self.view._move_recomp_visible("PluginAlpha", "bottom", body)
         self.assertEqual(
-            self.view._recomp_load_order_ids(),
-            ["Bundled", "PluginAlpha", "ContentA", "ContentB",
-             "PatchMod", "PluginZeta"])
-        self.view._move_recomp_visible("PluginAlpha", "down", plugin_body)
-        self.assertEqual(plugin_body.order_ids(),
-                         ["PluginZeta", "PluginAlpha"])
-        # content order is untouched by plugin moves
-        self.assertEqual(self.view._recomp_order_ids(),
-                         ["Bundled", "ContentA", "ContentB", "PatchMod"])
+            body.order_ids(),
+            ["Bundled", "ContentA", "ContentB", "PatchMod", "PluginZeta",
+             "PluginAlpha"])
+        self.assertEqual(self.view._recomp_load_order_ids(), body.order_ids())
+        warnings = self.view._rule_violations()
+        self.assertEqual(
+            [(v.kind, v.severity, v.mod) for v in warnings],
+            [("ORDER_VIOLATION", "warning", "tester/content-a")])
+
+        # manifest rules sort the unified list back into a valid order
+        self.assertTrue(self.view._apply_manifest_load_order())
+        self.assertEqual(
+            body.order_ids(),
+            ["Bundled", "ContentB", "PatchMod", "PluginZeta", "PluginAlpha",
+             "ContentA"])
+        self.assertEqual(self.view._rule_violations(), [])
 
     def test_folder_assignments_and_layout_profile(self):
         key = self.view._folder_key()
@@ -279,10 +285,10 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         fid = mod_folders.create_folder(
             state, "Group", None, ["ContentA", "PluginAlpha"])
         self.view.mod_folders[key] = state
-        pruned = self.view._folder_state()
-        self.assertEqual(pruned["assign"].get("ContentA"), fid)
-        self.assertNotIn("PluginAlpha", pruned["assign"])
-        self.assertEqual(len(pruned["folders"]), 1)
+        kept = self.view._folder_state()
+        self.assertEqual(kept["assign"].get("ContentA"), fid)
+        self.assertEqual(kept["assign"].get("PluginAlpha"), fid)
+        self.assertEqual(len(kept["folders"]), 1)
 
         self.view.profiles["p"] = {
             "ContentB": True, "ContentA": True,
@@ -368,23 +374,22 @@ class RecompPluginRuleOrderTests(unittest.TestCase):
         try:
             view.populate_recomp_list()
             self.app.processEvents()
+            body = view.recomp_mods_section.body
             self.assertEqual(
-                view.recomp_plugin_mods_section.body.order_ids(),
-                ["BetterBox", "KatEquipmentBox", "KatLib"])
+                body.order_ids(),
+                ["KatSmithy", "BetterBox", "KatEquipmentBox", "KatLib"])
             self.assertTrue(view._apply_manifest_load_order())
-            plugin_order = view.recomp_plugin_mods_section.body.order_ids()
-            self.assertEqual(plugin_order,
-                             ["BetterBox", "KatLib", "KatEquipmentBox"])
-            self.assertEqual(
-                view._recomp_load_order_ids(),
-                ["BetterBox", "KatLib", "KatSmithy", "KatEquipmentBox"])
+            unified_order = [
+                "BetterBox", "KatLib", "KatSmithy", "KatEquipmentBox"]
+            self.assertEqual(body.order_ids(), unified_order)
+            self.assertEqual(view._recomp_load_order_ids(), unified_order)
             self.assertEqual(view._rule_violations(), [])
             # scan rebuild preserves the adjusted order
             for index, clean in enumerate(view._recomp_load_order_ids()):
                 analyzer.mods[clean]["order"] = index
             view.populate_recomp_list()
             self.assertEqual(
-                view.recomp_plugin_mods_section.body.order_ids(), plugin_order)
+                view.recomp_mods_section.body.order_ids(), unified_order)
             messages = queue.Queue()
             analyzer.apply_changes_threaded(
                 view._recomp_load_order_ids(),

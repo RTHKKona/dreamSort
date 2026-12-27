@@ -346,11 +346,6 @@ class ViewSelectionMixin:
 
         if self.mode == "recomp" and mod_id in self._orderable_ids():
             body = reorder_body or self._reorder_container()
-            if body is not None and mod_id not in body.order_ids():
-                # plugin-only rows live in their own stack
-                stack = self._row_stack(mod_id)
-                if stack is not None and mod_id in stack.order_ids():
-                    body = stack
             ids = body.order_ids() if body is not None else []
             if mod_id in ids:
                 menu.addAction(i18n.t("menu.move_up"),
@@ -375,14 +370,9 @@ class ViewSelectionMixin:
             menu.addSeparator()
 
         can_folder = mod_id in self._orderable_ids()
-        if self.mode == "recomp":
-            can_folder = can_folder and self._is_recomp_orderable(mod_id)
         if can_folder:
             targets = ([m for m in self._reorder_container().order_ids()
                         if m in self.selected_mods] if multi else [mod_id])
-            if self.mode == "recomp":
-                targets = [item for item in targets
-                           if self._is_recomp_orderable(item)]
             self._add_folder_menu(menu, targets)
 
         if multi:

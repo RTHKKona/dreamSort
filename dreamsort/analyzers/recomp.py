@@ -943,7 +943,7 @@ class RecompAnalyzer:
             raw = raw_by_clean.get(clean, raw_name)
             on = mod_enabled_map.get(raw_name, mod_enabled_map.get(clean, True))
             (enabled_raw if on else disabled_raw).append(raw)
-        # plugin-only mods ride at the tail, sorted, so content order stays clean
+        # on-disk mods the UI never listed ride at the tail, sorted
         listed_cleans = {self._strip_number_prefix(e)
                          for e in enabled_raw + disabled_raw}
         remaining = []

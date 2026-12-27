@@ -83,7 +83,7 @@ class ViewTogglingMixin:
             if row.checkbox is None:
                 return True
             return row.checkbox.isChecked()
-        # a plugin-only mod has no row in the romFS section, only in All Mods
+        # mod missing from the current rows falls back to scan data
         data = self.recomp.mods.get(mod_id) if self.mode == "recomp" else None
         return bool((data or {}).get("enabled", False))
 
@@ -103,11 +103,6 @@ class ViewTogglingMixin:
 
     def _on_reorder_requested(self, mod_id, index, container):
         if container is None:
-            return
-        if self.mode == "recomp" and not self._is_recomp_orderable(mod_id):
-            if self._reorder_plugin_mod(mod_id, index, container):
-                self._after_order_change(
-                    "Order changed. Click 'Apply Changes' to save.")
             return
         if index is not None and index < 0:
             # dropped beside a stack: end of the row's own stack
@@ -145,22 +140,6 @@ class ViewTogglingMixin:
         self._render_folder_tree(root, new_ids)
         self._after_order_change(
             "Moved '%s'. Click 'Apply Changes' to save." % mod_id)
-
-    def _reorder_plugin_mod(self, mod_id, index, container):
-        # plugin stack has no folders; index is an insert slot in its own list
-        visible = container.order_ids()
-        if index is None:
-            index = len(visible)
-        target = target_for_move(visible, mod_id, index)
-        if target is None:
-            return False
-        anchor, after = target
-        moved = [item for item in visible if item != mod_id]
-        moved.insert(moved.index(anchor) + (1 if after else 0), mod_id)
-        if moved == visible:
-            return False
-        container.reorder_to(moved)
-        return True
 
     def _apply_recomp_visible_move(self, mod_id, index, container):
         root = self._reorder_container()
@@ -204,10 +183,6 @@ class ViewTogglingMixin:
             index = 0
         else:
             index = len(visible)
-        plugin_section = getattr(self, "recomp_plugin_mods_section", None)
-        if (plugin_section is not None and container is plugin_section.body):
-            self._on_reorder_requested(mod_id, index, container)
-            return
         self._apply_recomp_visible_move(mod_id, index, container)
 
     def _sync_recomp_romfs_order(self):

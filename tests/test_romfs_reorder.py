@@ -78,6 +78,22 @@ class ReorderWidgetTests(unittest.TestCase):
             widget.add_row(row)
         return widget
 
+    def test_mod_row_name_elides_then_restores_full_text(self):
+        name = "A very long mod name " * 6
+        row = ModRow("long", name, checkbox=True, draggable=True)
+        row.resize(240, max(30, row.sizeHint().height()))
+        row.show()
+        self.app.processEvents()
+        label = row.name_label
+        self.assertEqual(label.fullText(), name)
+        self.assertTrue(label.text().endswith("\u2026"))
+        self.assertEqual(label.toolTip(), name)
+        row.resize(4000, row.height())
+        self.app.processEvents()
+        self.assertEqual(label.text(), name)
+        self.assertEqual(label.toolTip(), "")
+        row.deleteLater()
+
     def test_drag_starts_after_threshold_and_uses_compact_ghost(self):
         pinned = ModRow("b", "B", checkbox=True, draggable=False)
         self.assertIsNone(pinned.handle)
