@@ -32,6 +32,8 @@ from .download_center import (
     write_custom_sources, write_view_prefs
 )
 from .update_dialog import ProgressBridge, UpdateAvailableDialog, UpdateProgressDialog
+from .github_dialog import GitHubAccountDialog, RateLimitDialog
+from ..errors import ErrorCode
 from ..github.demo import github_demo_client
 from .view.common import ENGINE_MODULE_UPDATE_PREFIX
 from ..analyzers import recomp_log
@@ -194,9 +196,10 @@ class MainWindow(QMainWindow):
         gb_action.triggered.connect(self._install_from_gb)
         file_menu.addAction(gb_action)
 
-        token_action = QAction(t("menu.file.github_token"), self)
-        token_action.triggered.connect(self._set_github_token)
-        file_menu.addAction(token_action)
+        account_action = QAction(t("menu.file.github_account"), self)
+        account_action.triggered.connect(
+            lambda _checked=False: self._open_github_account())
+        file_menu.addAction(account_action)
 
         save = QAction(t("menu.file.save_config"), self)
         save.triggered.connect(self._save_app_config)
@@ -427,7 +430,8 @@ class MainWindow(QMainWindow):
             self, app_update.fetch_update, token, True,
             prefs.get("skipped_version", ""),
             on_done=lambda info: self._on_app_update_checked(info, manual),
-            on_error=lambda msg: self._on_app_update_error(msg, manual))
+            on_error_info=lambda err: self._on_app_update_error_info(
+                err, manual))
 
     def _on_app_update_checked(self, info, manual):
         prefs = app_update.load_settings()
@@ -448,9 +452,28 @@ class MainWindow(QMainWindow):
         self._app_update_dialog = dialog
         dialog.show()
 
-    def _on_app_update_error(self, message, manual):
-        if manual:
-            dialogs.error(self, i18n.t("error.title.update_check_failed"), str(message))
+    def _on_app_update_error_info(self, error, manual):
+        rate_limited = getattr(error, "code", None) == ErrorCode.RATE_LIMITED
+        if not manual:
+            if rate_limited and self.view is not None:
+                signed_in = bool(getattr(self, "github", None)
+                                 and self.github.token)
+                key = ("status.github.rate_limited_signed_in" if signed_in
+                       else "status.github.rate_limited")
+                self.view._status(i18n.t(key))
+            return
+        if rate_limited:
+            self._show_github_rate_limit()
+            return
+        dialogs.error(self, i18n.t("error.title.update_check_failed"),
+                      str(error))
+
+    def _show_github_rate_limit(self):
+        github = getattr(self, "github", None)
+        signed_in = bool(github is not None and github.token)
+        if RateLimitDialog.ask(self, signed_in):
+            if self._open_github_account(retry_check=True):
+                self._check_app_updates(manual=True)
 
     def _download_app_update(self, info, dialog):
         dialog.close()
@@ -1115,22 +1138,29 @@ class MainWindow(QMainWindow):
         dialogs.info(self, "Saved", "Settings written to:\n%s"
                      % redact_path(config_path()))
 
-    def _set_github_token(self):
-        # read-only token lifts the unauthenticated hourly quota
+    def _open_github_account(self, retry_check=False):
+        # device-flow sign-in or a read-only token lifts the anonymous quota
         github = getattr(self, "github", None)
         if github is None:
-            return
-        token = dialogs.ask_text(
-            self, "GitHub Token",
-            "A read-only token raises the 60 requests/hour limit.\n"
-            "Leave empty to send none:", github.token)
-        if token is None:
-            return
-        github.token = token.strip()
+            return False
+        before = github.token
+        dialog = GitHubAccountDialog(before, self)
+        if dialog.exec() != QDialog.Accepted:
+            return False
+        token = str(dialog.token or "").strip()
+        github.token = token
         self._save_update_prefs()
         if self.view is not None:
-            self.view._status("GitHub token saved." if github.token
-                              else "GitHub token cleared.")
+            if dialog.action == "signed_in":
+                key = "status.github.signed_in"
+            elif dialog.action == "sign_out":
+                key = "status.github.signed_out"
+            elif token:
+                key = "status.github.token_saved"
+            else:
+                key = "status.github.token_cleared"
+            self.view._status(i18n.t(key))
+        return bool(retry_check and token and token != before)
 
     def _check_game_version(self):
         if self.view is not None:
