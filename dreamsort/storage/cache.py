@@ -13,7 +13,8 @@ def app_dir():
 
 
 def root_key(root):
-    norm = os.path.normcase(os.path.abspath(root or ""))
+    # fold case and slashes ourselves: normcase only lowercases on Windows
+    norm = os.path.abspath(root or "").replace("\\", "/").lower()
     return hashlib.sha1(norm.encode("utf-8", "replace")).hexdigest()[:12]
 
 
