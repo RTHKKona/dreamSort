@@ -2442,16 +2442,19 @@ class DreamSortView(QWidget):
         self.list_widget.add_item(romfs_section)
         self.recomp_romfs_section = romfs_section
 
-        # plugin-only mods stay toggleable and load at the tail in rule order
+        # plugin-only mods: toggleable and drag-reorderable, manifest rules still win
         plugin_title = i18n.t("shell.section.plugin_mods",
                               count=len(plugin_mods))
         plugin_section = CollapsibleSection(
             plugin_title, collapsed=section_states.get(plugin_title, False),
             body=ModListWidget())
         plugin_section.body.dropPaths.connect(self._on_paths_dropped)
+        plugin_section.body.reorderRequested.connect(
+            lambda mod_id, index, body=plugin_section.body:
+            self._on_reorder_requested(mod_id, index, body))
         self._build_recomp_mod_rows(
             plugin_section.body, plugin_mods, analyzer,
-            draggable=False, primary=True, variant="plugin")
+            draggable=True, primary=True, variant="plugin")
         if not plugin_mods:
             plugin_section.body.add_item(self._empty_label(
                 i18n.t("shell.empty.plugin_mods")))
@@ -2591,15 +2594,18 @@ class DreamSortView(QWidget):
                          variant=variant, draggable=draggable)
             if variant == "plugin":
                 row.setToolTip(
-                    "Plugin-only mod. It follows manifest load rules and otherwise "
-                    "loads after content mods; its .nro files stay "
-                    "listed under Forge Plugins and can be toggled there.")
+                    "Plugin-only mod. Drag to reorder it; manifest load rules "
+                    "still move dependencies ahead of what needs them. Its "
+                    ".nro files stay listed under Forge Plugins and can be "
+                    "toggled there.")
             row.set_mod_enabled(bool(data.get("enabled", True)))
             if primary:
                 row.toggled.connect(self._recomp_mod_toggled)
                 row.activated.connect(self._on_row_activated)
                 row.ctrlClicked.connect(self._on_row_ctrl_clicked)
-                row.contextRequested.connect(self._on_row_context_menu)
+                row.contextRequested.connect(
+                    lambda mid, pos, body=container:
+                    self._on_row_context_menu(mid, pos, reorder_body=body))
             else:
                 row.toggled.connect(self._recomp_mod_toggled)
                 row.activated.connect(self._on_row_activated)
@@ -2858,6 +2864,9 @@ class DreamSortView(QWidget):
         if container is None:
             return
         if self.mode == "recomp" and not self._is_recomp_orderable(mod_id):
+            if self._reorder_plugin_mod(mod_id, index, container):
+                self._after_order_change(
+                    "Order changed. Click 'Apply Changes' to save.")
             return
         if index is not None and index < 0:
             # dropped beside a stack: end of the row's own stack
@@ -2895,6 +2904,22 @@ class DreamSortView(QWidget):
         self._render_folder_tree(root, new_ids)
         self._after_order_change(
             "Moved '%s'. Click 'Apply Changes' to save." % mod_id)
+
+    def _reorder_plugin_mod(self, mod_id, index, container):
+        # plugin stack has no folders; index is an insert slot in its own list
+        visible = container.order_ids()
+        if index is None:
+            index = len(visible)
+        target = target_for_move(visible, mod_id, index)
+        if target is None:
+            return False
+        anchor, after = target
+        moved = [item for item in visible if item != mod_id]
+        moved.insert(moved.index(anchor) + (1 if after else 0), mod_id)
+        if moved == visible:
+            return False
+        container.reorder_to(moved)
+        return True
 
     def _on_recomp_romfs_reorder(self, mod_id, index, container):
         self._apply_recomp_visible_move(mod_id, index, container)
@@ -2941,6 +2966,10 @@ class DreamSortView(QWidget):
             index = 0
         else:
             index = len(visible)
+        plugin_section = getattr(self, "recomp_plugin_mods_section", None)
+        if (plugin_section is not None and container is plugin_section.body):
+            self._on_reorder_requested(mod_id, index, container)
+            return
         self._apply_recomp_visible_move(mod_id, index, container)
 
     def _sync_recomp_romfs_order(self):
@@ -3316,9 +3345,13 @@ class DreamSortView(QWidget):
             menu.addAction(i18n.t("menu.link_github"),
                            lambda: self._link_github(mod_id))
 
-        if self.mode == "recomp" and mod_id in self._orderable_ids() \
-                and self._is_recomp_orderable(mod_id):
+        if self.mode == "recomp" and mod_id in self._orderable_ids():
             body = reorder_body or self._reorder_container()
+            if body is not None and mod_id not in body.order_ids():
+                # plugin-only rows live in their own stack
+                stack = self._row_stack(mod_id)
+                if stack is not None and mod_id in stack.order_ids():
+                    body = stack
             ids = body.order_ids() if body is not None else []
             if mod_id in ids:
                 menu.addAction(i18n.t("menu.move_up"),
@@ -4005,8 +4038,8 @@ class DreamSortView(QWidget):
             + order + [("Load order", self._load_order_text(rule), {})])
         if not data.get("orderable", True):
             self.details.sheet_text(
-                "Plugin-only mods follow manifest load rules and otherwise "
-                "load after content mods.",
+                "Plugin-only mod. Drag it in Plugin Mods to set its order; "
+                "manifest load rules still pull it ahead of mods that need it.",
                 top=4, colour=Colors.TEXT_MUTED, wrap=True)
 
         contents = []
@@ -6126,7 +6159,8 @@ class DreamSortView(QWidget):
                  "Enabled engine modules: %d\n\n"
                  "This will:\n"
                  "  \u2022 write mods/load_order.txt (native settings-menu format; "
-                 "plugin-only mods follow manifest load rules)\n"
+                 "plugin-only mods keep their Plugin Mods order, manifest load "
+                 "rules pull dependencies ahead of dependents)\n"
                  "  \u2022 write engine_modules/enabled.txt (module load list)\n"
                  "  \u2022 rename cheat .txt files with '_' to match their state\n"
                  "  \u2022 move patches/plugins into/out of a 'disabled/' subfolder\n"

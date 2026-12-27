@@ -1,4 +1,4 @@
-# recomp plugin-only mods load at the tail in manifest order
+# recomp plugin-only mods: user order, with manifest rules still on top
 
 import json
 import os
@@ -202,7 +202,7 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
                          ["PluginAlpha", "PluginZeta"])
         for mod_id in ("PluginAlpha", "PluginZeta"):
             row = self.view.mod_rows[mod_id]
-            self.assertFalse(row.draggable)
+            self.assertTrue(row.draggable)
             self.assertEqual(row.variant, "plugin")
             self.assertIsNone(row._index)
         self.assertFalse(self.view._is_recomp_orderable("PluginAlpha"))
@@ -216,10 +216,10 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         menu = QMenu()
         self.view._build_row_context_menu(menu, "PluginAlpha")
         actions = [action.text() for action in menu.actions()]
-        self.assertNotIn("Move up", actions)
-        self.assertNotIn("Move down", actions)
-        self.assertNotIn("Move to top", actions)
-        self.assertNotIn("Move to bottom", actions)
+        self.assertIn("Move up", actions)
+        self.assertIn("Move down", actions)
+        self.assertIn("Move to top", actions)
+        self.assertIn("Move to bottom", actions)
         self.assertNotIn("New folder\u2026", actions)
         self.assertIn("Open mod folder", actions)
 
@@ -245,6 +245,33 @@ class RecompPluginOrderingViewTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.view.recomp_mods_section.body.order_ids(), before)
         self.assertFalse(self.view._is_mod_enabled("PluginAlpha"))
+
+    def test_plugin_mods_drag_reorder_feeds_load_order(self):
+        plugin_body = self.view.recomp_plugin_mods_section.body
+        self.assertEqual(plugin_body.order_ids(),
+                         ["PluginAlpha", "PluginZeta"])
+        # drop below PluginZeta: a downward slot still lands one step
+        self.view._on_reorder_requested("PluginAlpha", 2, plugin_body)
+        self.assertEqual(plugin_body.order_ids(),
+                         ["PluginZeta", "PluginAlpha"])
+        # user plugin order holds; ContentA's load_after still pulls Alpha ahead
+        self.assertEqual(
+            self.view._recomp_load_order_ids(),
+            ["Bundled", "PluginZeta", "PluginAlpha", "ContentA",
+             "ContentB", "PatchMod"])
+        self.view._move_recomp_visible("PluginAlpha", "top", plugin_body)
+        self.assertEqual(plugin_body.order_ids(),
+                         ["PluginAlpha", "PluginZeta"])
+        self.assertEqual(
+            self.view._recomp_load_order_ids(),
+            ["Bundled", "PluginAlpha", "ContentA", "ContentB",
+             "PatchMod", "PluginZeta"])
+        self.view._move_recomp_visible("PluginAlpha", "down", plugin_body)
+        self.assertEqual(plugin_body.order_ids(),
+                         ["PluginZeta", "PluginAlpha"])
+        # content order is untouched by plugin moves
+        self.assertEqual(self.view._recomp_order_ids(),
+                         ["Bundled", "ContentA", "ContentB", "PatchMod"])
 
     def test_folder_assignments_and_layout_profile(self):
         key = self.view._folder_key()

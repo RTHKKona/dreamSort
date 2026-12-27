@@ -41,7 +41,7 @@ class UpdateAvailableDialog(QDialog):
 
         head = QLabel("A new version of dreamSort is available", self)
         font = head.font()
-        font.setBold()
+        font.setBold(True)
         font.setPointSizeF(ui_scale.pt(12))
         head.setFont(font)
         layout.addWidget(head)
@@ -90,7 +90,7 @@ class UpdateProgressDialog(QDialog):
 
         head = QLabel("Downloading dreamSort %s…" % info.version_text, self)
         font = head.font()
-        font.setBold()
+        font.setBold(True)
         head.setFont(font)
         layout.addWidget(head)
 
