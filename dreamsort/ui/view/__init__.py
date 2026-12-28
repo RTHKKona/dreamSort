@@ -19,6 +19,7 @@ from .tree import ViewTreeMixin
 from .install import ViewInstallMixin
 from .links import ViewLinksMixin
 from .presets import ViewPresetsMixin
+from .raw_list import ViewRawListMixin
 from .cheats import ViewCheatsMixin
 from .apply import ViewApplyMixin
 from .launch import ViewLaunchMixin
@@ -30,12 +31,14 @@ class DreamSortView(
         ViewCoreMixin, ViewShellMixin, ViewScanMixin, ViewEmulatorListMixin,
         ViewRecompListMixin, ViewTogglingMixin, ViewSelectionMixin,
         ViewDetailsMixin, ViewRecompDetailsMixin, ViewTreeMixin,
-        ViewInstallMixin, ViewLinksMixin, ViewPresetsMixin, ViewCheatsMixin,
+        ViewInstallMixin, ViewLinksMixin, ViewPresetsMixin, ViewRawListMixin,
+        ViewCheatsMixin,
         ViewApplyMixin,
         ViewLaunchMixin, ViewProfilesMixin, ViewRulesMixin, QWidget,):
     # one mode's ui
     def __init__(self, mode="ryujinx", parent=None):
         super().__init__(parent)
+        self.setObjectName("themeView")
         self.mode = mode
         app_logging.debug("DreamSortView init: mode=%s", mode)
         self.emulator = (EdenAnalyzer() if mode == "eden" else RyujinxAnalyzer())
@@ -52,6 +55,7 @@ class DreamSortView(
         self._conflict_expanded = {}
         self.mod_rows = {}            # rows
         self._rows_by_id = {}         # rows
+        self.raw_rows = {}
         self.mod_enabled = {}         # enabled
         self.cheat_rows = {}
         self.eden_cheat_rows = {}

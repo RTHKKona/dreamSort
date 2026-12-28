@@ -406,9 +406,8 @@ jobs:
           ( cd "$stage" && 7z a -t7z -mx=9 -bso0 -bsp0 "$out" dreamSort )
           rm -rf "$stage"
           mv dist/dreamSort "dist/$base"
-          tar -C dist -czf "dist/$base.tar.gz" "$base"
           {
-            echo "out_file=dist/$base.tar.gz"
+            echo "out_file=dist/$base"
             echo "portable_file=dist/$base-portable.7z"
           } >> "$GITHUB_ENV"
 
@@ -563,6 +562,7 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_NAME }}
+          body_path: RELEASE_NOTES.md
           # only used when the tag does not exist yet: pin it to the built commit
           target_commitish: ${{ needs.version.outputs.sha || github.sha }}
           files: release/*

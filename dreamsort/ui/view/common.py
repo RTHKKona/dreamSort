@@ -42,7 +42,12 @@ FILE_TAG_PRIORITY = {"conflict": 0, "enable_conflict": 1, "override": 2, "safe":
 
 
 # a dependency chip's mark follows its status colour
-DEP_MARKS = {Colors.CONFLICT: "\u2715", Colors.DRAG_HIGHLIGHT: "\u26a0"}
+def dep_mark(colour):
+    if colour == Colors.CONFLICT:
+        return "\u2715"
+    if colour == Colors.DRAG_HIGHLIGHT:
+        return "\u26a0"
+    return "\u2713"
 
 
 ENGINE_MODULE_UPDATE_PREFIX = update_overview.ENGINE_MODULE_PREFIX

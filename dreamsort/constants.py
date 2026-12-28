@@ -1,27 +1,35 @@
 # colors
 
-VERSION = "v7.7.3"
+VERSION = "v7.8.0"
 
-class Colors:
-    # base
-    BG = "#2b2b2b"
-    TEXT = "#ffebcd"
+# old constant names resolve against the active theme tokens
+_COLOR_TOKENS = {
+    "BG": "window",
+    "TEXT": "text",
+    "BORDER": "sectionRowBorder",
+    "TEXT_MUTED": "textMuted",
+    "PRIMARY": "primary",
+    "PRIMARY_TEXT": "primaryText",
+    "WIDGET_BG": "card",
+    "CONFLICT": "error",
+    "RESOLVED_CONFLICT": "success",
+    "NO_CONFLICT_FILL": "noConflict",
+    "NO_CONFLICT_TEXT": "link",
+    "CHEAT_MOD": "cheat",
+    "DISABLED": "disabled",
+    "DRAG_HIGHLIGHT": "selectedBar",
+    "ENGINE_MODULE": "engineModule",
+}
 
-    # surfaces
-    BORDER = "#454545"           # border
-    TEXT_MUTED = "#a99f8d"       # muted text
-    PRIMARY = "#ffebcd"          # primary
-    PRIMARY_TEXT = "#1a1a1a"     # text
 
-    # legacy surface
-    WIDGET_BG = "#3c3c3c"
+class _ColorsMeta(type):
+    def __getattr__(cls, name):
+        token_name = _COLOR_TOKENS.get(name)
+        if token_name is None:
+            raise AttributeError(name)
+        from .ui import theme
+        return theme.token(token_name)
 
-    # status
-    CONFLICT = "#cf8a8a"
-    RESOLVED_CONFLICT = "#86b894"
-    NO_CONFLICT_FILL = "#7fb0d9"
-    NO_CONFLICT_TEXT = "#c6dcf1"
-    CHEAT_MOD = "#d4a26a"
-    DISABLED = "#6e6e6e"
-    DRAG_HIGHLIGHT = "#d1b66b"
-    ENGINE_MODULE = "#4fd0c8"    # engine module chip and row accent
+
+class Colors(metaclass=_ColorsMeta):
+    pass

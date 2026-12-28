@@ -4,7 +4,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 
 from . import jobs, settings
 
@@ -12,7 +11,10 @@ DETACHED_PROCESS = 0x00000008
 
 
 def target_path():
-    return os.path.abspath(sys.executable)
+    path = os.path.abspath(sys.executable)
+    if os.path.islink(path):
+        return os.path.realpath(path)
+    return path
 
 
 def can_apply():
@@ -49,30 +51,37 @@ def _start_helper(payload, platform):
     return args
 
 
-def _extract_linux_binary(payload, directory):
-    # tarball holds a single binary
-    with tarfile.open(payload, "r:gz") as archive:
-        members = [m for m in archive.getmembers() if m.isfile()]
-        if len(members) != 1:
-            raise UpdateSwapError("Unexpected Linux archive contents.")
-        member = members[0]
-        if member.name.startswith("/") or ".." in member.name:
-            raise UpdateSwapError("Archive contains an unsafe path.")
-        out_path = os.path.join(directory, os.path.basename(member.name))
-        source = archive.extractfile(member)
-        if source is None:
-            raise UpdateSwapError("Could not read the binary from archive.")
-        with open(out_path, "wb") as out:
-            shutil.copyfileobj(source, out)
-    os.chmod(out_path, 0o755)
-    return out_path
+def _stage_linux_binary(payload, target):
+    # DE-style: place the verified raw ELF beside the running binary
+    staged = target + ".download"
+    try:
+        with open(payload, "rb") as source:
+            magic = source.read(4)
+            if magic != b"\x7fELF":
+                raise UpdateSwapError(
+                    "Downloaded file is not a Linux executable.")
+            with open(staged, "wb") as out:
+                out.write(magic)
+                shutil.copyfileobj(source, out)
+                out.flush()
+                os.fsync(out.fileno())
+        os.chmod(staged, 0o755)
+    except Exception:
+        _remove(staged)
+        raise
+    return staged
 
 
 def _apply_linux(payload):
-    new_binary = _extract_linux_binary(payload, settings.cache_dir())
     target = target_path()
-    os.replace(new_binary, target)
-    os.chmod(target, 0o755)
+    staged = _stage_linux_binary(payload, target)
+    try:
+        os.replace(staged, target)
+        os.chmod(target, 0o755)
+    except OSError:
+        _remove(staged)
+        raise
+    _remove(payload)
     os.execv(target, [target])
 
 
@@ -98,6 +107,7 @@ def sweep_leftovers():
     try:
         if settings.is_frozen():
             # a source run must never delete a backup next to sys.executable
+            _remove(target_path() + ".download")
             if sys.platform == "win32":
                 _remove(target_path() + ".old")
             elif sys.platform == "darwin":

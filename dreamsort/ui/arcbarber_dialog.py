@@ -464,10 +464,7 @@ class ArcBarberDialog(QDialog):
         self.log = QPlainTextEdit(self)
         self.log.setReadOnly(True)
         self.log.setPlaceholderText("arcBarber output appears here.")
-        mono = QFont("Consolas")
-        mono.setStyleHint(QFont.Monospace)
-        mono.setPointSize(9)
-        self.log.setFont(mono)
+        self.log.setFont(ui_scale.make_font(size=9, mono=True))
         ui_scale.set_limits(self.log, min_h=130)
         root.addWidget(self.log, 1)
 

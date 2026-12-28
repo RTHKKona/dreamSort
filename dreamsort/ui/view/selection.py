@@ -16,10 +16,15 @@ from .. import dialogs
 
 class ViewSelectionMixin:
     # selection
+    def _active_scroll(self):
+        if getattr(self, "view_mode", "list") == "raw":
+            return getattr(self, "raw_scroll", self.list_scroll)
+        return self.list_scroll
+
     def _on_row_activated(self, mod_id):
         if self.current_state == "working":
             return
-        self.list_scroll.setFocus(Qt.MouseFocusReason)
+        self._active_scroll().setFocus(Qt.MouseFocusReason)
         self._clear_file_selection()
         if len(self.selected_mods) == 1 and mod_id in self.selected_mods:
             self.clear_selection()
@@ -32,7 +37,7 @@ class ViewSelectionMixin:
         self.show_details(mod_id)
 
     def _on_row_ctrl_clicked(self, mod_id):
-        self.list_scroll.setFocus(Qt.MouseFocusReason)
+        self._active_scroll().setFocus(Qt.MouseFocusReason)
         self._clear_file_selection()
         if mod_id in self.selected_mods:
             self.selected_mods.discard(mod_id)
@@ -63,18 +68,20 @@ class ViewSelectionMixin:
     def _nav_rows(self):
         # selectable rows in visual order, collapsed branches skipped
         rows = []
+        root = (self.raw_widget if getattr(self, "view_mode", "list") == "raw"
+                else self.list_widget)
 
         def walk(container):
             for widget in container.items():
                 if isinstance(widget, (ModRow, FileRow)):
-                    if widget.isVisibleTo(self.list_widget):
+                    if widget.isVisibleTo(root):
                         rows.append(widget)
                 elif not getattr(widget, "collapsed", False):
                     body = getattr(widget, "body", None)
                     if isinstance(body, ModListWidget):
                         walk(body)
 
-        walk(self.list_widget)
+        walk(root)
         return rows
 
     def _selected_nav_row(self, rows):
@@ -99,7 +106,8 @@ class ViewSelectionMixin:
 
     def _step_selection(self, step):
         # arrow keys: move the single selection one visible row
-        if self.current_state == "working" or self.view_mode != "list":
+        if (self.current_state == "working"
+                or self.view_mode not in ("list", "raw")):
             return
         rows = self._nav_rows()
         if not rows:
@@ -114,7 +122,7 @@ class ViewSelectionMixin:
             if target is current:
                 return
         self._select_nav_row(target)
-        self.list_scroll.ensureWidgetVisible(target, 0, 24)
+        self._active_scroll().ensureWidgetVisible(target, 0, 24)
 
     def _select_nav_row(self, row):
         # highlight the row and follow it in the details panel
@@ -247,10 +255,13 @@ class ViewSelectionMixin:
 
     def _mod_folder(self, mod_id):
         if self.mode == "recomp":
-            return self.recomp.get_current_mod_path(mod_id)
-        if self.mode == "eden" and not self.emulator.is_mod_enabled(mod_id):
+            getter = getattr(self.recomp, "get_current_mod_path", None)
+            return getter(mod_id) if getter else ""
+        if self.mode == "eden":
+            checker = getattr(self.emulator, "is_mod_enabled", None)
             # parked one level down
-            return os.path.join(self.emulator.disabled_mods_path, mod_id)
+            if checker is not None and not checker(mod_id):
+                return os.path.join(self.emulator.disabled_mods_path, mod_id)
         if not self.emulator.mods_path:
             return ""
         return os.path.join(self.emulator.mods_path, mod_id)
@@ -349,7 +360,20 @@ class ViewSelectionMixin:
             menu.addAction(i18n.t("menu.link_github"),
                            lambda: self._link_github(mod_id))
 
-        if self.mode == "recomp" and mod_id in self._orderable_ids():
+        if (getattr(self, "view_mode", "list") == "raw"
+                and mod_id in self._orderable_ids()):
+            ids = self.raw_widget.order_ids()
+            if mod_id in ids:
+                menu.addAction(i18n.t("menu.move_up"),
+                               lambda: self._move_raw_row(mod_id, "up"))
+                menu.addAction(i18n.t("menu.move_down"),
+                               lambda: self._move_raw_row(mod_id, "down"))
+                menu.addAction(i18n.t("menu.move_to_top"),
+                               lambda: self._move_raw_row(mod_id, "top"))
+                menu.addAction(i18n.t("menu.move_to_bottom"),
+                               lambda: self._move_raw_row(mod_id, "bottom"))
+                menu.addSeparator()
+        elif self.mode == "recomp" and mod_id in self._orderable_ids():
             body = reorder_body or self._reorder_container()
             ids = body.order_ids() if body is not None else []
             if mod_id in ids:
@@ -367,14 +391,16 @@ class ViewSelectionMixin:
                                    mod_id, "bottom", body))
                 menu.addSeparator()
 
-        if self.mode == "ryujinx" and mod_id in self._orderable_ids():
+        if (self.mode == "ryujinx" and self.view_mode != "raw"
+                and mod_id in self._orderable_ids()):
             menu.addAction(i18n.t("menu.move_to_top"),
                            lambda: self._move_mod_to_edge(mod_id, "top"))
             menu.addAction(i18n.t("menu.move_to_bottom"),
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
             menu.addSeparator()
 
-        can_folder = mod_id in self._orderable_ids()
+        can_folder = (self.view_mode != "raw"
+                      and mod_id in self._orderable_ids())
         if can_folder:
             targets = ([m for m in self._reorder_container().order_ids()
                         if m in self.selected_mods] if multi else [mod_id])

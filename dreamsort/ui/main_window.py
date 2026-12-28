@@ -44,6 +44,7 @@ from ..toolbox import registry as tool_registry
 from ..workers import run_in_thread
 from ..redact import redact_path
 from .theme import apply_theme, high_contrast
+from . import theme as theme_ui
 from .. import app_logging, app_update, i18n
 from . import dialogs, scale as ui_scale
 from .view import DreamSortView
@@ -61,6 +62,7 @@ class MainWindow(QMainWindow):
         self._startup_area = None
 
         self.container = QWidget(self)
+        self.container.setObjectName("themeRoot")
         self.container_layout = QVBoxLayout(self.container)
         ui_scale.set_margins(self.container_layout, 0, 0, 0, 0)
         ui_scale.set_spacing(self.container_layout, 0)
@@ -222,6 +224,11 @@ class MainWindow(QMainWindow):
         self.contrast_toggle.setChecked(high_contrast())
         self.contrast_toggle.toggled.connect(self._toggle_high_contrast)
         view_menu.addAction(self.contrast_toggle)
+        self.theme_menu = view_menu.addMenu(t("menu.view.theme"))
+        self.theme_menu.aboutToShow.connect(self._refresh_theme_menu)
+        self._theme_group = None
+        self._theme_actions = []
+        self._refresh_theme_menu()
         view_menu.addSeparator()
         self.zoom_in_action = QAction(t("menu.view.zoom_in"), self)
         self.zoom_in_action.setShortcut(QKeySequence("Ctrl+="))
@@ -409,6 +416,85 @@ class MainWindow(QMainWindow):
             self.view.high_contrast = bool(checked)
             self.view.save_config()
             self.view.refresh_details()
+
+    def _refresh_theme_menu(self):
+        if getattr(self, "theme_menu", None) is None:
+            return
+        self.theme_menu.clear()
+        for action in getattr(self, "_theme_actions", []):
+            try:
+                action.deleteLater()
+            except RuntimeError:
+                pass
+        if self._theme_group is not None:
+            try:
+                self._theme_group.deleteLater()
+            except RuntimeError:
+                pass
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        actions = []
+
+        def add_theme(label, theme_id):
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setData(theme_id)
+            action.setChecked(theme_id == theme_ui.current_theme_id())
+            action.triggered.connect(
+                lambda _checked=False, value=theme_id:
+                self._select_theme(value))
+            group.addAction(action)
+            self.theme_menu.addAction(action)
+            actions.append(action)
+
+        add_theme(i18n.t("menu.view.theme_default"), "")
+        try:
+            entries = theme_ui.available_themes()
+        except Exception as exc:
+            app_logging.warning("Could not list themes: %s", exc)
+            entries = []
+        for entry in entries:
+            add_theme(entry.name, entry.id)
+        self.theme_menu.addSeparator()
+        reload_action = QAction(i18n.t("menu.view.theme_reload"), self)
+        reload_action.triggered.connect(self._reload_themes)
+        self.theme_menu.addAction(reload_action)
+        actions.append(reload_action)
+        folder_action = QAction(i18n.t("menu.view.theme_folder"), self)
+        folder_action.triggered.connect(self._open_themes_folder)
+        self.theme_menu.addAction(folder_action)
+        actions.append(folder_action)
+        self._theme_group = group
+        self._theme_actions = actions
+
+    def _sync_theme_checks(self):
+        current = theme_ui.current_theme_id()
+        for action in getattr(self, "_theme_actions", []):
+            if action.isCheckable():
+                action.setChecked(action.data() == current)
+
+    def _select_theme(self, theme_id):
+        apply_theme(QApplication.instance(), high_contrast(), theme_id)
+        if self.view is not None:
+            self.view.theme = theme_ui.current_theme_id()
+            self.view.save_config()
+            self.view.refresh_details()
+        self._sync_theme_checks()
+
+    def _reload_themes(self):
+        apply_theme(QApplication.instance(), high_contrast(),
+                    theme_ui.current_theme_id())
+        if self.view is not None:
+            current = theme_ui.current_theme_id()
+            if getattr(self.view, "theme", "") != current:
+                self.view.theme = current
+                self.view.save_config()
+            self.view.refresh_details()
+        self._refresh_theme_menu()
+
+    def _open_themes_folder(self):
+        path = theme_ui.ensure_themes_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     # self-updater
     def _manual_check_app_update(self):

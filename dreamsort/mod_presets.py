@@ -56,6 +56,11 @@ LEGACY_NAMES = {
     "frameworks": ("Frameworks",),
 }
 
+# unclaimed user folders that already represent a preset category
+ADOPT_ALIASES = {
+    "frameworks": ("Libraries",),
+}
+
 # GameBanana MHGU root categories -> preset key
 CATEGORY_FOLDERS = {
     "ui": "ui",
@@ -289,17 +294,20 @@ def ensure_preset(state):
             folder.pop("slot", None)
     for slot, (key, name) in enumerate(PRESET_FOLDERS):
         legacy = {old.casefold() for old in LEGACY_NAMES.get(key, ())}
+        aliases = {old.casefold() for old in ADOPT_ALIASES.get(key, ())}
         folder = claimed.get(key)
         if folder is not None and folder["name"].strip().casefold() in legacy:
             folder["name"] = name
         if folder is None:
-            wanted = legacy | {name.casefold()}
+            wanted = aliases | legacy | {name.casefold()}
+            claimed_ids = {item["id"] for item in claimed.values()}
             folder = next(
                 (item for item in state["folders"]
-                 if item["parent"] is None and not item.get("preset")
+                 if item["id"] not in claimed_ids and not item.get("preset")
                  and item["name"].strip().casefold() in wanted),
                 None)
-            if folder is not None and folder["name"].strip().casefold() in legacy:
+            if folder is not None and folder["name"].strip().casefold() in (
+                    legacy | aliases):
                 folder["name"] = name
         if folder is None:
             folder_id = mod_folders.create_folder(state, name, None)
@@ -314,7 +322,49 @@ def ensure_preset(state):
     return {key: folder["id"] for key, folder in claimed.items()}
 
 
-def apply_preset(state, flat_ids, classify_fn, rank_fn=None):
+def order_preset_blocks(state, flat_ids, rank_fn=None):
+    # sort existing preset folder blocks by priority; loose mods stay up top
+    folder_ids = ensure_preset(state)
+    by_id = {folder["id"]: folder for folder in state["folders"]}
+
+    def mod_key(mod_id):
+        folder_id = state["assign"].get(mod_id)
+        seen = set()
+        while folder_id and folder_id not in seen:
+            seen.add(folder_id)
+            folder = by_id.get(folder_id)
+            if folder is None:
+                return None
+            key = folder.get("preset")
+            if key in PRESET_NAMES:
+                return key
+            folder_id = folder.get("parent")
+        return None
+
+    blocks = {key: [] for key, _name in PRESET_FOLDERS}
+    outside = []
+    for mod_id in flat_ids:
+        key = mod_key(mod_id)
+        if key is None:
+            outside.append(mod_id)
+        else:
+            blocks[key].append(mod_id)
+    if rank_fn is not None:
+        for key, _name in PRESET_FOLDERS:
+            if key not in MEMBER_ORDER:
+                continue
+            order = [(rank_fn(mod_id, key), index, mod_id)
+                     for index, mod_id in enumerate(blocks[key])]
+            order.sort(key=lambda item: (item[0] is None,
+                                         item[0] or 0, item[1]))
+            blocks[key] = [mod_id for _rank, _index, mod_id in order]
+    new_ids = list(outside)
+    for key in FLAT_PRESET_KEYS:
+        new_ids.extend(blocks[key])
+    return new_ids
+
+
+def apply_preset(state, flat_ids, classify_fn, rank_fn=None, prune_custom=True):
     # fold classified mods into preset blocks; unknown mods stay in front
     folder_ids = ensure_preset(state)
     assign = state["assign"]
@@ -349,11 +399,12 @@ def apply_preset(state, flat_ids, classify_fn, rank_fn=None):
                                          item[0] or 0, item[1]))
             blocks[key] = [mod_id for _rank, _index, mod_id in order]
     removed = 0
-    for folder_id, before in kept.items():
-        if before and not mod_folders.subtree_mod_ids(state, flat_ids,
-                                                     folder_id):
-            mod_folders.delete_folder(state, folder_id)
-            removed += 1
+    if prune_custom:
+        for folder_id, before in kept.items():
+            if before and not mod_folders.subtree_mod_ids(state, flat_ids,
+                                                         folder_id):
+                mod_folders.delete_folder(state, folder_id)
+                removed += 1
     new_ids = list(outside)
     for key in FLAT_PRESET_KEYS:
         new_ids.extend(blocks[key])

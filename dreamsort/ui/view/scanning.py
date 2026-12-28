@@ -297,6 +297,8 @@ class ViewScanMixin:
         self._update_selection_bar()
         self.details.clear()
         self.details.placeholder(i18n.t("shell.placeholder.select"))
+        self.raw_widget.clear_items()
+        self.raw_rows = {}
         self._pack_finding = None
         self._refresh_pack_sign()
 

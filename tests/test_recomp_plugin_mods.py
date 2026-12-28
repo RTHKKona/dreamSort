@@ -377,10 +377,11 @@ class RecompPluginRuleOrderTests(unittest.TestCase):
             body = view.recomp_mods_section.body
             self.assertEqual(
                 body.order_ids(),
-                ["KatSmithy", "BetterBox", "KatEquipmentBox", "KatLib"])
-            self.assertTrue(view._apply_manifest_load_order())
+                ["KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"])
+            # preset folders already put the framework ahead of its children
+            self.assertFalse(view._apply_manifest_load_order())
             unified_order = [
-                "BetterBox", "KatLib", "KatSmithy", "KatEquipmentBox"]
+                "KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"]
             self.assertEqual(body.order_ids(), unified_order)
             self.assertEqual(view._recomp_load_order_ids(), unified_order)
             self.assertEqual(view._rule_violations(), [])
@@ -401,7 +402,7 @@ class RecompPluginRuleOrderTests(unittest.TestCase):
                            if line.strip() and not line.startswith("#")]
             self.assertEqual(
                 enabled,
-                ["BetterBox", "00_KatLib", "KatSmithy", "KatEquipmentBox"])
+                ["00_KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"])
             analyzer.scan()
             for clean in ("BetterBox", "KatLib", "KatSmithy",
                           "KatEquipmentBox"):

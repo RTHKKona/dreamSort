@@ -54,9 +54,11 @@ class ViewShellMixin:
         ui_scale.set_spacing(root, 0)
 
         self.stack = QStackedWidget(self)
+        self.stack.setObjectName("themeStack")
         root.addWidget(self.stack)
 
         self.main_page = QWidget(self.stack)
+        self.main_page.setObjectName("themePage")
         page = QVBoxLayout(self.main_page)
         ui_scale.set_margins(page, 10, 8, 10, 8)
         ui_scale.set_spacing(page, 6)
@@ -102,6 +104,7 @@ class ViewShellMixin:
     def _build_top_bar(self):
         t = i18n.t
         bar = QWidget(self.main_page)
+        bar.setObjectName("themeTopBar")
         self.top_bar = bar
         layout = QVBoxLayout(bar)
         ui_scale.set_margins(layout, 0, 0, 0, 0)
@@ -316,6 +319,7 @@ class ViewShellMixin:
 
     def _legend_item(self, color, text, parent):
         holder = QWidget(parent)
+        holder.setObjectName("legendItem")
         box = QHBoxLayout(holder)
         ui_scale.set_margins(box, 0, 0, 0, 0)
         ui_scale.set_spacing(box, 4)
@@ -354,16 +358,26 @@ class ViewShellMixin:
         self.tree_button.setObjectName("viewBtn")
         self.tree_button.setCheckable(True)
         ui_scale.set_limits(self.tree_button, min_w=90)
+        self.raw_button = QPushButton(t("shell.raw_view"), panel)
+        self.raw_button.setObjectName("viewBtn")
+        self.raw_button.setCheckable(True)
+        ui_scale.set_limits(self.raw_button, min_w=90)
         self.view_group.addButton(self.list_button)
         self.view_group.addButton(self.tree_button)
+        self.view_group.addButton(self.raw_button)
         self.list_button.clicked.connect(lambda: self.switch_view("list"))
         self.tree_button.clicked.connect(lambda: self.switch_view("tree"))
+        self.raw_button.clicked.connect(lambda: self.switch_view("raw"))
         view_row.addWidget(self.list_button)
         view_row.addWidget(self.tree_button)
+        view_row.addWidget(self.raw_button)
         view_row.addStretch(1)
         layout.addLayout(view_row, 0)
 
-        legend = QHBoxLayout()
+        legend_bar = QFrame(panel)
+        legend_bar.setObjectName("legendBar")
+        legend = QHBoxLayout(legend_bar)
+        ui_scale.set_margins(legend, 8, 4, 8, 4)
         ui_scale.set_spacing(legend, 10)
         for color, text in (
                 (Colors.RESOLVED_CONFLICT, t("shell.legend.wins")),
@@ -371,11 +385,11 @@ class ViewShellMixin:
                 (Colors.NO_CONFLICT_FILL, t("shell.legend.loaded")),
                 (Colors.DRAG_HIGHLIGHT, t("shell.legend.selected")),
                 (Colors.DISABLED, t("shell.legend.disabled"))):
-            item = self._legend_item(color, text, panel)
+            item = self._legend_item(color, text, legend_bar)
             self._legend_items.append(item)
             legend.addWidget(item)
         legend.addStretch(1)
-        layout.addLayout(legend, 0)
+        layout.addWidget(legend_bar, 0)
 
         self.view_stack = QStackedWidget(panel)
         self.list_widget = ModListWidget(accept_drops=True)
@@ -385,9 +399,16 @@ class ViewShellMixin:
                                                              self.list_widget))
         self.list_scroll = ModScrollArea(self.list_widget)
         self.list_scroll.stepRequested.connect(self._step_selection)
+        self.raw_widget = ModListWidget(accept_drops=True)
+        self.raw_widget.dropPaths.connect(self._on_paths_dropped)
+        self.raw_widget.reorderRequested.connect(
+            self._on_raw_reorder_requested)
+        self.raw_scroll = ModScrollArea(self.raw_widget)
+        self.raw_scroll.stepRequested.connect(self._step_selection)
         self.tree = ConflictTree(panel)
         self.view_stack.addWidget(self.list_scroll)
         self.view_stack.addWidget(self.tree)
+        self.view_stack.addWidget(self.raw_scroll)
         layout.addWidget(self.view_stack, 1)
 
         self.selection_bar = QFrame(panel)
@@ -533,6 +554,7 @@ class ViewShellMixin:
 
     def _build_bottom_bar(self):
         bar = QWidget(self.main_page)
+        bar.setObjectName("themeBottomBar")
         layout = QHBoxLayout(bar)
         ui_scale.set_margins(layout, 2, 2, 2, 0)
         ui_scale.set_spacing(layout, 6)

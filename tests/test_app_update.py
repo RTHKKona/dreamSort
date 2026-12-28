@@ -3,7 +3,6 @@ import hashlib
 import os
 import shutil
 import sys
-import tarfile
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -63,14 +62,20 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(asset["name"],
                          "dreamSort-v7.4.1-windows-x64.exe")
         assets = [
-            {"name": "dreamSort-v7.4.1-linux-x64.tar.gz", "url": "l"},
+            {"name": "dreamSort-v7.4.1-linux-x64", "url": "l"},
+            {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
             {"name": "dreamSort-v7.4.1-macos-x64.zip", "url": "m"},
         ]
         with patch.object(feed, "platform_key", return_value="linux-x64"), \
-                patch.object(feed, "_wanted_extension",
-                             return_value=".tar.gz"):
-            self.assertTrue(feed.pick_asset(assets)["name"].endswith(
-                "tar.gz"))
+                patch.object(feed, "_wanted_extension", return_value=""):
+            self.assertEqual(feed.pick_asset(assets)["name"],
+                             "dreamSort-v7.4.1-linux-x64")
+        with patch.object(feed, "platform_key", return_value="linux-x64"), \
+                patch.object(feed, "_wanted_extension", return_value=""):
+            self.assertIsNone(feed.pick_asset([
+                {"name": "dreamSort-v7.4.1-linux-x64.tar.gz", "url": "old"},
+                {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
+            ]))
         with patch.object(feed, "platform_key", return_value="macos-x64"), \
                 patch.object(feed, "_wanted_extension", return_value=".zip"):
             self.assertTrue(feed.pick_asset(assets)["name"].endswith(".zip"))
@@ -181,7 +186,7 @@ class DownloadTests(unittest.TestCase):
 
 
 class SwapTests(unittest.TestCase):
-    def test_helper_args_and_linux_extraction(self):
+    def test_helper_args_and_linux_raw_staging(self):
         exe = os.path.join(tempfile.gettempdir(), "dreamSort.exe")
         payload = os.path.join(tempfile.gettempdir(), "payload.exe")
         with patch.object(sys, "executable", exe):
@@ -196,15 +201,40 @@ class SwapTests(unittest.TestCase):
 
         temp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, temp, True)
-        archive_path = os.path.join(temp, "a.tar.gz")
-        with tarfile.open(archive_path, "w:gz") as archive:
-            binary = os.path.join(temp, "binary-src")
-            with open(binary, "wb") as handle:
-                handle.write(b"bin")
-            archive.add(binary, arcname="dreamSort-v7.4.1-linux-x64")
-        out = swap._extract_linux_binary(archive_path, temp)
-        self.assertTrue(os.path.exists(out))
-        self.assertTrue(os.access(out, os.X_OK))
+        payload_path = os.path.join(temp, "linux.bin")
+        with open(payload_path, "wb") as handle:
+            handle.write(b"\x7fELF" + b"bin")
+        target = os.path.join(temp, "dreamSort-linux-x64")
+        staged = swap._stage_linux_binary(payload_path, target)
+        self.assertTrue(staged.endswith(".download"))
+        with open(staged, "rb") as handle:
+            self.assertEqual(handle.read(), b"\x7fELFbin")
+        self.assertTrue(os.access(staged, os.X_OK))
+
+        bad = os.path.join(temp, "bad.bin")
+        with open(bad, "wb") as handle:
+            handle.write(b"not an elf")
+        with self.assertRaises(swap.UpdateSwapError):
+            swap._stage_linux_binary(bad, target)
+        self.assertFalse(os.path.exists(target + ".download"))
+
+    def test_apply_linux_replaces_binary_and_relaunches(self):
+        temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temp, True)
+        payload = os.path.join(temp, "linux-update")
+        with open(payload, "wb") as handle:
+            handle.write(b"\x7fELFnew-binary")
+        target = os.path.join(temp, "dreamSort")
+        with open(target, "wb") as handle:
+            handle.write(b"old")
+        with patch.object(swap, "target_path", return_value=target), \
+                patch.object(swap.os, "execv") as execv:
+            swap._apply_linux(payload)
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), b"\x7fELFnew-binary")
+        execv.assert_called_once_with(target, [target])
+        self.assertFalse(os.path.exists(payload))
+        self.assertFalse(os.path.exists(target + ".download"))
 
 
 class HelperArgsTests(unittest.TestCase):

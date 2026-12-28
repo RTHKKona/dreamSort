@@ -1,0 +1,312 @@
+# custom themes: discovery, schema, live theme application and menu
+
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QFrame, QLabel, QMainWindow, QPushButton, QVBoxLayout,
+    QWidget,
+)
+
+from dreamsort.constants import Colors
+from dreamsort.storage import config
+from dreamsort.ui import scale, theme, theme_store
+
+
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+class ThemeStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "themes")
+        os.makedirs(self.root)
+        self.env = patch.dict(os.environ,
+                              {"DREAMSORT_THEMES_DIR": self.root})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+
+    def write_json(self, relative, data):
+        path = os.path.join(self.root, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            if isinstance(data, str):
+                handle.write(data)
+            else:
+                json.dump(data, handle)
+        return path
+
+    def test_discovers_files_and_folders_and_skips_bad_json(self):
+        self.write_json("Night.json", {
+            "name": "Night",
+            "colors": {"window": "#123", "unknown_key": "#fff"},
+        })
+        self.write_json("Folder Theme/theme.json", {
+            "name": "Folder Theme",
+            "colors": {"text": "#ABCDEF"},
+        })
+        self.write_json("Broken.json", "{not json")
+        self.write_json("BadColor.json", {"colors": {"window": "red"}})
+        entries = theme_store.discover()
+        self.assertEqual([(e.id, e.name) for e in entries], [
+            ("Folder Theme/theme.json", "Folder Theme"),
+            ("Night.json", "Night"),
+        ])
+        night = theme_store.load_theme("Night.json")
+        self.assertEqual(night.colors, {"window": "#112233"})
+        folder = theme_store.load_theme("Folder Theme/theme.json")
+        self.assertEqual(folder.colors, {"text": "#abcdef"})
+
+    def test_rejects_unsafe_paths_and_invalid_fields(self):
+        with self.assertRaises(theme_store.ThemeError):
+            theme_store.load_theme("../outside.json")
+        with self.assertRaises(theme_store.ThemeError):
+            theme_store.load_theme("a/b/theme.json")
+        self.write_json("BadSize.json", {"font": {"size": 99}})
+        with self.assertRaises(theme_store.ThemeError):
+            theme_store.load_theme("BadSize.json")
+        self.write_json("BadMode.json", {
+            "background": {"image": "bg.png", "mode": "zoom"}})
+        with self.assertRaises(theme_store.ThemeError):
+            theme_store.load_theme("BadMode.json")
+        self.write_json("Escape.json", {
+            "background": {"image": "../outside.png"}})
+        with self.assertRaises(theme_store.ThemeError):
+            theme_store.load_theme("Escape.json")
+
+    def test_missing_background_image_keeps_theme_colors(self):
+        self.write_json("MissingBg.json", {
+            "name": "Missing BG",
+            "colors": {"window": "#010203"},
+            "background": {"image": "missing.png"},
+        })
+        spec = theme_store.load_theme("MissingBg.json")
+        self.assertEqual(spec.colors["window"], "#010203")
+        self.assertEqual(spec.background_image, "")
+
+    def test_ensure_dir_writes_edit_guide_without_overwriting_user_file(self):
+        root = os.path.join(self.tmp, "fresh-themes")
+        with patch.dict(os.environ, {"DREAMSORT_THEMES_DIR": root}):
+            result = theme_store.ensure_dir()
+            self.assertEqual(result, root)
+            guide = os.path.join(root, "README.txt")
+            with open(guide, encoding="utf-8") as handle:
+                text = handle.read()
+            for heading in ("colors", "font", "background", "cover", "overlay"):
+                self.assertIn(heading, text)
+            for token in theme_store.COLOR_TOKENS:
+                self.assertIn(token, text)
+            with open(guide, "w", encoding="utf-8") as handle:
+                handle.write("custom notes\n")
+            theme_store.ensure_dir()
+            with open(guide, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "custom notes\n")
+
+
+class ThemeApplyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = app()
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "themes")
+        self.folder = os.path.join(self.root, "Aurora")
+        os.makedirs(self.folder)
+        self.env = patch.dict(os.environ,
+                              {"DREAMSORT_THEMES_DIR": self.root})
+        self.env.start()
+        pix = QPixmap(32, 32)
+        pix.fill(QColor("#ff0000"))
+        pix.save(os.path.join(self.folder, "background.png"))
+
+    def tearDown(self):
+        theme.apply_theme(self.app, False, "")
+        self.env.stop()
+
+    def write_theme(self):
+        path = os.path.join(self.folder, "theme.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({
+                "name": "Aurora",
+                "colors": {
+                    "window": "#102030",
+                    "text": "#00ff00",
+                    "primary": "#112233",
+                    "success": "#00aa00",
+                    "disabled": "#222222",
+                },
+                "font": {
+                    "family": "Courier New",
+                    "monoFamily": "Lucida Console",
+                    "size": 12,
+                    "bold": True,
+                },
+                "background": {
+                    "image": "background.png",
+                    "mode": "stretch",
+                    "opacity": 1.0,
+                    "overlay": 0.0,
+                },
+            }, handle)
+        return path
+
+    def test_apply_colors_fonts_backdrop_and_high_contrast(self):
+        self.write_theme()
+        theme.apply_theme(self.app, False, "Aurora/theme.json")
+        self.assertEqual(theme.current_theme_id(), "Aurora/theme.json")
+        self.assertEqual(theme.current_theme_name(), "Aurora")
+        self.assertEqual(theme.token("window"), "#102030")
+        self.assertEqual(Colors.TEXT, "#00ff00")
+        self.assertEqual(Colors.PRIMARY, "#112233")
+        self.assertEqual(Colors.RESOLVED_CONFLICT, "#00aa00")
+        self.assertEqual(theme.font_family(), "Courier New")
+        self.assertEqual(theme.font_family(mono=True), "Lucida Console")
+        self.assertEqual(theme.font_size(), 12.0)
+        self.assertAlmostEqual(theme.font_scale(), 12.0 / 9.0)
+        self.assertTrue(theme.background_active())
+        qss = self.app.styleSheet()
+        self.assertIn("#102030", qss)
+        self.assertIn("QWidget#themeRoot", qss)
+        font = scale.make_font()
+        self.assertEqual(font.family(), "Courier New")
+        self.assertAlmostEqual(font.pointSizeF(), 12.0)
+        self.assertTrue(font.bold())
+        mono = scale.make_font(mono=True, size=9)
+        self.assertEqual(mono.family(), "Lucida Console")
+        self.assertAlmostEqual(mono.pointSizeF(), 12.0)
+
+        window = QMainWindow()
+        window.resize(240, 160)
+        host = QWidget()
+        host.setObjectName("themeRoot")
+        window.setCentralWidget(host)
+        layout = QVBoxLayout(host)
+        label = QLabel("Hello", host)
+        layout.addWidget(label)
+        layout.addWidget(QPushButton("Click", host))
+        window.show()
+        self.app.processEvents()
+        try:
+            image = window.grab().toImage()
+            self.assertEqual(image.pixelColor(2, 2).name(), "#ff0000")
+            self.assertEqual(label.font().family(), "Courier New")
+            self.assertAlmostEqual(label.font().pointSizeF(), 12.0)
+            self.assertTrue(label.font().bold())
+        finally:
+            window.hide()
+            window.deleteLater()
+            self.app.processEvents()
+
+        theme.apply_theme(self.app, True, "Aurora/theme.json")
+        self.assertTrue(theme.high_contrast())
+        self.assertFalse(theme.background_active())
+        self.assertEqual(theme.token("text"), "#ffffff")
+        self.assertEqual(Colors.TEXT, "#ffffff")
+        self.assertNotIn("QWidget#themeRoot", self.app.styleSheet())
+        theme.apply_theme(self.app, False, "Aurora/theme.json")
+        self.assertTrue(theme.background_active())
+        self.assertEqual(Colors.TEXT, "#00ff00")
+
+    def test_invalid_saved_theme_falls_back_to_default(self):
+        theme.apply_theme(self.app, False, "Missing/theme.json")
+        self.assertEqual(theme.current_theme_id(), "")
+        self.assertEqual(theme.token("window"), "#2b2b2b")
+        self.assertFalse(theme.background_active())
+
+    def test_legend_holder_stays_transparent_under_backdrop(self):
+        from dreamsort.ui.view.shell import ViewShellMixin
+        self.write_theme()
+        theme.apply_theme(self.app, False, "Aurora/theme.json")
+        holder = ViewShellMixin._legend_item(None, "#ff0000", "Wins", None)
+        try:
+            self.assertEqual(holder.objectName(), "legendItem")
+            self.assertIn("QWidget#legendItem { background: transparent; }",
+                          self.app.styleSheet())
+        finally:
+            holder.deleteLater()
+
+
+class ThemeMenuTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = app()
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = os.path.join(self.tmp, "themes")
+        os.makedirs(self.root)
+        with open(os.path.join(self.root, "Ocean.json"), "w",
+                  encoding="utf-8") as handle:
+            json.dump({"name": "Ocean", "colors": {"window": "#012345"}},
+                      handle)
+        self.path = os.path.join(self.tmp, "config.json")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({
+                "remember_mode": True,
+                "mode": "recomp",
+                "logging_enabled": False,
+                "theme": "Ocean.json",
+            }, handle)
+        self.old_path = config.config_path
+        config.config_path = lambda: self.path
+        self.env = patch.dict(os.environ,
+                              {"DREAMSORT_THEMES_DIR": self.root})
+        self.env.start()
+        theme.apply_theme(self.app, False, "Ocean.json")
+
+    def tearDown(self):
+        config.config_path = self.old_path
+        theme.apply_theme(self.app, False, "")
+        self.env.stop()
+
+    def test_view_theme_menu_lists_and_saves_theme(self):
+        from dreamsort.ui.main_window import MainWindow
+        window = MainWindow()
+        window.view.run_scan = lambda: None
+        window.show()
+        self.app.processEvents()
+        try:
+            legend_bar = window.view.findChild(QFrame, "legendBar")
+            self.assertIsNotNone(legend_bar)
+            self.assertEqual(
+                len(legend_bar.findChildren(QWidget, "legendItem")), 5)
+            self.assertIn("QFrame#legendBar", self.app.styleSheet())
+            labels = [a.text() for a in window.theme_menu.actions()
+                      if a.isCheckable()]
+            self.assertEqual(labels, ["Default", "Ocean"])
+            checked = [a for a in window.theme_menu.actions()
+                       if a.isCheckable() and a.isChecked()]
+            self.assertEqual([a.text() for a in checked], ["Ocean"])
+            default_action = next(
+                a for a in window.theme_menu.actions()
+                if a.isCheckable() and a.text() == "Default")
+            default_action.trigger()
+            self.app.processEvents()
+            self.assertEqual(theme.current_theme_id(), "")
+            self.assertEqual(theme.token("window"), "#2b2b2b")
+            self.assertEqual(window.view.theme, "")
+            with open(self.path, encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle).get("theme"), "")
+            window._refresh_theme_menu()
+            labels = [a.text() for a in window.theme_menu.actions()
+                      if a.isCheckable()]
+            self.assertEqual(labels, ["Default", "Ocean"])
+        finally:
+            window.view.shutdown(1000)
+            window.hide()
+            window.deleteLater()
+            self.app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

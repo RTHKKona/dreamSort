@@ -80,11 +80,15 @@ class ViewEmulatorListMixin:
             mods_section.body.add_row(row)
             self._register_row(row)
             self.mod_enabled[mod_name] = mod_is_on(mod_name)
-        if not romfs_mods:
+        original_ids = mods_section.body.order_ids()
+        ordered_ids = self._ensure_preset_folders(original_ids)
+        if not romfs_mods and ordered_ids is None:
             mods_section.body.add_item(
                 self._empty_label(i18n.t("shell.empty.mods_installed")))
         else:
-            self._render_folder_tree(mods_section.body)
+            self._render_folder_tree(mods_section.body, ordered_ids)
+        if ordered_ids is not None and ordered_ids != original_ids:
+            self._mark_unapplied()
 
         if special:
             # the header and the folder it points at are one row
@@ -121,6 +125,9 @@ class ViewEmulatorListMixin:
         if self.mode == "eden":
             self._populate_eden_cheats(analyzer, section_states)
 
+        self._populate_raw_list()
+        if ordered_ids is not None and ordered_ids != original_ids:
+            self._sync_raw_widget_order(ordered_ids)
         self._renumber_mod_rows()
         self._restore_list_view_state(view_state)
 
@@ -338,6 +345,10 @@ class ViewEmulatorListMixin:
         return None
 
     def _order_ids(self):
+        if self._raw_layout_active():
+            raw_ids = self._raw_order_ids()
+            if raw_ids:
+                return raw_ids
         return [row.mod_id for row in self._list_rows()]
 
     def _orderable_ids(self):
@@ -369,13 +380,7 @@ class ViewEmulatorListMixin:
             return False
         state = self._folder_state()
         if state["folders"]:
-            projected = mod_folders.project_flat_order(state, new_ids)
-            if projected is None:
-                self._status("Load order rules cross the current "
-                             "folders; move the affected mods into "
-                             "one folder.")
-                return False
-            return self._apply_flat_order(container, projected)
+            return self._apply_flat_order(container, new_ids)
         return container.reorder_to(new_ids)
 
     def _load_numbers(self):
@@ -477,6 +482,7 @@ class ViewEmulatorListMixin:
             if entry["kind"] == "folder":
                 item = ModFolderItem(entry["folder"], depth, entry["count"])
                 item.header.clicked.connect(self._on_folder_clicked)
+                item.header.toggleRequested.connect(self._on_folder_toggled)
                 item.header.renameRequested.connect(self._begin_folder_rename)
                 item.header.renameCommitted.connect(self._commit_folder_rename)
                 item.header.contextRequested.connect(self._on_folder_context_menu)
@@ -497,6 +503,21 @@ class ViewEmulatorListMixin:
                 if row is not None:
                     target.add_row(row)
                     row.show()
+        self._sync_folder_toggles(container)
+
+    def _sync_folder_toggles(self, container=None):
+        # folder ticks mirror their mods' enabled state
+        container = container if container is not None else self._reorder_container()
+        if container is None:
+            return
+        for item in container.findChildren(ModFolderItem):
+            rows = [row for row in item.body.row_widgets()
+                    if getattr(row, "checkbox", None) is not None]
+            total = len(rows)
+            enabled = sum(1 for row in rows
+                          if self._is_mod_enabled(row.mod_id))
+            item.header.set_folder_enabled(total > 0 and enabled == total,
+                                           0 < enabled < total)
 
     def _folder_item(self, folder_id):
         container = self._reorder_container()
@@ -515,6 +536,34 @@ class ViewEmulatorListMixin:
         mod_folders.set_collapsed(state, folder_id, not folder["collapsed"])
         self._save_folder_state(state)
         self._render_folder_tree(self._reorder_container())
+
+    def _on_folder_toggled(self, folder_id, checked):
+        container = self._reorder_container()
+        state = self._folder_state()
+        folder = mod_folders.find_folder(state, folder_id)
+        item = self._folder_item(folder_id)
+        if container is None or folder is None or item is None:
+            self._sync_folder_toggles(container)
+            return
+        mod_ids = []
+        for row in item.body.row_widgets():
+            if getattr(row, "checkbox", None) is None:
+                continue
+            if row.mod_id not in mod_ids:
+                mod_ids.append(row.mod_id)
+        if not mod_ids:
+            self._sync_folder_toggles(container)
+            self._status("Folder '%s' has no mods to toggle." % folder["name"])
+            return
+        for mod_id in mod_ids:
+            self._set_mod_enabled(mod_id, checked, emit=False)
+        order_adjusted = self._apply_manifest_load_order()
+        message = ("Folder '%s' %s (%d mod%s). Click 'Apply Changes' to save."
+                   % (folder["name"], "enabled" if checked else "disabled",
+                      len(mod_ids), "" if len(mod_ids) == 1 else "s"))
+        if order_adjusted:
+            message += "  Load order adjusted for manifest rules."
+        self._after_order_change(message)
 
     def _begin_folder_rename(self, folder_id):
         item = self._folder_item(folder_id)
@@ -753,7 +802,7 @@ class ViewEmulatorListMixin:
             % (mod_id, folder["name"]))
 
     def _apply_flat_order(self, container, new_ids):
-        # flat order from rules/profiles projected onto the folder tree
+        # flat order from rules/profiles/sort wins over folder grouping
         state = self._folder_state()
         current = container.order_ids()
         if not state["folders"]:
@@ -763,6 +812,8 @@ class ViewEmulatorListMixin:
                   + [mod_id for mod_id in current if mod_id not in set(new_ids)])
         projected = mod_folders.project_flat_order(state, wanted)
         if projected is None:
-            return False
+            if mod_folders.trim_to_flat_order(state, wanted):
+                self._save_folder_state(state)
+            projected = wanted
         self._render_folder_tree(container, projected)
-        return True
+        return container.order_ids() == wanted

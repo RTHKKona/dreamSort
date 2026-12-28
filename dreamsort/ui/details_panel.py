@@ -39,7 +39,8 @@ def blend(fore, back, alpha):
         for first, second in zip(channels(fore), channels(back)))
 
 
-PLACEHOLDER = blend(Colors.TEXT, Colors.WIDGET_BG, 0.62)
+def placeholder_colour():
+    return blend(Colors.TEXT, Colors.WIDGET_BG, 0.62)
 
 
 def tint(colour):
@@ -253,7 +254,7 @@ class Chip(QWidget):
         label = QLabel(text, self)
         label.setObjectName("sheetLabel")
         label.setStyleSheet("color: %s; background: transparent;" % colour)
-        label.setFont(ui_scale.make_font("Consolas", 10) if mono else label.font())
+        label.setFont(ui_scale.make_font(size=10, mono=True) if mono else label.font())
         box.addWidget(label, 0, Qt.AlignVCenter)
         if height is None:
             height = ui_scale.px(CHIP)
@@ -295,10 +296,7 @@ class FieldCell(QWidget):
         self.label = QLabel(self)
         self.label.setObjectName("sheetLabel")
         if mono:
-            font = QFont("Consolas")
-            font.setStyleHint(QFont.Monospace)
-            font.setPointSizeF(ui_scale.pt(10))
-            self.label.setFont(font)
+            self.label.setFont(ui_scale.make_font(size=10, mono=True))
         self.label.setTextFormat(Qt.PlainText)
         self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.label.setWordWrap(wrap and not elide)
@@ -800,10 +798,7 @@ class DetailsPanel(QFrame):
         if color:
             label.setStyleSheet("color: %s; background: transparent;" % color)
         if mono:
-            font = QFont("Consolas")
-            font.setStyleHint(QFont.Monospace)
-            font.setPointSizeF(ui_scale.pt(10))
-            label.setFont(font)
+            label.setFont(ui_scale.make_font(size=10, mono=True))
         if bold:
             font = label.font()
             font.setBold(True)
@@ -973,10 +968,7 @@ class DetailsPanel(QFrame):
 
     def code_area(self, content, *, editable=False, height=None):
         editor = QPlainTextEdit(self._body)
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
-        font.setPointSizeF(ui_scale.pt(10))
-        editor.setFont(font)
+        editor.setFont(ui_scale.make_font(size=10, mono=True))
         editor.setPlainText(content)
         editor.setReadOnly(not editable)
         editor.setLineWrapMode(QPlainTextEdit.WidgetWidth)
@@ -1024,11 +1016,8 @@ class DetailsPanel(QFrame):
         label.setTextFormat(Qt.PlainText)
         if role:
             label.setProperty("role", role)
-        font = QFont("Consolas") if mono else label.font()
-        if mono:
-            font.setStyleHint(QFont.Monospace)
-            # match the default line height so mono rows are not squished
-            font.setPointSizeF(ui_scale.pt(10))
+        font = (ui_scale.make_font(size=10, mono=True)
+                if mono else label.font())
         if bold:
             font.setBold(True)
         if italic:
@@ -1223,7 +1212,7 @@ class DetailsPanel(QFrame):
             wrap=True, tooltip=opts.get("tooltip", ""), parent=parent)
         if opts.get("placeholder"):
             cell.label.setStyleSheet(
-                "color: %s; background: transparent;" % PLACEHOLDER)
+                "color: %s; background: transparent;" % placeholder_colour())
         elif not opts.get("color"):
             cell.label.setProperty("role", "value")
         return cell, ui_scale.px(ACTION), 0

@@ -6,21 +6,21 @@
 from .. import i18n
 from ..constants import Colors
 
-# code -> (translation id, colour)
+# code -> (translation id, colour attribute on Colors)
 _TABLE = {
-    0: ("0", Colors.TEXT_MUTED),
-    20: ("20", Colors.CONFLICT),
-    21: ("21", Colors.CONFLICT),
-    22: ("22", Colors.CONFLICT),
-    23: ("23", Colors.CONFLICT),
-    24: ("24", Colors.CONFLICT),
-    30: ("30", Colors.CONFLICT),
-    31: ("31", Colors.TEXT_MUTED),
-    1: ("1", Colors.DRAG_HIGHLIGHT),
-    3: ("3", Colors.CONFLICT),
+    0: ("0", "TEXT_MUTED"),
+    20: ("20", "CONFLICT"),
+    21: ("21", "CONFLICT"),
+    22: ("22", "CONFLICT"),
+    23: ("23", "CONFLICT"),
+    24: ("24", "CONFLICT"),
+    30: ("30", "CONFLICT"),
+    31: ("31", "TEXT_MUTED"),
+    1: ("1", "DRAG_HIGHLIGHT"),
+    3: ("3", "CONFLICT"),
 }
 
-_UNKNOWN = ("unknown", Colors.CONFLICT)
+_UNKNOWN = ("unknown", "CONFLICT")
 
 
 def label(code):
@@ -32,10 +32,10 @@ def label(code):
 
 def describe(code):
     # localized title, colour, meaning for any code
-    key, colour = _TABLE.get(code, _UNKNOWN)
+    key, colour_name = _TABLE.get(code, _UNKNOWN)
     return (
         i18n.t("exit.%s.title" % key),
-        colour,
+        getattr(Colors, colour_name),
         i18n.t("exit.%s.meaning" % key),
     )
 

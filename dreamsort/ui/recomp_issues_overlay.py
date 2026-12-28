@@ -253,10 +253,7 @@ QFrame#recompFindingRule {
             raw.setTextFormat(Qt.PlainText)
             raw.setFocusPolicy(Qt.NoFocus)
             raw.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            raw_font = QFont("Consolas")
-            raw_font.setStyleHint(QFont.Monospace)
-            raw_font.setPointSizeF(ui_scale.pt(8))
-            raw.setFont(raw_font)
+            raw.setFont(ui_scale.make_font(size=8, mono=True))
             ui_scale.set_margins(raw, 11, 0, 0, 0)
             layout.addWidget(raw)
 
@@ -439,7 +436,8 @@ QFrame#recompFindingRule {
             painter.drawPixmap(self.rect(), self._background)
         else:
             painter.fillRect(self.rect(), QColor(theme.token("window")))
-        scrim = QColor(0, 0, 0, 185 if theme.high_contrast() else 155)
+        scrim = QColor(theme.token("overlay"))
+        scrim.setAlpha(185 if theme.high_contrast() else 155)
         painter.fillRect(self.rect(), scrim)
         painter.end()
 

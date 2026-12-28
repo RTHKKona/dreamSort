@@ -1,113 +1,17 @@
 # theme
 
+import os
 import sys
 from string import Template
 
-from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QGuiApplication, QFont
+from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QPainter, QPixmap
+from PySide6.QtWidgets import QDialog, QMainWindow
 
-from ..constants import Colors
+from . import theme_store
 
-# every colour the stylesheet uses; high contrast overrides the same names
-DEFAULT_TOKENS = {
-    "window": "#2b2b2b",
-    "card": "#3c3c3c",
-    "cardBorder": "#555555",
-    "rowBg": "#363636",
-    "rowHover": "#3c3c3c",
-    "surface": "#363636",
-    "surfaceHover": "#424242",
-    "surfacePressed": "#2f2f2f",
-    "chipBg": "#363636",
-    "border": "#5f5f5f",
-    "borderHover": "#8a8a8a",
-    "controlBorder": "1px",
-    "text": "#ffebcd",
-    "valueText": "#ffebcd",
-    "keyText": "#e6ddcf",
-    "sectionText": "#d2c9bb",
-    "textMuted": "#b3a998",
-    "textDisabled": "#a99f8d",
-    "rowRule": "#4a4a4a",
-    "sectionRule": "#7a7a7a",
-    "divider": "#505050",
-    "focus": "#ffd54a",
-    "inputFocus": "#9a9a9a",
-    "primary": "#ffebcd",
-    "primaryHover": "#e3cdb0",
-    "primaryPressed": "#cfb99c",
-    "primaryText": "#1a1a1a",
-    "accent": "#ffb74d",
-    "selectedRow": "#5a5233",
-    "selectedBorder": "#d1b66b",
-    "selectedBar": "#d1b66b",
-    "menuBg": "#363636",
-    "menuHover": "#5c5c5c",
-    "tooltipBg": "#1f1f1f",
-    "tooltipText": "#ffebcd",
-    "tooltipBorder": "#6e6e6e",
-    "splitter": "#454545",
-    "splitterHover": "#5a5a5a",
-    "scrollHandle": "#454545",
-    "scrollHover": "#5a5a5a",
-    "headerBg": "#4c4c4c",
-    "treeBg": "#3c3c3c",
-    "treeSelect": "#636363",
-    "sectionRowBg": "#3c3c3c",
-    "sectionRowBorder": "#454545",
-    "link": "#c6dcf1",
-    "noConflict": Colors.NO_CONFLICT_FILL,
-    "engineModule": Colors.ENGINE_MODULE,
-}
-
-HIGH_CONTRAST_TOKENS = {
-    "window": "#000000",
-    "card": "#121212",
-    "cardBorder": "#bdbdbd",
-    "rowBg": "#121212",
-    "rowHover": "#2a2a2a",
-    "surface": "#121212",
-    "surfaceHover": "#2e2e2e",
-    "surfacePressed": "#000000",
-    "chipBg": "#2a2a2a",
-    "border": "#bdbdbd",
-    "borderHover": "#ffffff",
-    "controlBorder": "2px",
-    "text": "#ffffff",
-    "valueText": "#ededed",
-    "keyText": "#ffffff",
-    "sectionText": "#ffffff",
-    "textMuted": "#c8c8c8",
-    "textDisabled": "#c8c8c8",
-    "rowRule": "#9a9a9a",
-    "sectionRule": "#ffffff",
-    "divider": "#9a9a9a",
-    "focus": "#ffd54a",
-    "inputFocus": "#ffd54a",
-    "primary": "#ffd08a",
-    "primaryHover": "#ffdfae",
-    "primaryPressed": "#f0b86a",
-    "primaryText": "#000000",
-    "accent": "#ffd54a",
-    "selectedRow": "#2a2a2a",
-    "selectedBorder": "#ffffff",
-    "selectedBar": "#ffd08a",
-    "menuBg": "#121212",
-    "menuHover": "#3a3a3a",
-    "tooltipBg": "#000000",
-    "tooltipText": "#ffffff",
-    "tooltipBorder": "#bdbdbd",
-    "splitter": "#9a9a9a",
-    "splitterHover": "#ffffff",
-    "scrollHandle": "#bdbdbd",
-    "scrollHover": "#ffffff",
-    "headerBg": "#2a2a2a",
-    "treeBg": "#121212",
-    "treeSelect": "#3a3a3a",
-    "sectionRowBg": "#2a2a2a",
-    "sectionRowBorder": "#bdbdbd",
-    "link": "#ffffff",
-}
+DEFAULT_TOKENS = theme_store.DEFAULT_TOKENS
+HIGH_CONTRAST_TOKENS = theme_store.HIGH_CONTRAST_TOKENS
 
 # padding that keeps a control the same size under its 1px and 2px borders
 PAD = "4px 10px"
@@ -133,7 +37,14 @@ QFrame#listPanel, QFrame#detailsPanel, QFrame#modContainer {
 QFrame#detailsPanelInner { background: $window; }
 
 /* download strip sits on the page background */
-QWidget#downloadStripHolder { background: transparent; }
+QWidget#downloadStripHolder, QWidget#legendItem { background: transparent; }
+
+/* legend sits in one control bar so it stays readable over backdrops */
+QFrame#legendBar {
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: 6px;
+}
 
 /* ---- column headings ---- */
 QLabel#panelHeader {
@@ -150,22 +61,22 @@ QFrame#modRow {
     border-radius: 8px;
 }
 QFrame#modRow:hover { background: $rowHover; }
-QFrame#modRow[conflictState="winner"]  { border-color: #86b894; }
-QFrame#modRow[conflictState="loser"]   { border-color: #cf8a8a; }
+QFrame#modRow[conflictState="winner"]  { border-color: $success; }
+QFrame#modRow[conflictState="loser"]   { border-color: $error; }
 QFrame#modRow[conflictState="none"]    { border-color: $noConflict; }
-QFrame#modRow[conflictState="disabled"]{ border-color: #6e6e6e; }
-QFrame#modRow[variant="cheat"]   { border-color: #a8814f; }
+QFrame#modRow[conflictState="disabled"]{ border-color: $disabled; }
+QFrame#modRow[variant="cheat"]   { border-color: $cheatBorder; }
 QFrame#modRow[variant="module"] { border-color: $engineModule; }
-QFrame#modRow[variant="module"][conflictState="disabled"] { border-color: #6e6e6e; }
+QFrame#modRow[variant="module"][conflictState="disabled"] { border-color: $disabled; }
 /* group header row: sits in the list like a row, not a label */
 QFrame#modRow[variant="section"] {
     background: $sectionRowBg;
     border: 2px solid $sectionRowBorder;
     border-radius: 8px;
 }
-QFrame#modRow[variant="section"]:hover { background: #454545; }
+QFrame#modRow[variant="section"]:hover { background: $sectionRowHover; }
 QFrame#modRow[variant="section"] QLabel#modName {
-    color: #d4a26a;
+    color: $cheat;
     font-weight: bold;
 }
 QFrame#modRow[selected="true"] {
@@ -178,10 +89,10 @@ QFrame#modRow[variant="child"] {
     border: none;
     border-radius: 0;
 }
-QFrame#modRow[variant="child"]:hover { background: #323232; }
-QFrame#modRow[variant="child"][selected="true"] { background: #323232; }
+QFrame#modRow[variant="child"]:hover { background: $rowChildHover; }
+QFrame#modRow[variant="child"][selected="true"] { background: $rowChildHover; }
 QFrame#modRow[variant="child"][selected="true"] QLabel#modName {
-    color: #d1b66b;
+    color: $selectedBorder;
     font-weight: bold;
 }
 /* source row stays in place as a muted dashed placeholder while dragging */
@@ -202,7 +113,7 @@ QFrame#folderRow {
     border: 2px solid $sectionRowBorder;
     border-radius: 8px;
 }
-QFrame#folderRow:hover { background: #424242; }
+QFrame#folderRow:hover { background: $surfaceHover; }
 QFrame#folderRow[dropTarget="true"] {
     background: $selectedRow;
     border-color: $selectedBorder;
@@ -224,33 +135,33 @@ QFrame#fileRow {
     background: transparent;
     border: none;
 }
-QFrame#fileRow:hover { background: #323232; }
+QFrame#fileRow:hover { background: $rowChildHover; }
 QLabel#fileName { background: transparent; }
 QLabel#modName {background: transparent;}
 QFrame#fileRow[selected="true"] QLabel#fileName {
-    color: #d1b66b;
+    color: $selectedBorder;
     font-weight: bold;
 }
-QFrame#fileRow[active="false"] QLabel#fileName { color: #6e6e6e; }
-QFrame#fileRow[missing="true"] QLabel#fileName { color: #6e6e6e; }
+QFrame#fileRow[active="false"] QLabel#fileName { color: $disabled; }
+QFrame#fileRow[missing="true"] QLabel#fileName { color: $disabled; }
 
 QLabel#chip {
     padding: 1px 6px;
     border-radius: 6px;
     font-size: 10px;
     font-weight: bold;
-    color: #1a1a1a;
-    background: #b0a898;
+    color: $chipText;
+    background: $chip;
 }
-QLabel#chip[kind="romfs"] { background: #86b9d8; color: #14222b; }
-QLabel#chip[kind="exefs"] { background: #d9b27a; color: #241a0c; }
-QLabel#chip[kind="forge"] { background: #b9a0c4; color: #1f1626; }
-QLabel#chip[kind="module"] { background: #74c8c2; color: #0e2422; }
-QLabel#chip[kind="arc"]   { background: #8fbf96; color: #102014; }
-QLabel#chip[kind="muted"] { background: #9a9488; color: #1a1a1a; }
-QLabel#chip[kind="update"] { background: #d9c27a; color: #201a0a; }
-QLabel#chip[kind="choice"] { background: #b5c79a; color: #1a2010; }
-QLabel#chip[kind="none"]  { background: $noConflict; color: #141a21; }
+QLabel#chip[kind="romfs"] { background: $chipRomfs; color: $chipRomfsText; }
+QLabel#chip[kind="exefs"] { background: $chipExefs; color: $chipExefsText; }
+QLabel#chip[kind="forge"] { background: $chipForge; color: $chipForgeText; }
+QLabel#chip[kind="module"] { background: $chipModule; color: $chipModuleText; }
+QLabel#chip[kind="arc"]   { background: $chipArc; color: $chipArcText; }
+QLabel#chip[kind="muted"] { background: $chipMuted; color: $chipMutedText; }
+QLabel#chip[kind="update"] { background: $chipUpdate; color: $chipUpdateText; }
+QLabel#chip[kind="choice"] { background: $chipChoice; color: $chipChoiceText; }
+QLabel#chip[kind="none"]  { background: $noConflict; color: $chipNoneText; }
 
 QLabel#dragHandle {
     color: $text;
@@ -262,7 +173,7 @@ QLabel#dragHandle {
 /* ---- list group header ---- */
 QLabel#listHeader {
     background: $sectionRowBg;
-    color: #d4a26a;
+    color: $cheat;
     border: 2px solid $sectionRowBorder;
     border-radius: 8px;
     padding: 4px 8px;
@@ -346,7 +257,7 @@ QLineEdit, QComboBox, QPlainTextEdit, QTextEdit {
     border: $controlBorder solid $border;
     border-radius: 6px;
     padding: $inputPad;
-    selection-background-color: #636363;
+    selection-background-color: $treeSelect;
 }
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus {
     border-color: $inputFocus;
@@ -367,10 +278,10 @@ QCheckBox::indicator {
     background: $surface;
 }
 QCheckBox::indicator:checked {
-    background: #86b894;
-    border-color: #86b894;
+    background: $success;
+    border-color: $success;
 }
-QCheckBox::indicator:disabled { background: #2f2f2f; border-color: #3a3a3a; }
+QCheckBox::indicator:disabled { background: $surfacePressed; border-color: $checkboxDisabledBorder; }
 
 /* ---- splitter / scrolling ---- */
 QSplitter::handle          { background: $splitter; }
@@ -420,24 +331,24 @@ QLabel[role="section"] { color: $sectionText; font-weight: bold; }
 
 /* ---- selection bar / banner ---- */
 QFrame#selectionBar { background: $selectedBar; border-radius: 6px; }
-QLabel#selectionLabel { color: #1a1a1a; font-weight: bold; background: transparent; }
+QLabel#selectionLabel { color: $primaryText; font-weight: bold; background: transparent; }
 QLabel#warningBanner {
     background: $surface;
-    color: #cf8a8a;
+    color: $error;
     border-radius: 6px;
     padding: 4px 8px;
     font-weight: bold;
 }
 QLabel#versionBanner {
     background: $surface;
-    color: #d1b66b;
+    color: $selectedBorder;
     border-radius: 6px;
     padding: 4px 8px;
     font-weight: bold;
 }
 QLabel#packBanner {
     background: $surface;
-    color: #d4a26a;
+    color: $cheat;
     border-radius: 6px;
     padding: 4px 8px;
     font-weight: bold;
@@ -473,7 +384,7 @@ QHeaderView::section {
 }
 
 /* ---- progress overlay ---- */
-QFrame#progressOverlay { background: #000000; }
+QFrame#progressOverlay { background: $overlay; }
 QFrame#progressCard { background: $window; border: 1px solid $cardBorder; border-radius: 8px; }
 QProgressBar {
     background: $card;
@@ -481,9 +392,9 @@ QProgressBar {
     border-radius: 6px;
     height: 14px;
     text-align: center;
-    color: #1a1a1a;
+    color: $primaryText;
 }
-QProgressBar::chunk { background: #86b894; border-radius: 6px; }
+QProgressBar::chunk { background: $success; border-radius: 6px; }
 
 /* ---- load-order number gutter: 1 loads first ---- */
 QLabel#modIndex {
@@ -538,8 +449,28 @@ QLabel#warningBanner, QLabel#versionBanner, QLabel#packBanner {
 }
 """)
 
+# only while a background image is active; panels go transparent so the image shows through
+BACKDROP_QSS = """
+QMainWindow, QDialog { background: transparent; }
+QMenuBar { background: transparent; }
+QWidget#themeRoot, QWidget#themeView, QStackedWidget#themeStack,
+QStackedWidget, QWidget#themePage, QWidget#themeTopBar, QWidget#themeBottomBar,
+QSplitter, QFrame#listPanel, QFrame#detailsPanel, QWidget#modContainer,
+QFrame#detailsPanelInner, QScrollArea > QWidget#qt_scrollarea_viewport {
+    background: transparent;
+}
+QMainWindow QLabel, QDialog QLabel { background: transparent; }
+"""
+
 _tokens = dict(DEFAULT_TOKENS)
 _high_contrast = False
+_theme_id = ""
+_theme_spec = theme_store.default_spec()
+_backdrop_pixmap = None
+_backdrop_mode = "cover"
+_backdrop_opacity = 1.0
+_backdrop_overlay = theme_store.DEFAULT_OVERLAY
+_backdrop_filter = None
 
 
 def tokens():
@@ -556,7 +487,49 @@ def high_contrast():
     return _high_contrast
 
 
-def build_qss(values, hc=False, scale_factor=1.0):
+def current_theme_id():
+    return _theme_id
+
+
+def current_theme_name():
+    return _theme_spec.name
+
+
+def font_size():
+    return _theme_spec.font_size
+
+
+def font_scale():
+    return _theme_spec.font_size / theme_store.DEFAULT_FONT_SIZE
+
+
+def font_bold():
+    return _theme_spec.font_bold
+
+
+def font_family(mono=False):
+    if mono:
+        return _theme_spec.mono_family or theme_store.DEFAULT_MONO_FAMILY
+    return _theme_spec.font_family
+
+
+def background_active():
+    return _backdrop_pixmap is not None and not _high_contrast
+
+
+def available_themes():
+    return theme_store.discover()
+
+
+def themes_dir(create=False):
+    return theme_store.themes_dir(create=create)
+
+
+def ensure_themes_dir():
+    return theme_store.ensure_dir()
+
+
+def build_qss(values, hc=False, scale_factor=1.0, backdrop=False):
     # the stylesheet for one theme
     from . import scale as ui_scale
     pad = dict(values)
@@ -568,7 +541,115 @@ def build_qss(values, hc=False, scale_factor=1.0):
     qss = QSS.substitute(**pad)
     if hc:
         qss += HIGH_CONTRAST_QSS.substitute(**pad)
+    if backdrop:
+        qss += BACKDROP_QSS
     return ui_scale.scale_qss(qss, scale_factor)
+
+
+def _paint_backdrop(widget):
+    pix = _backdrop_pixmap
+    if pix is None or pix.isNull():
+        return
+    rect = widget.rect()
+    if rect.isEmpty():
+        return
+    painter = QPainter(widget)
+    if not painter.isActive():
+        return
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.fillRect(rect, QColor(token("window")))
+    width = max(1, rect.width())
+    height = max(1, rect.height())
+    pw = max(1, pix.width())
+    ph = max(1, pix.height())
+    mode = _backdrop_mode
+    if mode == "tile":
+        painter.setOpacity(_backdrop_opacity)
+        painter.drawTiledPixmap(rect, pix)
+    elif mode == "center":
+        x = rect.x() + (width - pw) / 2.0
+        y = rect.y() + (height - ph) / 2.0
+        painter.setOpacity(_backdrop_opacity)
+        painter.drawPixmap(QRectF(x, y, pw, ph), pix, QRectF(pix.rect()))
+    elif mode == "stretch":
+        painter.setOpacity(_backdrop_opacity)
+        painter.drawPixmap(QRectF(rect), pix, QRectF(pix.rect()))
+    elif mode == "contain":
+        scale = min(width / pw, height / ph)
+        dw, dh = pw * scale, ph * scale
+        x = rect.x() + (width - dw) / 2.0
+        y = rect.y() + (height - dh) / 2.0
+        painter.setOpacity(_backdrop_opacity)
+        painter.drawPixmap(QRectF(x, y, dw, dh), pix, QRectF(pix.rect()))
+    else:
+        scale = max(width / pw, height / ph)
+        src_w = min(pw, width / scale)
+        src_h = min(ph, height / scale)
+        src = QRectF((pw - src_w) / 2.0, (ph - src_h) / 2.0,
+                     src_w, src_h)
+        painter.setOpacity(_backdrop_opacity)
+        painter.drawPixmap(QRectF(rect), pix, src)
+    painter.setOpacity(1.0)
+    if _backdrop_overlay > 0:
+        veil = QColor(token("window"))
+        veil.setAlphaF(_backdrop_overlay)
+        painter.fillRect(rect, veil)
+    painter.end()
+
+
+class _BackdropFilter(QObject):
+    # paints the theme image behind transparent top-level window panels
+    def eventFilter(self, watched, event):
+        if (_backdrop_pixmap is not None and event.type() == QEvent.Paint
+                and isinstance(watched, (QMainWindow, QDialog))
+                and watched.isWindow()):
+            try:
+                _paint_backdrop(watched)
+            except RuntimeError:
+                pass
+        return False
+
+
+def _repair_widget_fonts(app, old_spec, old_app_family, new_spec):
+    # update fonts that widgets copied explicitly before a theme change
+    new_ui = app.font().family()
+    old_ui = old_spec.font_family or old_app_family
+    old_mono = old_spec.mono_family or theme_store.DEFAULT_MONO_FAMILY
+    new_mono = new_spec.mono_family or theme_store.DEFAULT_MONO_FAMILY
+    ratio = (new_spec.font_size / old_spec.font_size
+             if old_spec.font_size else 1.0)
+    try:
+        widgets = app.allWidgets()
+    except RuntimeError:
+        return
+    for widget in widgets:
+        try:
+            font = widget.font()
+        except RuntimeError:
+            continue
+        family = font.family()
+        target = ""
+        if family == old_mono and new_mono != family:
+            target = new_mono
+        elif family == old_ui and new_ui != family:
+            target = new_ui
+        changed = False
+        if target:
+            font.setFamily(target)
+            changed = True
+        point = font.pointSizeF()
+        if abs(ratio - 1.0) > 1e-6 and point > 0:
+            font.setPointSizeF(max(1.0, point * ratio))
+            changed = True
+        if old_spec.font_bold != new_spec.font_bold:
+            if family in (old_ui, old_mono) and font.bold() != new_spec.font_bold:
+                font.setBold(new_spec.font_bold)
+                changed = True
+        if changed:
+            try:
+                widget.setFont(font)
+            except RuntimeError:
+                pass
 
 
 class _KeyboardFocus(QObject):
@@ -643,21 +724,69 @@ def configure_high_dpi():
     )
 
 
-def apply_theme(app, hc=False):
+def apply_theme(app, hc=False, theme_id=None):
     # install the font and stylesheet; safe to call again for a theme change
-    global _tokens, _high_contrast, _focus_filter
+    global _tokens, _high_contrast, _focus_filter, _backdrop_filter
+    global _theme_id, _theme_spec, _backdrop_pixmap, _backdrop_mode
+    global _backdrop_opacity, _backdrop_overlay
+    requested = _theme_id if theme_id is None else str(theme_id or "")
+    try:
+        spec = theme_store.load_theme(requested)
+    except theme_store.ThemeError as exc:
+        try:
+            from .. import app_logging
+            app_logging.warning("Theme %r could not be loaded: %s",
+                                requested, exc)
+        except Exception:
+            pass
+        spec = theme_store.default_spec()
+    old_spec = _theme_spec
+    old_app_family = app.font().family()
+    _theme_spec = spec
+    _theme_id = spec.id
     _high_contrast = bool(hc)
     _tokens = dict(DEFAULT_TOKENS)
+    _tokens.update(spec.colors)
     if _high_contrast:
         _tokens.update(HIGH_CONTRAST_TOKENS)
+    _backdrop_pixmap = None
+    _backdrop_mode = spec.background_mode
+    _backdrop_opacity = spec.background_opacity
+    _backdrop_overlay = spec.background_overlay
+    if spec.background_image and not _high_contrast:
+        pix = QPixmap(spec.background_image)
+        if pix.isNull():
+            try:
+                from .. import app_logging
+                app_logging.warning("Theme background image could not be read: %s",
+                                    spec.background_image)
+            except Exception:
+                pass
+        else:
+            _backdrop_pixmap = pix
     from . import scale as ui_scale
     font = QFont()
-    font.setPointSizeF(ui_scale.pt(ui_scale.BASE_FONT_PT))
+    if spec.font_family:
+        font.setFamily(spec.font_family)
+    font.setPointSizeF(ui_scale.pt(spec.font_size))
+    if spec.font_bold:
+        font.setBold(True)
     app.setFont(font)
+    _repair_widget_fonts(app, old_spec, old_app_family, spec)
     app.setStyle("Fusion")
-    app.setStyleSheet(build_qss(_tokens, _high_contrast, ui_scale.factor()))
+    app.setStyleSheet(build_qss(
+        _tokens, _high_contrast, ui_scale.factor(),
+        backdrop=_backdrop_pixmap is not None))
     if _focus_filter is None:
         _focus_filter = _KeyboardFocus(app)
         app.installEventFilter(_focus_filter)
+    if _backdrop_filter is None:
+        _backdrop_filter = _BackdropFilter(app)
+        app.installEventFilter(_backdrop_filter)
     from . import icons
     icons.refresh_icons()
+    for widget in app.topLevelWidgets():
+        try:
+            widget.update()
+        except RuntimeError:
+            pass

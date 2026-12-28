@@ -69,6 +69,18 @@ class CheckMark(QAbstractButton):
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         self.setMouseTracking(True)
+        self._partial = False
+
+    def set_partial(self, partial):
+        # mixed state: filled box with a dash instead of a tick
+        partial = bool(partial)
+        if self._partial == partial:
+            return
+        self._partial = partial
+        self.update()
+
+    def is_partial(self):
+        return self._partial
 
     def enterEvent(self, event):
         self.update()
@@ -84,7 +96,8 @@ class CheckMark(QAbstractButton):
         box = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         on = self.isChecked()
         live = self.isEnabled()
-        if on:
+        partial = self._partial
+        if on or partial:
             fill = QColor(Colors.PRIMARY if live else Colors.DISABLED)
             painter.setPen(Qt.NoPen)
             painter.setBrush(fill)
@@ -93,6 +106,10 @@ class CheckMark(QAbstractButton):
             pen.setWidthF(1.6)
             painter.setPen(pen)
             width, height = float(self.width()), float(self.height())
+            if partial:
+                painter.drawLine(QPointF(width * 0.28, height * 0.52),
+                                 QPointF(width * 0.72, height * 0.52))
+                return
             painter.drawLine(QPointF(width * 0.28, height * 0.52),
                              QPointF(width * 0.45, height * 0.68))
             painter.drawLine(QPointF(width * 0.45, height * 0.68),
@@ -441,11 +458,11 @@ class FileRow(QFrame):
         self.label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         if muted:
-            self.label.setStyleSheet("color: #6e6e6e;")
+            self.label.setStyleSheet("color: %s;" % token("disabled"))
         layout.addWidget(self.label, 1)
 
         self.note = QLabel("", self)
-        self.note.setStyleSheet("color: #6e6e6e;")
+        self.note.setStyleSheet("color: %s;" % token("disabled"))
         self.note.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.note.hide()
         layout.addWidget(self.note, 0)

@@ -165,12 +165,20 @@ def set_handle_width(splitter, width):
 
 
 def make_font(family=None, size=BASE_FONT_PT, bold=None, mono=False):
-    font = QFont(family or ("Consolas" if mono else QApplication.font().family()))
+    from . import theme
+    if family is None:
+        if mono:
+            family = theme.font_family(mono=True) or "Consolas"
+        else:
+            family = theme.font_family() or QApplication.font().family()
+    font = QFont(family)
     if mono:
         font.setStyleHint(QFont.Monospace)
-    font.setPointSizeF(pt(size))
+    font.setPointSizeF(pt(size * theme.font_scale()))
     if bold is not None:
         font.setBold(bool(bold))
+    elif theme.font_bold():
+        font.setBold(True)
     return font
 
 
@@ -272,9 +280,6 @@ def apply_scale(percent, app=None, on_done=None):
         except Exception:
             _records.pop(key, None)
     if app is not None:
-        font = QFont()
-        font.setPointSizeF(pt(BASE_FONT_PT))
-        app.setFont(font)
         from . import theme
         theme.apply_theme(app, theme.high_contrast())
         for widget in app.allWidgets():

@@ -10,42 +10,47 @@ class ViewTogglingMixin:
         order_index = {name: i for i, name in enumerate(order)}
         later_wins = self._conflict_later_wins()
         conflicts = getattr(self.emulator, "conflicts", {}) or {}
-        for mod_id, row in list(self.mod_rows.items()):
+        for mod_id in list(self.mod_rows):
+            rows = self._rows_for(mod_id)
             if mod_id in self.selected_mods:
-                row.set_selected(True)
+                for row in rows:
+                    row.set_selected(True)
                 continue
-            if row.checkbox is None:
-                row.set_conflict_state("none")
+            primary = self.mod_rows[mod_id]
+            if primary.checkbox is None:
+                primary.set_conflict_state("none")
                 continue
             if not self.mod_enabled.get(mod_id, True):
-                row.set_conflict_state("disabled")
-                continue
-
-            # one vote per contested path
-            wins = 0
-            losses = 0
-            for rivals in conflicts.get(mod_id, {}).values():
-                contenders = [
-                    name for name in [mod_id] + list(rivals)
-                    if name == mod_id or self.mod_enabled.get(name, True)
-                ]
-                contenders = [name for name in contenders
-                              if name in order_index]
-                if len(contenders) < 2:
-                    continue
-                pick = max if later_wins else min
-                holder = pick(contenders, key=lambda name: order_index[name])
-                if holder == mod_id:
-                    wins += 1
-                else:
-                    losses += 1
-
-            if losses and wins <= losses:
-                row.set_conflict_state("loser")
-            elif wins:
-                row.set_conflict_state("winner")
+                state = "disabled"
             else:
-                row.set_conflict_state("none")
+                # one vote per contested path
+                wins = 0
+                losses = 0
+                for rivals in conflicts.get(mod_id, {}).values():
+                    contenders = [
+                        name for name in [mod_id] + list(rivals)
+                        if name == mod_id or self.mod_enabled.get(name, True)
+                    ]
+                    contenders = [name for name in contenders
+                                  if name in order_index]
+                    if len(contenders) < 2:
+                        continue
+                    pick = max if later_wins else min
+                    holder = pick(contenders, key=lambda name: order_index[name])
+                    if holder == mod_id:
+                        wins += 1
+                    else:
+                        losses += 1
+
+                if losses and wins <= losses:
+                    state = "loser"
+                elif wins:
+                    state = "winner"
+                else:
+                    state = "none"
+            for row in rows:
+                if row is not primary:
+                    row.set_conflict_state(state)
 
     def _on_row_toggled(self, mod_id, checked):
         self.mod_enabled[mod_id] = checked
@@ -54,7 +59,8 @@ class ViewTogglingMixin:
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
-        order_adjusted = self._apply_manifest_load_order()
+        order_adjusted = (False if getattr(self, "view_mode", "list") == "raw"
+                          else self._apply_manifest_load_order())
         message = ("'%s' %s. Click 'Apply Changes' to save."
                    % (mod_id, "enabled" if checked else "disabled"))
         if order_adjusted:
@@ -199,6 +205,10 @@ class ViewTogglingMixin:
             body.reorder_to(wanted)
 
     def _after_order_change(self, status_text=None):
+        if getattr(self, "view_mode", "list") != "raw":
+            container = self._reorder_container()
+            if container is not None:
+                self._sync_raw_widget_order(container.order_ids())
         if self.mode == "recomp":
             self._sync_recomp_romfs_order()
             self._recomp_recolor_all()
@@ -212,6 +222,7 @@ class ViewTogglingMixin:
             self._renumber_mod_rows()
             if self.view_mode == "tree":
                 self.populate_mod_tree()
+        self._sync_folder_toggles()
         self._mark_unapplied(status_text)
 
     def _mark_unapplied(self, status_text=None):

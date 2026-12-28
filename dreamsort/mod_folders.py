@@ -388,3 +388,86 @@ def project_flat_order(state, ids):
         if len(members) > 1 and members[-1] - members[0] + 1 != len(members):
             return None
     return ids
+
+
+def ancestor_folder_ids(state, folder_id):
+    by_id = {folder["id"]: folder for folder in state.get("folders") or ()}
+    chain = []
+    seen = set()
+    cursor = folder_id
+    while cursor in by_id and cursor not in seen:
+        seen.add(cursor)
+        chain.append(cursor)
+        cursor = by_id[cursor].get("parent")
+    return chain
+
+
+def _common_folders(state, first_id, second_id):
+    # deepest first: folders whose subtree contains both mods
+    assign = state.get("assign") or {}
+    first = ancestor_folder_ids(state, assign.get(first_id))
+    second = set(ancestor_folder_ids(state, assign.get(second_id)))
+    return [folder_id for folder_id in first if folder_id in second]
+
+
+def fit_moved_mod_to_order(state, flat_ids, moved_id):
+    # change only moved_id's folder if possible so folders project this order
+    ids = list(flat_ids)
+    if moved_id not in ids:
+        return project_flat_order(state, ids) is not None
+    assign = state.setdefault("assign", {})
+    original = assign.get(moved_id)
+    at = ids.index(moved_id)
+    prev_id = ids[at - 1] if at > 0 else None
+    next_id = ids[at + 1] if at + 1 < len(ids) else None
+    common = []
+    if prev_id is not None and next_id is not None:
+        common = _common_folders(state, prev_id, next_id)
+    prev_folder = assign.get(prev_id) if prev_id is not None else None
+    next_folder = assign.get(next_id) if next_id is not None else None
+    candidates = [original, common[0] if common else None, None]
+    candidates.extend(common[1:])
+    candidates.extend([prev_folder, next_folder])
+    candidates.extend(ancestor_folder_ids(state, prev_folder))
+    candidates.extend(ancestor_folder_ids(state, next_folder))
+    seen = set()
+    for candidate in candidates:
+        folder_id = candidate if find_folder(state, candidate) else None
+        if folder_id in seen:
+            continue
+        seen.add(folder_id)
+        if folder_id is not None:
+            assign[moved_id] = folder_id
+        else:
+            assign.pop(moved_id, None)
+        if project_flat_order(state, ids) is not None:
+            return True
+    # unusual folder trees: keep the exact flat order, demoting conflicts
+    assign.pop(moved_id, None)
+    trim_to_flat_order(state, ids)
+    return project_flat_order(state, ids) is not None
+
+
+def trim_to_flat_order(state, flat_ids):
+    # demote mods to top level once their folder block has been interrupted
+    folders = {folder["id"] for folder in state.get("folders") or ()}
+    assign = state.setdefault("assign", {})
+    active = set()
+    closed = set()
+    changed = False
+    for mod_id in flat_ids:
+        chain = ancestor_folder_ids(state, assign.get(mod_id))
+        chain = [folder_id for folder_id in chain if folder_id in folders]
+        chain_set = set(chain)
+        for folder_id in list(active):
+            if folder_id not in chain_set:
+                active.remove(folder_id)
+                closed.add(folder_id)
+        if any(folder_id in closed for folder_id in chain):
+            assign.pop(mod_id, None)
+            changed = True
+            closed.update(active)
+            active.clear()
+            continue
+        active.update(chain_set)
+    return changed

@@ -4,11 +4,9 @@
 # shaped like real api payloads (markdown notes, prereleases, asset digests)
 # with covers drawn in code and archives served from a loopback HTTP server.
 
-import gzip
 import hashlib
 import io
 import json
-import tarfile
 import threading
 import zipfile
 
@@ -115,8 +113,8 @@ _REPOS = {
                 "assets": [
                     {"name": "dreamSort-v7.6.0-windows-x64.exe", "kind": "raw",
                      "filler": 900000},
-                    {"name": "dreamSort-v7.6.0-linux-x64.tar.gz",
-                     "kind": "tar.gz", "filler": 150000},
+                    {"name": "dreamSort-v7.6.0-linux-x64",
+                     "kind": "linux", "filler": 150000},
                     {"name": "dreamSort-v7.6.0-macos-x64.zip",
                      "kind": "appzip", "filler": 150000},
                     {"name": "SHA256SUMS.txt", "kind": "sums"},
@@ -134,8 +132,8 @@ _REPOS = {
                 ),
                 "assets": [
                     {"name": "dreamSort-v7.5.0-windows-x64.exe", "kind": "raw"},
-                    {"name": "dreamSort-v7.5.0-linux-x64.tar.gz",
-                     "kind": "tar.gz", "filler": 150000},
+                    {"name": "dreamSort-v7.5.0-linux-x64",
+                     "kind": "linux", "filler": 150000},
                     {"name": "SHA256SUMS.txt", "kind": "sums"},
                 ],
             },
@@ -273,23 +271,6 @@ def _icon_png(repo):
     return demo_kit.png_bytes(image)
 
 
-def _tar_gz(name, payload, filler):
-    # gzip mtime 0 and tar mtime 0 keep the archive bytes deterministic
-    buffer = io.BytesIO()
-    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as gz:
-        with tarfile.open(fileobj=gz, mode="w") as archive:
-            license_text = b"Offline bootleg demo build. Not a real release.\n"
-            for path, data, mode in (
-                    ("LICENSE", license_text, 0o644),
-                    (name, payload, 0o755)):
-                info = tarfile.TarInfo(name=path)
-                info.size = len(data)
-                info.mode = mode
-                info.mtime = 0
-                archive.addfile(info, io.BytesIO(data))
-    return buffer.getvalue()
-
-
 def _asset_bytes(repo, release, spec):
     name = spec["name"]
     kind = spec.get("kind") or "raw"
@@ -316,9 +297,9 @@ def _asset_bytes(repo, release, spec):
             "bootleg": True,
             "note": "Offline demo metadata file.",
         }, indent=2) + "\n").encode("utf-8")
-    if kind == "tar.gz":
-        payload = b"\x7fELF" + demo_kit.filler(filler or 120000, repo["repo"], name)
-        return _tar_gz("dreamSort", payload, filler)
+    if kind == "linux":
+        return b"\x7fELF" + demo_kit.filler(
+            filler or 120000, repo["repo"], name)
     if kind == "appzip":
         binary = b"\xcf\xfa\xed\xfe" + demo_kit.filler(
             filler or 120000, repo["repo"], name)

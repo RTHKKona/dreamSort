@@ -227,7 +227,11 @@ def main(argv=None):
         from .ui import scale as ui_scale
         ui_scale._percent = ui_scale.sanitize_percent(
             initial_config.get("ui_scale", 100))
-        apply_theme(app, bool(initial_config.get("high_contrast", False)))
+        if getattr(sys, "frozen", False):
+            from .ui import theme_store
+            theme_store.ensure_dir()
+        apply_theme(app, bool(initial_config.get("high_contrast", False)),
+                    initial_config.get("theme", ""))
         app_logging.info("Qt application ready (+%.0f ms)", _elapsed(started))
         app_logging.log_qt_environment()
 

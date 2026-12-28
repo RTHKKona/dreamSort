@@ -3,7 +3,6 @@
 import hashlib
 import io
 import os
-import tarfile
 import tempfile
 import time
 import unittest
@@ -12,6 +11,11 @@ import urllib.request
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+try:
+    import py7zr
+except ImportError:
+    py7zr = None
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -131,7 +135,7 @@ class GitHubDemoDataTests(unittest.TestCase):
         portable = [row for row in rows if row["role"] == "portable"]
         self.assertEqual([row["filename"] for row in portable], [
             "dreamSort-v7.6.0-windows-x64-portable.7z",
-            "dreamSort-v7.6.0-linux-x64-portable.tar.gz",
+            "dreamSort-v7.6.0-linux-x64-portable.7z",
             "dreamSort-v7.6.0-macos-x64-portable.zip"])
 
         de_source = self.sources["scrimas/mhgu-definitive-edition"]
@@ -176,18 +180,19 @@ class GitHubDemoDataTests(unittest.TestCase):
                 continue
             self.assertEqual(listed[name], asset["digest"].split(":", 1)[1])
 
-        tar_name = "dreamSort-v7.6.0-linux-x64.tar.gz"
-        source = os.path.join(folder, tar_name)
-        with open(source, "wb") as handle:
-            handle.write(urllib.request.urlopen(assets[tar_name]["url"],
-                                                timeout=5).read())
-        out = os.path.join(folder, "portable.tar.gz")
-        build_portable(source, tar_name, out)
-        with tarfile.open(out) as archive:
-            members = archive.getnames()
-        self.assertIn("dreamSort", members)
-        self.assertIn("downloads", members)
-        self.assertIn("update_cache", members)
+        if py7zr is not None:
+            linux_name = "dreamSort-v7.6.0-linux-x64"
+            source = os.path.join(folder, linux_name)
+            with open(source, "wb") as handle:
+                handle.write(urllib.request.urlopen(
+                    assets[linux_name]["url"], timeout=5).read())
+            out = os.path.join(folder, "portable.7z")
+            build_portable(source, linux_name, out)
+            with py7zr.SevenZipFile(out, "r") as archive:
+                members = {info.filename for info in archive.list()}
+            self.assertIn(linux_name, members)
+            self.assertIn("downloads", members)
+            self.assertIn("update_cache", members)
 
         zip_name = "dreamSort-v7.6.0-macos-x64.zip"
         source = os.path.join(folder, zip_name)
@@ -363,7 +368,8 @@ class GitHubDemoDialogTests(unittest.TestCase):
                     check.setChecked(False)
             target_row, target_check = next(
                 (row, check) for row, check in portable
-                if row["filename"].endswith(".tar.gz"))
+                if row["filename"].endswith(".7z")
+                and "linux-x64" in row["filename"])
             target_check.setChecked(True)
             emitted.clear()
             dialog.queue_btn.click()
@@ -371,9 +377,9 @@ class GitHubDemoDialogTests(unittest.TestCase):
             self.assertEqual(len(emitted), 1)
             request = emitted[0]
             self.assertEqual(request["kind"], "portable")
-            self.assertEqual(request["name"], "dreamSort-v7.6.0-linux-x64.tar.gz")
+            self.assertEqual(request["name"], "dreamSort-v7.6.0-linux-x64")
             self.assertEqual(request["portable"],
-                             "dreamSort-v7.6.0-linux-x64-portable.tar.gz")
+                             "dreamSort-v7.6.0-linux-x64-portable.7z")
             self.assertEqual(len(request["sha256"]), 64)
 
             # list layout renders the same releases as table rows

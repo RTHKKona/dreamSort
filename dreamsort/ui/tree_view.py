@@ -8,15 +8,15 @@ from PySide6.QtWidgets import (
 from .. import i18n
 from ..constants import Colors
 
-# tag -> colour
-TAG_COLORS = {
-    "winner": Colors.RESOLVED_CONFLICT,
-    "loser": Colors.CONFLICT,
-    "loaded": Colors.NO_CONFLICT_TEXT,
-    "noconflict": Colors.TEXT,
-    "cheat": Colors.CHEAT_MOD,
-    "module": Colors.ENGINE_MODULE,
-    "disabled": Colors.DISABLED,
+# tag -> Colors attribute
+_TAG_COLOR_ATTRS = {
+    "winner": "RESOLVED_CONFLICT",
+    "loser": "CONFLICT",
+    "loaded": "NO_CONFLICT_TEXT",
+    "noconflict": "TEXT",
+    "cheat": "CHEAT_MOD",
+    "module": "ENGINE_MODULE",
+    "disabled": "DISABLED",
 }
 
 
@@ -45,7 +45,8 @@ class ConflictTree(QTreeWidget):
             item = QTreeWidgetItem(parent_item)
         item.setText(0, text)
         item.setText(1, status)
-        color = TAG_COLORS.get(tag)
+        attr = _TAG_COLOR_ATTRS.get(tag)
+        color = getattr(Colors, attr) if attr else ""
         if color:
             brush = QBrush(QColor(color))
             item.setForeground(0, brush)

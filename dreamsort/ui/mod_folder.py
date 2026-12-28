@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from .dnd import FOLDER_MIME
 from .mod_list import ModListWidget
-from .mod_row import drag_ghost_pixmap
+from .mod_row import CheckMark, drag_ghost_pixmap
 from .theme import token
 
 
@@ -52,6 +52,7 @@ class _RenameEdit(QLineEdit):
 
 class ModFolderHeader(QFrame):
     clicked = Signal(str)
+    toggleRequested = Signal(str, bool)
     renameRequested = Signal(str)
     renameCommitted = Signal(str, str)
     contextRequested = Signal(str, object)
@@ -70,13 +71,19 @@ class ModFolderHeader(QFrame):
 
         self._layout = QHBoxLayout(self)
         ui_scale.set_margins(self._layout, 8, 4, 8, 4)
-        ui_scale.set_spacing(self._layout, 6)
+        ui_scale.set_spacing(self._layout, 8)
 
         self.arrow = QLabel("", self)
         self.arrow.setObjectName("folderArrow")
-        ui_scale.set_fixed(self.arrow, w=10)
+        ui_scale.set_fixed(self.arrow, w=18)
+        self.arrow.setAlignment(Qt.AlignCenter)
         self.arrow.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._layout.addWidget(self.arrow)
+
+        self.checkbox = CheckMark(self, size=18)
+        self.checkbox.setToolTip("Enable or disable all mods in this folder")
+        self.checkbox.toggled.connect(self._on_toggled)
+        self._layout.addWidget(self.checkbox)
 
         self.glyph = _FolderGlyph(self)
         self._layout.addWidget(self.glyph)
@@ -111,6 +118,15 @@ class ModFolderHeader(QFrame):
     def set_count(self, count):
         self.count_label.setText("(%d)" % int(count or 0))
 
+    def set_folder_enabled(self, all_enabled, partial):
+        self.checkbox.blockSignals(True)
+        self.checkbox.setChecked(bool(all_enabled))
+        self.checkbox.blockSignals(False)
+        self.checkbox.set_partial(partial)
+
+    def _on_toggled(self, checked):
+        self.toggleRequested.emit(self.folder_id, bool(checked))
+
     def set_drop_target(self, active):
         value = "true" if active else "false"
         if self.property("dropTarget") == value:
@@ -130,7 +146,8 @@ class ModFolderHeader(QFrame):
         self.edit.setText(self._name)
         ui_scale.set_fixed(self.edit, h=22)
         self.name_label.hide()
-        self._layout.insertWidget(2, self.edit, 1)
+        self._layout.insertWidget(self._layout.indexOf(self.name_label),
+                                  self.edit, 1)
         self.edit.selectAll()
         self.edit.setFocus(Qt.MouseFocusReason)
         self.edit.editingFinished.connect(self._finish_rename)

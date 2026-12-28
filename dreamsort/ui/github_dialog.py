@@ -90,11 +90,8 @@ class GitHubAccountDialog(QDialog):
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.TextSelectableByKeyboard)
         self.code_field.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        code_font = QFont("Consolas")
-        code_font.setStyleHint(QFont.StyleHint.Monospace)
-        code_font.setBold(True)
-        code_font.setPointSizeF(ui_scale.pt(16))
-        self.code_field.setFont(code_font)
+        self.code_field.setFont(
+            ui_scale.make_font(size=16, bold=True, mono=True))
         self.code_field.setStyleSheet(
             "QLabel { background: %s; color: %s; border: 1px solid %s; "
             "border-radius: 4px; padding: 6px; }"

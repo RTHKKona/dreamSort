@@ -49,6 +49,8 @@ def asset_role(name, source_kind="mod"):
         return "other"
     if low.endswith(METADATA_EXTS) or low.startswith(("sha256sums", "checksums")):
         return "metadata"
+    if source_kind == "app" and low.endswith("-linux-x64"):
+        return "app"
     if low.endswith((".tar.gz", ".tgz")):
         return "app" if source_kind == "app" else "other"
     if low.endswith(INSTALLER_EXTS):
@@ -113,14 +115,14 @@ def portable_name(name):
     # portable archive name and option label for an app release file
     raw = str(name or "").strip()
     low = raw.lower()
-    for ext in (".tar.gz", ".tgz", ".zip", ".exe"):
+    if low.endswith("-linux-x64"):
+        return raw + "-portable.7z", "Portable folder (.7z)"
+    for ext in (".zip", ".exe"):
         if low.endswith(ext):
             base = raw[:len(raw) - len(ext)]
             if ext == ".exe":
                 return base + "-portable.7z", "Portable folder (.7z)"
-            if ext == ".zip":
-                return base + "-portable.zip", "Portable folder (.zip)"
-            return base + "-portable.tar.gz", "Portable folder (.tar.gz)"
+            return base + "-portable.zip", "Portable folder (.zip)"
     return "", ""
 
 
@@ -156,6 +158,8 @@ def raw_app_label(name):
     low = _low(name)
     if low.endswith(".exe"):
         return "Release executable (.exe)"
+    if low.endswith("-linux-x64"):
+        return "Release executable (Linux)"
     if low.endswith((".tar.gz", ".tgz")):
         return "Release archive (.tar.gz)"
     if low.endswith(".zip"):

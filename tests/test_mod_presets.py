@@ -14,6 +14,7 @@ from dreamsort import mod_folders, mod_presets
 from dreamsort.gamebanana.links import read_record, write_record
 from dreamsort.storage import config
 from dreamsort.ui.view import presets as presets_view
+from dreamsort.ui.mod_folder import ModFolderItem
 from dreamsort.ui.main_window import DreamSortView
 
 
@@ -154,7 +155,7 @@ class PresetApplyTests(unittest.TestCase):
     def test_adopts_matching_folder_and_removes_emptied_custom_folder(self):
         state = mod_folders.new_state()
         ui_id = mod_folders.create_folder(state, "ui", None, ["Mystery"])
-        mod_folders.create_folder(state, "Libraries", None, ["KatLib"])
+        mod_folders.create_folder(state, "Helpers", None, ["KatLib"])
         custom_id = mod_folders.create_folder(state, "Experimental", None,
                                               ["Loose"])
         flat = ["Mystery", "KatLib", "Loose", "BetterBox"]
@@ -168,12 +169,62 @@ class PresetApplyTests(unittest.TestCase):
             [folder["name"] for folder in state["folders"]
              if folder.get("preset") == "ui"], ["ui"])
         names = [folder["name"] for folder in state["folders"]]
-        self.assertNotIn("Libraries", names)
+        self.assertNotIn("Helpers", names)
         self.assertIn("Experimental", names)
         self.assertEqual(summary["removed_folders"], 1)
         self.assertEqual(state["assign"]["Mystery"], ui_id)
         self.assertEqual(state["assign"]["Loose"], custom_id)
         self.assertEqual(new_ids, ["Loose", "KatLib", "Mystery", "BetterBox"])
+
+    def test_legacy_libraries_folder_is_adopted_and_renamed(self):
+        state = mod_folders.new_state()
+        folder_id = mod_folders.create_folder(state, "Libraries", None,
+                                              ["KatLib"])
+        ids = mod_presets.ensure_preset(state)
+        folder = mod_folders.find_folder(state, folder_id)
+        self.assertEqual(ids["frameworks"], folder_id)
+        self.assertEqual(folder["name"], "Frameworks/Libraries")
+        self.assertEqual(folder["preset"], "frameworks")
+        self.assertEqual(folder["slot"], 0)
+        self.assertEqual(state["assign"]["KatLib"], folder_id)
+
+    def test_adopts_nested_preset_folder_and_reparents_it(self):
+        state = mod_folders.new_state()
+        parent_id = mod_folders.create_folder(state, "Sort Me", None, [])
+        folder_id = mod_folders.create_folder(state, "Weapons", parent_id,
+                                              ["SwitchAxe"])
+        ids = mod_presets.ensure_preset(state)
+        folder = mod_folders.find_folder(state, folder_id)
+        gameplay = mod_folders.find_folder(state, ids["gameplay"])
+        self.assertEqual(ids["weapons"], folder_id)
+        self.assertEqual(folder["parent"], gameplay["id"])
+        self.assertEqual(folder["slot"], 3)
+        self.assertEqual(state["assign"]["SwitchAxe"], folder_id)
+        self.assertEqual(mod_folders.find_folder(state, parent_id)["parent"],
+                         None)
+
+    def test_order_preset_blocks_normalizes_priority(self):
+        state = mod_folders.new_state()
+        ids = mod_presets.ensure_preset(state)
+        custom_id = mod_folders.create_folder(state, "Custom", None,
+                                              ["CustomMod"])
+        state["assign"].update({
+            "UiMod": ids["ui"],
+            "QuestMod": ids["quests"],
+            "Purple-lib": ids["frameworks"],
+            "KatLib": ids["frameworks"],
+            "PlayMod": ids["gameplay"],
+        })
+        flat = ["Loose", "UiMod", "QuestMod", "Purple-lib", "KatLib",
+                "PlayMod", "CustomMod"]
+        new_ids = mod_presets.order_preset_blocks(
+            state, flat,
+            lambda name, key: mod_presets.member_rank(
+                key, {"names": [name]}))
+        self.assertEqual(new_ids, ["Loose", "CustomMod", "KatLib",
+                                   "Purple-lib", "PlayMod", "QuestMod",
+                                   "UiMod"])
+        self.assertEqual(state["assign"]["CustomMod"], custom_id)
 
     def test_renamed_preset_folder_keeps_its_slot(self):
         state = mod_folders.new_state()
@@ -255,6 +306,169 @@ class PresetViewTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def _make_view(self, mode, extra_config=None, mods=None):
+        tmp = tempfile.mkdtemp()
+        cfg = os.path.join(tmp, "config.json")
+        data = {"logging_enabled": False}
+        data.update(extra_config or {})
+        with open(cfg, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        old_path = config.config_path
+        config.config_path = lambda: cfg
+        self.addCleanup(lambda: setattr(config, "config_path", old_path))
+        view = DreamSortView(mode)
+        view.run_scan = lambda: None
+        view._recomp_recolor_all = lambda: None
+        view._renumber_mod_rows = lambda: None
+        self.addCleanup(lambda: (
+            view.shutdown(1000), view.hide(), view.deleteLater(),
+            self.app.processEvents()))
+        return view, tmp, mods or os.path.join(tmp, "mods")
+
+    def test_populate_precreates_folders_for_empty_lists(self):
+        names = [name for _key, name in mod_presets.PRESET_FOLDERS]
+        view, _tmp, mods = self._make_view("recomp")
+        os.makedirs(mods)
+        view.recomp = SimpleNamespace(
+            get_ordered_mods=lambda: [], get_current_mod_path=lambda _m: "",
+            plugins=[], patches=[], cheats={}, modules={},
+            engine_modules_path="", mods_path=mods)
+        view.populate_recomp_list()
+        state = view._folder_state()
+        self.assertEqual([folder["name"] for folder in state["folders"]],
+                         names)
+        body = view.recomp_mods_section.body
+        self.assertEqual(len(body.findChildren(ModFolderItem)), 12)
+        self.assertEqual(body.order_ids(), [])
+        self.assertFalse(view._unapplied)
+
+        view, _tmp, mods = self._make_view("ryujinx")
+        os.makedirs(mods)
+        view.emulator = SimpleNamespace(
+            load_order=[], special_cheats_folder_name="",
+            cheat_only_mods=set(), mod_labels={}, mods_path=mods,
+            strip_prefix=lambda name: name)
+        view.populate_mod_list()
+        state = view._folder_state()
+        self.assertEqual([folder["name"] for folder in state["folders"]],
+                         names)
+        body = view.mod_section.body
+        self.assertEqual(len(body.findChildren(ModFolderItem)), 12)
+        self.assertEqual(body.order_ids(), [])
+
+    def test_populate_adopts_existing_folders_and_orders_blocks(self):
+        tmp = tempfile.mkdtemp()
+        mods = os.path.join(tmp, "mods")
+        for name in ("Mystery", "Loose", "KatLib", "Purple-lib"):
+            os.makedirs(os.path.join(mods, name))
+        norm = os.path.normcase(os.path.abspath(mods)).replace("\\", "/")
+        key = "recomp|" + norm
+        folders = {
+            key: {
+                "folders": [
+                    {"id": "u1", "name": "UI", "parent": None,
+                     "collapsed": False},
+                    {"id": "l1", "name": "Libraries", "parent": None,
+                     "collapsed": False},
+                ],
+                "assign": {"Mystery": "u1", "KatLib": "l1",
+                           "Purple-lib": "l1"},
+            },
+        }
+        view, _tmp, _mods = self._make_view(
+            "recomp", {"mod_folders": folders}, mods)
+        ordered = [(name, {"enabled": True, "has_romfs": False})
+                   for name in ("Mystery", "Loose", "KatLib", "Purple-lib")]
+        view.recomp = SimpleNamespace(
+            get_ordered_mods=lambda: ordered,
+            get_current_mod_path=lambda mod_id: os.path.join(mods, mod_id),
+            plugins=[], patches=[], cheats={}, modules={},
+            engine_modules_path="", mods_path=mods)
+        view.populate_recomp_list()
+        state = view._folder_state()
+        self.assertEqual(len(state["folders"]), 12)
+        by_preset = {folder["preset"]: folder
+                     for folder in state["folders"]}
+        self.assertEqual(by_preset["frameworks"]["id"], "l1")
+        self.assertEqual(by_preset["frameworks"]["name"],
+                         "Frameworks/Libraries")
+        self.assertEqual(by_preset["ui"]["id"], "u1")
+        self.assertEqual(state["assign"]["Mystery"], "u1")
+        self.assertEqual(state["assign"]["KatLib"], "l1")
+        body = view.recomp_mods_section.body
+        self.assertEqual(body.order_ids(),
+                         ["Loose", "KatLib", "Purple-lib", "Mystery"])
+        self.assertTrue(view._unapplied)
+
+    def test_populate_auto_fills_presets_and_folder_toggles_subtree(self):
+        tmp = tempfile.mkdtemp()
+        mods = os.path.join(tmp, "mods")
+        names = ["Forge", "Guard Cancelling",
+                 "360\u00b0 Backroll (Post-Attack Evade Redirection)",
+                 "Switch Axe Overhaul", "7-Star Hub Quest Replacements",
+                 "Monster Weakness Icons"]
+        for name in names:
+            os.makedirs(os.path.join(mods, name))
+        view, _tmp, _mods = self._make_view("ryujinx", mods=mods)
+        view.emulator = SimpleNamespace(
+            load_order=list(names), special_cheats_folder_name="",
+            cheat_only_mods=set(), mod_labels={}, mods_path=mods,
+            conflicts={}, strip_prefix=lambda name: name)
+        view._load_numbers = lambda: {}
+        view.refresh_update_badges = lambda: None
+        view.populate_mod_list()
+        state = view._folder_state()
+        folders = {folder["preset"]: folder["id"]
+                   for folder in state["folders"]}
+        self.assertEqual(state["assign"]["Forge"], folders["frameworks"])
+        self.assertEqual(state["assign"]["Guard Cancelling"],
+                         folders["gameplay"])
+        self.assertEqual(state["assign"]["Switch Axe Overhaul"],
+                         folders["weapons"])
+        self.assertEqual(state["assign"]["7-Star Hub Quest Replacements"],
+                         folders["quests"])
+        self.assertEqual(state["assign"]["Monster Weakness Icons"],
+                         folders["ui"])
+        body = view.mod_section.body
+        self.assertEqual(body.order_ids(), [
+            "Forge", "Guard Cancelling",
+            "360\u00b0 Backroll (Post-Attack Evade Redirection)",
+            "7-Star Hub Quest Replacements", "Switch Axe Overhaul",
+            "Monster Weakness Icons"])
+        items = {item.folder_id: item
+                 for item in body.findChildren(ModFolderItem)}
+        gameplay = items[folders["gameplay"]]
+        self.assertTrue(gameplay.header.checkbox.isChecked())
+        self.assertFalse(gameplay.header.checkbox.is_partial())
+        # one child off makes the parent partial; clicking it enables all
+        view.mod_rows["Guard Cancelling"].checkbox.setChecked(False)
+        self.assertFalse(gameplay.header.checkbox.isChecked())
+        self.assertTrue(gameplay.header.checkbox.is_partial())
+        self.assertTrue(items[folders["weapons"]].header.checkbox.isChecked())
+        self.assertTrue(items[folders["quests"]].header.checkbox.isChecked())
+        gameplay.header.checkbox.setChecked(True)
+        for mod_id in ("Guard Cancelling",
+                       "360\u00b0 Backroll (Post-Attack Evade Redirection)",
+                       "Switch Axe Overhaul",
+                       "7-Star Hub Quest Replacements"):
+            self.assertTrue(view._is_mod_enabled(mod_id))
+        self.assertTrue(gameplay.header.checkbox.isChecked())
+        self.assertFalse(gameplay.header.checkbox.is_partial())
+        # clicking the folder tick off disables the whole subtree
+        gameplay.header.checkbox.setChecked(False)
+        for mod_id in ("Guard Cancelling",
+                       "360\u00b0 Backroll (Post-Attack Evade Redirection)",
+                       "Switch Axe Overhaul",
+                       "7-Star Hub Quest Replacements"):
+            self.assertFalse(view._is_mod_enabled(mod_id))
+        self.assertFalse(gameplay.header.checkbox.isChecked())
+        self.assertFalse(gameplay.header.checkbox.is_partial())
+        self.assertFalse(items[folders["weapons"]].header.checkbox.isChecked())
+        self.assertFalse(items[folders["quests"]].header.checkbox.isChecked())
+        self.assertTrue(view._is_mod_enabled("Forge"))
+        self.assertIn("Folder 'Gameplay' disabled (4 mods)",
+                      view.status_label.text())
 
     def test_preset_sort_and_category_refresh_offscreen(self):
         tmp = tempfile.mkdtemp()

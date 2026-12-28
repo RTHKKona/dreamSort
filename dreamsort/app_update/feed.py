@@ -43,7 +43,7 @@ def _wanted_extension():
     if key == "windows-x64":
         return ".exe"
     if key == "linux-x64":
-        return ".tar.gz"
+        return ""
     return ".zip"
 
 
@@ -66,7 +66,15 @@ def pick_asset(assets):
     extension = _wanted_extension()
     for asset in assets or []:
         name = str(asset.get("name") or "")
-        if key in name and name.lower().endswith(extension):
+        low = name.lower()
+        if key not in low:
+            continue
+        if key == "linux-x64":
+            # DE-style raw ELF: the only Linux app asset with no suffix
+            if low.endswith(key):
+                return asset
+            continue
+        if low.endswith(extension):
             return asset
     return None
 

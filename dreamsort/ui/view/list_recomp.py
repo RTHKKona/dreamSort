@@ -53,11 +53,15 @@ class ViewRecompListMixin:
             self._on_mod_dropped_into_folder(mod_id, folder_id, body))
         self._build_recomp_mod_rows(order_section.body, all_mods, analyzer,
                                     draggable=True, primary=True)
-        if not all_mods:
+        original_ids = order_section.body.order_ids()
+        ordered_ids = self._ensure_preset_folders(original_ids)
+        if not all_mods and ordered_ids is None:
             order_section.body.add_item(
                 self._empty_label(i18n.t("shell.empty.mods")))
         else:
-            self._render_folder_tree(order_section.body)
+            self._render_folder_tree(order_section.body, ordered_ids)
+        if ordered_ids is not None and ordered_ids != original_ids:
+            self._mark_unapplied()
         self.list_widget.add_item(order_section)
         self.recomp_mods_section = order_section
 
@@ -190,6 +194,9 @@ class ViewRecompListMixin:
                 else i18n.t("shell.empty.engine_modules_folder")))
         self.list_widget.add_item(modules_section)
 
+        self._populate_raw_list()
+        if ordered_ids is not None and ordered_ids != original_ids:
+            self._sync_raw_widget_order(ordered_ids)
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         self._restore_list_view_state(view_state)
@@ -264,7 +271,12 @@ class ViewRecompListMixin:
                 row.checkbox.blockSignals(True)
                 row.checkbox.setChecked(checked)
                 row.checkbox.blockSignals(False)
-        order_adjusted = self._apply_manifest_load_order()
+        order_adjusted = (False if self.view_mode == "raw"
+                          else self._apply_manifest_load_order())
+        if self.view_mode != "raw" and self.recomp_mods_section is not None:
+            self._sync_raw_widget_order(
+                self.recomp_mods_section.body.order_ids())
+        self._sync_folder_toggles()
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         if self.view_mode == "tree":
@@ -310,6 +322,10 @@ class ViewRecompListMixin:
                 row.set_conflict_state(state)
 
     def _recomp_order_ids(self):
+        if self._raw_layout_active():
+            raw_ids = self._raw_order_ids()
+            if raw_ids:
+                return raw_ids
         if self.recomp_mods_section is None:
             return []
         return self.recomp_mods_section.body.order_ids()

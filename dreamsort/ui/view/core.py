@@ -22,6 +22,7 @@ class ViewCoreMixin:
         self.remember_mode = bool(config.get("remember_mode", False))
         self.logging_enabled = bool(config.get("logging_enabled", True))
         self.high_contrast = bool(config.get("high_contrast", False))
+        self.theme = str(config.get("theme", "") or "")
         self.profiles = config.get("profiles", {}) or {}
         self.mod_profiles = config.get("mod_profiles", {}) or {}
         stored_folders = config.get("mod_folders")
@@ -55,6 +56,7 @@ class ViewCoreMixin:
             "remember_mode": self.remember_mode,
             "logging_enabled": self.logging_enabled,
             "high_contrast": self.high_contrast,
+            "theme": getattr(self, "theme", ""),
         }
         if self.emulator.mods_path and self.mode == "ryujinx":
             config["mods_path"] = redact_path(self.emulator.mods_path)

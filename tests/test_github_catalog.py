@@ -1,6 +1,4 @@
 import os
-import stat
-import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -29,7 +27,7 @@ DE_ASSETS = [
 ]
 
 APP_ASSETS = [
-    "dreamSort-v7.4.9-linux-x64.tar.gz",
+    "dreamSort-v7.4.9-linux-x64",
     "dreamSort-v7.4.9-macos-x64.zip",
     "dreamSort-v7.4.9-windows-x64.exe",
     "SHA256SUMS.txt",
@@ -60,7 +58,7 @@ class AssetRoleTests(unittest.TestCase):
         app_roles = {name: catalog.asset_role(name, "app")
                      for name in APP_ASSETS}
         self.assertEqual(app_roles["dreamSort-v7.4.9-windows-x64.exe"], "app")
-        self.assertEqual(app_roles["dreamSort-v7.4.9-linux-x64.tar.gz"], "app")
+        self.assertEqual(app_roles["dreamSort-v7.4.9-linux-x64"], "app")
         self.assertEqual(app_roles["dreamSort-v7.4.9-macos-x64.zip"], "app")
         self.assertEqual(app_roles["SHA256SUMS.txt"], "metadata")
 
@@ -116,9 +114,9 @@ class ReleaseOptionsTests(unittest.TestCase):
                          "dreamSort-v7.4.9-windows-x64.exe")
         linux = rows[4:6]
         self.assertEqual(linux[0]["filename"],
-                         "dreamSort-v7.4.9-linux-x64-portable.tar.gz")
-        self.assertEqual(linux[0]["title"], "Portable folder (.tar.gz)")
-        self.assertEqual(linux[1]["title"], "Release archive (.tar.gz)")
+                         "dreamSort-v7.4.9-linux-x64-portable.7z")
+        self.assertEqual(linux[0]["title"], "Portable folder (.7z)")
+        self.assertEqual(linux[1]["title"], "Release executable (Linux)")
         macos = rows[7:9]
         self.assertEqual(macos[0]["filename"],
                          "dreamSort-v7.4.9-macos-x64-portable.zip")
@@ -165,7 +163,8 @@ class PortableArchiveTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def test_zip_and_tar_portable_archives(self):
+    @unittest.skipIf(py7zr is None, "py7zr missing")
+    def test_zip_and_raw_linux_portable_archives(self):
         source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-macos-x64.zip")
         with zipfile.ZipFile(source, "w") as archive:
             archive.writestr("dreamSort.app/Contents/MacOS/dreamSort", b"bin")
@@ -177,22 +176,16 @@ class PortableArchiveTests(unittest.TestCase):
         for folder in PORTABLE_DIRS:
             self.assertIn(folder + "/", names)
 
-        source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-linux-x64.tar.gz")
-        import io
-        with tarfile.open(source, "w:gz") as archive:
-            info = tarfile.TarInfo("dreamSort-v7.4.9-linux-x64")
-            info.size = 3
-            info.mode = 0o755
-            archive.addfile(info, io.BytesIO(b"\x7fELF"))
-        out = os.path.join(self.tmp.name, "portable.tar.gz")
+        source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-linux-x64")
+        with open(source, "wb") as handle:
+            handle.write(b"\x7fELF")
+        out = os.path.join(self.tmp.name, "portable.7z")
         build_portable(source, os.path.basename(source), out)
-        with tarfile.open(out, "r:gz") as archive:
-            members = {member.name: member for member in archive.getmembers()}
-        binary = members["dreamSort-v7.4.9-linux-x64"]
-        self.assertTrue(binary.isfile())
-        self.assertEqual(stat.S_IMODE(binary.mode) & 0o111, 0o111)
+        with py7zr.SevenZipFile(out, "r") as archive:
+            infos = {info.filename: info for info in archive.list()}
+        self.assertIn("dreamSort-v7.4.9-linux-x64", infos)
         for folder in PORTABLE_DIRS:
-            self.assertTrue(members[folder].isdir())
+            self.assertTrue(infos[folder].is_directory)
 
     @unittest.skipIf(py7zr is None, "py7zr missing")
     def test_7z_portable_holds_exe_and_empty_folders(self):

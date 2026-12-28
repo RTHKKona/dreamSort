@@ -16,7 +16,7 @@ from ...constants import Colors
 from ...redact import redact_path
 from ..mod_row import CheckMark
 from ...rules import sniffer as rules_sniffer, store as rules_store
-from .common import DEP_MARKS, dep_note
+from .common import dep_mark, dep_note
 from ... import i18n
 from .. import dialogs, scale as ui_scale
 
@@ -450,7 +450,7 @@ class ViewDetailsMixin:
         active, families = plan_conflicts(status_rows)
         fields = []
         for row in active:
-            mark = DEP_MARKS.get(row.colour, "\u2713")
+            mark = dep_mark(row.colour)
             fields.append((
                 "Conflicts" if not fields else "",
                 ChipCell([("%s %s" % (mark, row.ident or row.name), row.colour)],
@@ -459,7 +459,7 @@ class ViewDetailsMixin:
         for family in families:
             chips = []
             for row in family.rows:
-                mark = DEP_MARKS.get(row.colour, "\u2713")
+                mark = dep_mark(row.colour)
                 chips.append((
                     "%s %s" % (mark, row.ident or row.name),
                     "%s \u2014 %s" % (row.ref or row.name, row.text),
@@ -481,7 +481,7 @@ class ViewDetailsMixin:
         fields = []
         for index, row in enumerate(status_rows):
             name, text, colour, ident = row
-            mark = DEP_MARKS.get(colour, "\u2713")
+            mark = dep_mark(colour)
             fields.append((title if index == 0 else "",
                            ChipCell([("%s %s" % (mark, ident or name), colour)],
                                     dep_note(text)), {}))

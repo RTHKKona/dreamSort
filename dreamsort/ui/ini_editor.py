@@ -105,10 +105,7 @@ class IniEditorDialog(QDialog):
         layout.addWidget(path)
 
         self.editor = QPlainTextEdit(self)
-        font = QFont("Consolas")
-        font.setStyleHint(QFont.Monospace)
-        font.setPointSizeF(ui_scale.pt(9))
-        self.editor.setFont(font)
+        self.editor.setFont(ui_scale.make_font(size=9, mono=True))
         self.editor.setPlainText(self._read())
         layout.addWidget(self.editor, 1)
 

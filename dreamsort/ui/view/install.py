@@ -576,7 +576,8 @@ class ViewInstallMixin:
         else:
             path = (self._module_folder(module_id)
                     if self.mode == "recomp"
-                    and module_id in self.recomp.modules
+                    and module_id in (getattr(self.recomp, "modules", None)
+                                      or {})
                     else self._mod_folder(module_id))
         if not path or not os.path.isdir(path):
             return None

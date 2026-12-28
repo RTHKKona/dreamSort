@@ -1,9 +1,7 @@
 # portable app folder archives built from a release download
 
-import io
 import os
 import shutil
-import tarfile
 import tempfile
 import time
 import zipfile
@@ -21,10 +19,8 @@ def build_portable(source_path, raw_name, out_path):
     low = str(raw_name or "").lower()
     part = out_path + ".part"
     try:
-        if low.endswith(".exe"):
+        if low.endswith(".exe") or low.endswith("-linux-x64"):
             _build_7z(source_path, raw_name, part)
-        elif low.endswith((".tar.gz", ".tgz")):
-            _build_tar_gz(source_path, part)
         elif low.endswith(".zip"):
             _build_zip(source_path, part)
         else:
@@ -51,7 +47,7 @@ def _build_7z(source_path, raw_name, out_path):
         raise ValueError("Install 'py7zr' to build the portable .7z.")
     root = _empty_dirs()
     try:
-        # fast preset: the release exe is already compressed data
+        # fast preset: the release executable is already compressed data
         filters = [{"id": py7zr.FILTER_LZMA2, "preset": 1}]
         with py7zr.SevenZipFile(out_path, "w", filters=filters) as archive:
             archive.write(source_path, raw_name)
@@ -59,34 +55,6 @@ def _build_7z(source_path, raw_name, out_path):
                 archive.write(os.path.join(root, name), name)
     finally:
         shutil.rmtree(root, ignore_errors=True)
-
-
-def _build_tar_gz(source_path, out_path):
-    # the release tarball holds one binary; keep it at the root
-    with tarfile.open(source_path, "r:gz") as source:
-        members = [member for member in source.getmembers() if member.isfile()]
-        if not members:
-            raise ValueError("The release archive holds no file to bundle.")
-        member = max(members, key=lambda item: item.size)
-        handle = source.extractfile(member)
-        if handle is None:
-            raise ValueError("Could not read the release binary.")
-        data = handle.read()
-        name = os.path.basename(member.name.replace("\\", "/"))
-        mode = member.mode or 0o755
-    now = int(time.time())
-    with tarfile.open(out_path, "w:gz") as target:
-        info = tarfile.TarInfo(name=name)
-        info.size = len(data)
-        info.mode = mode | 0o111
-        info.mtime = now
-        target.addfile(info, io.BytesIO(data))
-        for folder in PORTABLE_DIRS:
-            directory = tarfile.TarInfo(name=folder)
-            directory.type = tarfile.DIRTYPE
-            directory.mode = 0o755
-            directory.mtime = now
-            target.addfile(directory)
 
 
 def _build_zip(source_path, out_path):

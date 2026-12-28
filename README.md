@@ -37,7 +37,8 @@ Each mode keeps its own folder and settings. How a disabled entry is parked in e
 | Doc | Contents |
 | --- | --- |
 | [TUTORIAL.md](./TUTORIAL.md) | First-run walkthrough and quick fixes |
-| [FEATURES.md](./FEATURES.md) | Full feature list, updater, tech stack |
+| [FEATURES.md](./FEATURES.md) | Full feature list, updater, theme system, tech stack |
+| [THEMES.md](./THEMES.md) | Custom theme JSON format, colours, fonts and background images |
 | [BUILDING.md](./BUILDING.md) | Build from source, PyInstaller flags |
 | [MANIFEST.md](./MANIFEST.md) | Manifest format for mod authors |
 | [TRANSLATING.md](./TRANSLATING.md) | JSON locale files and contributor translation guide |
@@ -53,6 +54,7 @@ Developed by [Handburger](https://github.com/RTHKKona), presented by definitely 
 - Janthor — GameBanana updater and downloader
 - jSQrD (jSQrD-dev) — Linux instructions and support
 - qishiqi — previous application logo
+- Scrimas — [MHGU Definitive Edition](https://github.com/Scrimas/MHGU-Definitive-Edition); the single-file self-update flow (raw executable replacement, SHA-256 verification and restart) is adapted from its installer under GPL-3.0-or-later ([LICENSE-DE.txt](./LICENSE-DE.txt))
 
 ## Contributing
 
@@ -62,4 +64,6 @@ Translations are plain JSON and welcome from contributors — see [TRANSLATING.m
 
 ## License
 
-[CC BY-NC-ND 4.0](./LICENSE).
+dreamSort is distributed under [CC BY-NC-ND 4.0](./LICENSE).
+
+The self-update approach in `dreamsort/app_update/` is adapted from [MHGU Definitive Edition](https://github.com/Scrimas/MHGU-Definitive-Edition) by Scrimas and contributors, licensed under GPL-3.0-or-later. That license is included verbatim in [LICENSE-DE.txt](./LICENSE-DE.txt).

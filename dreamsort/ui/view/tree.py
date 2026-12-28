@@ -8,17 +8,24 @@ from ... import i18n
 class ViewTreeMixin:
     # tree
     def switch_view(self, mode):
+        if mode not in ("list", "tree", "raw"):
+            mode = "list"
         self.view_mode = mode
         self.list_button.setChecked(mode == "list")
         self.tree_button.setChecked(mode == "tree")
+        self.raw_button.setChecked(mode == "raw")
         if mode == "list":
             self.view_stack.setCurrentWidget(self.list_scroll)
+        elif mode == "raw":
+            self.view_stack.setCurrentWidget(self.raw_scroll)
         else:
             self.view_stack.setCurrentWidget(self.tree)
             if self.mode == "recomp":
                 self.populate_recomp_tree()
             else:
                 self.populate_mod_tree()
+        if getattr(self, "mod_rows", None):
+            self._refresh_order_visuals()
 
     def _build_emulator_tree_data(self):
         conflicts = self.emulator.conflicts
