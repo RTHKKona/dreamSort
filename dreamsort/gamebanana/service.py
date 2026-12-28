@@ -471,7 +471,9 @@ class GameBananaService(QObject):
                 profile.get("mod_id"), file.get("id"), file.get("name"),
                 file.get("md5", ""), file.get("date", ""),
                 file.get("version") or profile.get("version", ""),
-                known_ids_for(profile))
+                known_ids_for(profile),
+                category=profile.get("category", ""),
+                super_category=profile.get("super_category", ""))
         if entry is not None:
             entry["status"] = "ready"
             entry["dest"] = payload["dest"]

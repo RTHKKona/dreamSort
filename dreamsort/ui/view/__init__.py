@@ -18,6 +18,7 @@ from .details_recomp import ViewRecompDetailsMixin
 from .tree import ViewTreeMixin
 from .install import ViewInstallMixin
 from .links import ViewLinksMixin
+from .presets import ViewPresetsMixin
 from .cheats import ViewCheatsMixin
 from .apply import ViewApplyMixin
 from .launch import ViewLaunchMixin
@@ -29,7 +30,8 @@ class DreamSortView(
         ViewCoreMixin, ViewShellMixin, ViewScanMixin, ViewEmulatorListMixin,
         ViewRecompListMixin, ViewTogglingMixin, ViewSelectionMixin,
         ViewDetailsMixin, ViewRecompDetailsMixin, ViewTreeMixin,
-        ViewInstallMixin, ViewLinksMixin, ViewCheatsMixin, ViewApplyMixin,
+        ViewInstallMixin, ViewLinksMixin, ViewPresetsMixin, ViewCheatsMixin,
+        ViewApplyMixin,
         ViewLaunchMixin, ViewProfilesMixin, ViewRulesMixin, QWidget,):
     # one mode's ui
     def __init__(self, mode="ryujinx", parent=None):

@@ -982,6 +982,62 @@ class TrimmedArcDialog(QDialog):
         return dialog.exec() == QDialog.Accepted
 
 
+class ForgeOnRecompDialog(QDialog):
+    # Forge can break every mod on Recomp, but some niche mods need it
+
+    def __init__(self, findings, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(i18n.t("dialog.forge_recomp.title"))
+        self.setModal(True)
+        self.resize(660, 400)
+
+        layout = QVBoxLayout(self)
+        ui_scale.set_margins(layout, 16, 14, 16, 12)
+        ui_scale.set_spacing(layout, 8)
+
+        self.head = QLabel(i18n.t("dialog.forge_recomp.head"), self)
+        font = self.head.font()
+        font.setPointSizeF(ui_scale.pt(11))
+        font.setBold(True)
+        self.head.setFont(font)
+        self.head.setWordWrap(True)
+        layout.addWidget(self.head)
+
+        self.body = QLabel(i18n.t("dialog.forge_recomp.body"), self)
+        self.body.setWordWrap(True)
+        self.body.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
+        layout.addWidget(self.body)
+
+        self.list = QListWidget(self)
+        for name in findings:
+            self.list.addItem(QListWidgetItem(redact_path(str(name))))
+        layout.addWidget(self.list, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.install_btn = QPushButton(
+            i18n.t("dialog.risk.install_anyway"), self)
+        self.install_btn.setObjectName("primaryBtn")
+        ui_scale.set_limits(self.install_btn, min_w=160)
+        self.install_btn.clicked.connect(self.accept)
+        buttons.addWidget(self.install_btn)
+        self.cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), self)
+        ui_scale.set_limits(self.cancel_btn, min_w=120)
+        self.cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.cancel_btn)
+        layout.addLayout(buttons)
+
+        self.cancel_btn.setDefault(True)
+        self.cancel_btn.setFocus()
+
+    @classmethod
+    def ask(cls, parent, findings):
+        if not findings:
+            return True
+        dialog = cls(findings, parent)
+        return dialog.exec() == QDialog.Accepted
+
+
 class RuleGateDialog(QDialog):
     # unmet requirements block apply unless the user explicitly bypasses
 

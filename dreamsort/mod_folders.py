@@ -51,12 +51,19 @@ def clean_state(raw):
         if not folder_id or not name or folder_id in seen:
             continue
         seen.add(folder_id)
-        folders.append({
+        folder = {
             "id": folder_id,
             "name": name,
             "parent": str(item.get("parent") or "") or None,
             "collapsed": bool(item.get("collapsed")),
-        })
+        }
+        preset = item.get("preset")
+        if isinstance(preset, str) and preset.strip():
+            folder["preset"] = preset.strip()
+        slot = item.get("slot")
+        if isinstance(slot, int) and not isinstance(slot, bool) and slot >= 0:
+            folder["slot"] = slot
+        folders.append(folder)
     parents = _normalize_parents(folders)
     for folder in folders:
         folder["parent"] = parents[folder["id"]]
@@ -111,17 +118,22 @@ def subtree_mod_ids(state, flat_ids, folder_id):
     return [mod_id for mod_id in flat_ids if assign.get(mod_id) in subs]
 
 
-def _entries(state, flat_ids, parent_id, direct, children, pos, subtree_pos):
+def _entries(state, flat_ids, parent_id, direct, children, pos, subtree_pos,
+             slot_place=None):
     # mods and child folders of one parent, in flat-order position
     entries = []
     for index, mod_id in enumerate(direct.get(parent_id, ())):
         entries.append((0, pos[mod_id], index, "mod", mod_id))
     for order, folder in enumerate(children.get(parent_id, ())):
         first = subtree_pos(folder["id"])
-        if first is None:
-            entries.append((1, order, order, "folder", folder))
-        else:
+        if first is not None:
             entries.append((0, first, order, "folder", folder))
+            continue
+        place = slot_place(folder) if slot_place is not None else None
+        if place is not None:
+            entries.append((0, place, order, "folder", folder))
+        else:
+            entries.append((1, order, order, "folder", folder))
     entries.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
     return entries
 
@@ -146,14 +158,45 @@ def flatten(state, flat_ids, visible=False):
 
     cache = {}
 
-    def subtree_pos(folder_id):
-        if folder_id in cache:
-            return cache[folder_id]
-        subs = subtree_folder_ids(state, folder_id)
-        hits = [pos[mod_id] for mod_id in flat_ids
-                if assign.get(mod_id) in subs and mod_id in pos]
-        cache[folder_id] = min(hits) if hits else None
+    def subtree_hits(folder_id):
+        if folder_id not in cache:
+            subs = subtree_folder_ids(state, folder_id)
+            cache[folder_id] = [pos[mod_id] for mod_id in flat_ids
+                                if assign.get(mod_id) in subs
+                                and mod_id in pos]
         return cache[folder_id]
+
+    def subtree_pos(folder_id):
+        hits = subtree_hits(folder_id)
+        return min(hits) if hits else None
+
+    # an empty preset folder still holds its slot among its siblings
+    slotted = {}
+    for folder in folders:
+        if "slot" in folder:
+            slotted.setdefault(folder["parent"], []).append(
+                (folder["slot"], subtree_hits(folder["id"])))
+
+    def slot_place(folder):
+        if "slot" not in folder:
+            return None
+        slot = folder["slot"]
+        parent = folder["parent"]
+        siblings = slotted.get(parent, ())
+        earlier = [max(hits) for other, hits in siblings
+                   if other < slot and hits]
+        later = [min(hits) for other, hits in siblings
+                 if other > slot and hits]
+        if earlier:
+            return max(earlier) + 0.5 + slot * 1e-4
+        if later:
+            return min(later) - 0.5 + slot * 1e-4
+        if parent is None:
+            return -1.0 + slot * 1e-4
+        direct_mods = [pos[mod_id] for mod_id in direct.get(parent, ())
+                       if mod_id in pos]
+        base = max(direct_mods) if direct_mods else -1.0
+        return base + 0.5 + slot * 1e-4
 
     rows = []
 
@@ -167,7 +210,7 @@ def flatten(state, flat_ids, visible=False):
             return
         for _rank, _place, _order, kind, item in _entries(
                 state, flat_ids, folder["id"], direct, children, pos,
-                subtree_pos):
+                subtree_pos, slot_place=slot_place):
             if kind == "mod":
                 rows.append({"kind": "mod", "mod_id": item,
                              "depth": depth + 1})
@@ -175,7 +218,8 @@ def flatten(state, flat_ids, visible=False):
                 emit_folder(item, depth + 1)
 
     for _rank, _place, _order, kind, item in _entries(
-            state, flat_ids, None, direct, children, pos, subtree_pos):
+            state, flat_ids, None, direct, children, pos, subtree_pos,
+            slot_place=slot_place):
         if kind == "mod":
             rows.append({"kind": "mod", "mod_id": item, "depth": 0})
         else:

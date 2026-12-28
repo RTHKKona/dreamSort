@@ -65,6 +65,8 @@ NEW_KEYS = [
     "dialog.risk.title", "dialog.risk.head", "dialog.risk.body",
     "dialog.risk.confirm", "dialog.risk.install_anyway",
     "dialog.trimmed.title", "dialog.trimmed.head", "dialog.trimmed.body",
+    "dialog.forge_recomp.title", "dialog.forge_recomp.head",
+    "dialog.forge_recomp.body",
     "dialog.rules.title", "dialog.rules.head", "dialog.rules.body",
     "dialog.rules.run_anyway",
     "dialog.pack.title", "dialog.pack.head", "dialog.pack.body",
@@ -99,7 +101,9 @@ TRANSLATED_SWEEP = [
     "dialog.updates.check_now", "dialog.updates.unignore",
     "dialog.risk.title", "dialog.risk.body", "dialog.risk.confirm",
     "dialog.risk.install_anyway", "dialog.trimmed.title",
-    "dialog.trimmed.body", "dialog.rules.title", "dialog.rules.body",
+    "dialog.trimmed.body", "dialog.forge_recomp.title",
+    "dialog.forge_recomp.head", "dialog.forge_recomp.body",
+    "dialog.rules.title", "dialog.rules.body",
     "dialog.rules.run_anyway", "dialog.pack.body", "dialog.pack.mute",
     "dl.loading", "dl.image.open_failed", "dl.gb.search",
     "dl.gb.kind.tools", "dl.gb.category.all", "dl.gb.sort.updated",
@@ -386,6 +390,14 @@ class ShellLocaleWidgetTests(unittest.TestCase):
                                              "partial_of": "a.arc"}])
         self.assertEqual(trimmed.windowTitle(), ko["dialog.trimmed.title"])
         self.assertEqual(trimmed.install_btn.text(),
+                         ko["dialog.risk.install_anyway"])
+
+        forge = dialogs.ForgeOnRecompDialog(["forge-v2.0.0.zip"])
+        self.assertEqual(forge.windowTitle(),
+                         ko["dialog.forge_recomp.title"])
+        self.assertEqual(forge.head.text(), ko["dialog.forge_recomp.head"])
+        self.assertEqual(forge.body.text(), ko["dialog.forge_recomp.body"])
+        self.assertEqual(forge.install_btn.text(),
                          ko["dialog.risk.install_anyway"])
 
         en = i18n.catalog_strings("en")

@@ -221,7 +221,7 @@ class ViewInstallMixin:
             for group in groups or (None,):
                 if (group or {}).get("install_kind") == "module":
                     continue
-                if rules_forge.blocks_install(
+                if rules_forge.warns_install(
                         "recomp", item,
                         (group or {}).get("member_prefix") or "",
                         (group or {}).get("member_paths")):
@@ -238,14 +238,13 @@ class ViewInstallMixin:
             self._set_state("idle")
             return
         if result.get("forge"):
-            app_logging.warning("Blocked Forge install on Recomp: %s",
+            app_logging.warning("Forge on Recomp install: %s",
                                 ", ".join(result["forge"]))
-            dialogs.warn(
-                self, i18n.t("error.title.forge_on_recomp"),
-                i18n.t("error.msg.forge_on_recomp", warning=rules_forge.RECOMP_WARNING))
-            self._cancel_install(
-                "Install blocked: %s" % rules_forge.RECOMP_WARNING)
-            return
+            if not dialogs.ForgeOnRecompDialog.ask(self, result["forge"]):
+                self._cancel_install(
+                    "Install cancelled: %s" % rules_forge.RECOMP_WARNING)
+                return
+            context["allow_forge"] = True
         if result.get("scripts") and not dialogs.ScriptRiskDialog.ask(
                 self, result["scripts"]):
             self._cancel_install(
@@ -446,6 +445,7 @@ class ViewInstallMixin:
                         "dest_name": commit_name,
                         "install_kind": install_kind,
                         "forbid_forge": self.mode == "recomp",
+                        "allow_forge": bool(context.get("allow_forge")),
                         "module_name": module_name,
                         "manifest_metadata": (
                             generated_manifest_metadata(

@@ -52,7 +52,9 @@ class ViewLinksMixin:
                 file["name"] if file else "",
                 file.get("md5", "") if file else "",
                 file.get("date", "") if file else "",
-                profile.get("version", ""), known_ids_for(profile))
+                profile.get("version", ""), known_ids_for(profile),
+                category=profile.get("category", ""),
+                super_category=profile.get("super_category", ""))
             write_record(path, record)
             self._status("Linked to '%s'." % profile.get("name", mod_id))
             self.run_scan()

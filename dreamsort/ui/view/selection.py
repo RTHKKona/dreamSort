@@ -299,6 +299,11 @@ class ViewSelectionMixin:
             submenu.addSeparator()
         menu.addAction(i18n.t("menu.new_folder"),
                        lambda: self._new_folder(None, targets))
+        menu.addSeparator()
+        menu.addAction(i18n.t("menu.preset_folders"),
+                       lambda: self._apply_preset_folders())
+        menu.addAction(i18n.t("menu.preset_folders_update"),
+                       lambda: self._preset_update_categories())
 
     # context menus
     def _build_row_context_menu(self, menu, mod_id, reorder_body=None):

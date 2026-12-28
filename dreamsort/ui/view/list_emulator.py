@@ -667,6 +667,11 @@ class ViewEmulatorListMixin:
             menu.addAction(i18n.t("menu.move_to_top_level"),
                            lambda: self._move_folder_to_top(folder_id))
         menu.addSeparator()
+        menu.addAction(i18n.t("menu.preset_folders"),
+                       lambda: self._apply_preset_folders())
+        menu.addAction(i18n.t("menu.preset_folders_update"),
+                       lambda: self._preset_update_categories())
+        menu.addSeparator()
         menu.addAction(i18n.t("menu.delete_folder"),
                        lambda: self._delete_folder(folder_id))
         menu.exec(global_pos)

@@ -35,7 +35,7 @@ def is_forge(mod_dir):
         os.path.join(mod_dir, _DATA_DIR))
 
 
-# install guard: the Switch loader must never land in a Recomp mods folder
+# install warning: the Switch loader can break a Recomp mods folder
 
 def _parts(name):
     return [part for part in str(name).replace("\\", "/").split("/")
@@ -110,8 +110,9 @@ def install_is_forge(path, prefix="", member_paths=None):
     return _archive_is_forge(path, prefix, member_paths)
 
 
-def blocks_install(mode, path, prefix="", member_paths=None):
-    # the Recomp links its own Forge; a second loader breaks every mod
+def warns_install(mode, path, prefix="", member_paths=None):
+    # Recomp links its own Forge; standalone Forge can break mods there, but
+    # some niche mods need it, so the UI warns and lets the user decide
     if str(mode or "").strip().lower() != "recomp":
         return False
     return install_is_forge(path, prefix, member_paths)

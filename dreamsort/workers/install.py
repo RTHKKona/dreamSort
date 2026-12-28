@@ -140,7 +140,8 @@ class InstallWorker(Worker):
                     "is dropped, or install a single module folder."
                     % (len(exclusive), ", ".join(exclusive[:8])))
         source = job["dest"] if install_kind == "module" else layout["source"]
-        if commit.get("forbid_forge") and install_is_forge(source):
+        if (commit.get("forbid_forge") and install_is_forge(source)
+                and not commit.get("allow_forge")):
             raise ValueError(
                 "%s The Recomp links its own Forge build; the Switch loader "
                 "breaks every mod." % RECOMP_WARNING)
