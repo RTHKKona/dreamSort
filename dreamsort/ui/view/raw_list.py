@@ -3,7 +3,6 @@
 import os
 from PySide6.QtWidgets import QLabel
 from ... import i18n, mod_folders
-from ...constants import Colors
 from ..mod_row import ModRow
 
 
@@ -113,8 +112,7 @@ class ViewRawListMixin:
                 row.set_selected(True)
         if not rows:
             label = QLabel(i18n.t("shell.empty.mods"), widget)
-            label.setStyleSheet("color: %s; background: transparent;"
-                                % Colors.TEXT_MUTED)
+            label.setProperty("role", "muted")
             widget.add_item(label)
 
     def _raw_recomp_specs(self):

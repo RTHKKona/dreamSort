@@ -441,6 +441,7 @@ class FileRow(QFrame):
         self.setProperty("active", bool(checked))
         self.setProperty("missing", False)
         self.setProperty("selected", False)
+        self.setProperty("muted", bool(muted))
         self.setCursor(Qt.PointingHandCursor)
 
         layout = QHBoxLayout(self)
@@ -457,12 +458,10 @@ class FileRow(QFrame):
         self.label.setObjectName("fileName")
         self.label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        if muted:
-            self.label.setStyleSheet("color: %s;" % token("disabled"))
         layout.addWidget(self.label, 1)
 
         self.note = QLabel("", self)
-        self.note.setStyleSheet("color: %s;" % token("disabled"))
+        self.note.setProperty("role", "disabled")
         self.note.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.note.hide()
         layout.addWidget(self.note, 0)

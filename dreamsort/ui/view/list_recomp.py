@@ -2,12 +2,11 @@
 
 import os
 from PySide6.QtWidgets import QLabel
-from ...constants import Colors
 from ..mod_list import ModListWidget
 from ..sections import CollapsibleSection
 from ..mod_row import FileRow, ModRow
 from ... import i18n
-from .. import dialogs, scale as ui_scale
+from .. import dialogs
 
 
 class ViewRecompListMixin:
@@ -205,9 +204,7 @@ class ViewRecompListMixin:
 
     def _empty_label(self, text):
         label = QLabel(text, self.list_widget)
-        ui_scale.track_style(
-            label, "color: %s; background: transparent; padding: 2px 6px;"
-            % Colors.DISABLED)
+        label.setProperty("role", "empty")
         return label
 
     def _build_recomp_mod_rows(self, container, entries, analyzer, *,

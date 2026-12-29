@@ -14,7 +14,6 @@ from ...helpers.files import open_in_file_explorer
 from ..download_panel import DownloadQueuePanel, DownloadsDialog
 from ..details_panel import DetailsPanel
 from ..popup_button import PopupButton
-from ...constants import Colors
 from ..tree_view import ConflictTree
 from ...storage import config_path
 from ...toolbox import registry as tool_registry
@@ -317,19 +316,19 @@ class ViewShellMixin:
         else:
             dialogs.warn(self, i18n.t("error.title.not_found"), i18n.t("error.msg.tool_folder_missing", path=redact_path(folder)))
 
-    def _legend_item(self, color, text, parent):
+    def _legend_item(self, kind, text, parent):
         holder = QWidget(parent)
         holder.setObjectName("legendItem")
         box = QHBoxLayout(holder)
         ui_scale.set_margins(box, 0, 0, 0, 0)
         ui_scale.set_spacing(box, 4)
         swatch = QLabel(holder)
+        swatch.setObjectName("legendSwatch")
+        swatch.setProperty("kind", kind)
         ui_scale.set_fixed(swatch, w=10, h=10)
-        swatch.setStyleSheet("background:%s; border:1px solid %s; border-radius:2px;"
-                             % (color, color))
         box.addWidget(swatch)
         label = QLabel(text, holder)
-        label.setStyleSheet("color: %s; background: transparent;" % Colors.TEXT_MUTED)
+        label.setObjectName("legendLabel")
         box.addWidget(label)
         return holder
 
@@ -379,13 +378,13 @@ class ViewShellMixin:
         legend = QHBoxLayout(legend_bar)
         ui_scale.set_margins(legend, 8, 4, 8, 4)
         ui_scale.set_spacing(legend, 10)
-        for color, text in (
-                (Colors.RESOLVED_CONFLICT, t("shell.legend.wins")),
-                (Colors.CONFLICT, t("shell.legend.loses")),
-                (Colors.NO_CONFLICT_FILL, t("shell.legend.loaded")),
-                (Colors.DRAG_HIGHLIGHT, t("shell.legend.selected")),
-                (Colors.DISABLED, t("shell.legend.disabled"))):
-            item = self._legend_item(color, text, legend_bar)
+        for kind, text in (
+                ("wins", t("shell.legend.wins")),
+                ("loses", t("shell.legend.loses")),
+                ("loaded", t("shell.legend.loaded")),
+                ("selected", t("shell.legend.selected")),
+                ("disabled", t("shell.legend.disabled"))):
+            item = self._legend_item(kind, text, legend_bar)
             self._legend_items.append(item)
             legend.addWidget(item)
         legend.addStretch(1)
@@ -440,8 +439,7 @@ class ViewShellMixin:
         layout.addWidget(header, 0)
 
         self.download_summary = QLabel("", frame)
-        self.download_summary.setStyleSheet("color: %s; background: transparent;"
-                                             % Colors.TEXT_MUTED)
+        self.download_summary.setProperty("role", "muted")
         layout.addWidget(self.download_summary, 0)
 
         self.details = DetailsPanel(frame)
@@ -587,8 +585,7 @@ class ViewShellMixin:
         layout.addWidget(self.downloads_btn, 0)
 
         profile_label = QLabel(i18n.t("shell.layout"), bar)
-        profile_label.setStyleSheet("color: %s; background: transparent;"
-                                    % Colors.TEXT_MUTED)
+        profile_label.setProperty("role", "muted")
         layout.addWidget(profile_label, 0)
 
         self.profile_combo = QComboBox(bar)
@@ -634,8 +631,7 @@ class ViewShellMixin:
 
         self.progress_detail = QLabel(i18n.t("shell.initializing"), card)
         self.progress_detail.setWordWrap(True)
-        self.progress_detail.setStyleSheet("color: %s; background: transparent;"
-                                          % Colors.TEXT_MUTED)
+        self.progress_detail.setProperty("role", "muted")
         card_layout.addWidget(self.progress_detail)
 
         layout.addWidget(card, 0, Qt.AlignHCenter)

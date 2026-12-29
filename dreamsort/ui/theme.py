@@ -45,6 +45,13 @@ QFrame#legendBar {
     border: 1px solid $border;
     border-radius: 6px;
 }
+QLabel#legendSwatch { border-radius: 2px; }
+QLabel#legendSwatch[kind="wins"] { background: $success; border: 1px solid $success; }
+QLabel#legendSwatch[kind="loses"] { background: $error; border: 1px solid $error; }
+QLabel#legendSwatch[kind="loaded"] { background: $noConflict; border: 1px solid $noConflict; }
+QLabel#legendSwatch[kind="selected"] { background: $selectedBar; border: 1px solid $selectedBar; }
+QLabel#legendSwatch[kind="disabled"] { background: $disabled; border: 1px solid $disabled; }
+QLabel#legendLabel { color: $textMuted; background: transparent; }
 
 /* ---- column headings ---- */
 QLabel#panelHeader {
@@ -144,6 +151,7 @@ QFrame#fileRow[selected="true"] QLabel#fileName {
 }
 QFrame#fileRow[active="false"] QLabel#fileName { color: $disabled; }
 QFrame#fileRow[missing="true"] QLabel#fileName { color: $disabled; }
+QFrame#fileRow[muted="true"] QLabel#fileName { color: $disabled; }
 
 QLabel#chip {
     padding: 1px 6px;
@@ -328,6 +336,9 @@ QWidget#detailRule, QWidget#sectionRule {
 QLabel[role="key"]     { color: $keyText; }
 QLabel[role="value"]   { color: $valueText; }
 QLabel[role="section"] { color: $sectionText; font-weight: bold; }
+QLabel[role="muted"]   { color: $textMuted; background: transparent; }
+QLabel[role="disabled"] { color: $disabled; background: transparent; }
+QLabel[role="empty"]   { color: $disabled; background: transparent; padding: 2px 6px; }
 
 /* ---- selection bar / banner ---- */
 QFrame#selectionBar { background: $selectedBar; border-radius: 6px; }

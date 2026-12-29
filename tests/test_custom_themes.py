@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QFrame, QLabel, QMainWindow, QPushButton, QVBoxLayout,
@@ -262,11 +263,20 @@ class ThemeApplyTests(unittest.TestCase):
         from dreamsort.ui.view.shell import ViewShellMixin
         self.write_theme()
         theme.apply_theme(self.app, False, "Aurora/theme.json")
-        holder = ViewShellMixin._legend_item(None, "#ff0000", "Wins", None)
+        holder = ViewShellMixin._legend_item(None, "wins", "Wins", None)
         try:
             self.assertEqual(holder.objectName(), "legendItem")
+            swatch = holder.findChild(QLabel, "legendSwatch")
+            label = holder.findChild(QLabel, "legendLabel")
+            self.assertEqual(swatch.property("kind"), "wins")
+            self.assertEqual(label.text(), "Wins")
+            self.assertEqual(swatch.styleSheet(), "")
+            self.assertEqual(label.styleSheet(), "")
             self.assertIn("QWidget#legendItem { background: transparent; }",
                           self.app.styleSheet())
+            self.assertIn(
+                'QLabel#legendSwatch[kind="wins"] { background: #00aa00;',
+                self.app.styleSheet())
         finally:
             holder.deleteLater()
 
@@ -346,6 +356,62 @@ class ThemeMenuTests(unittest.TestCase):
             labels = [a.text() for a in window.theme_menu.actions()
                       if a.isCheckable()]
             self.assertEqual(labels, ["dreamSort Dark Theme", "Ocean"])
+        finally:
+            window.view.shutdown(1000)
+            window.hide()
+            window.deleteLater()
+            self.app.processEvents()
+
+    def test_live_switch_recolours_legend_swatches_and_labels(self):
+        from dreamsort.ui.main_window import MainWindow
+        with open(os.path.join(self.root, "Day.json"), "w",
+                  encoding="utf-8") as handle:
+            json.dump({
+                "name": "Day",
+                "colors": {
+                    "surface": "#363636",
+                    "border": "#5f5f5f",
+                    "textMuted": "#aabbcc",
+                    "success": "#00aa00",
+                    "error": "#ff5555",
+                    "noConflict": "#3366ff",
+                    "selectedBar": "#ffaa00",
+                    "disabled": "#444444",
+                },
+            }, handle)
+        window = MainWindow()
+        window.view.run_scan = lambda: None
+        window.show()
+        self.app.processEvents()
+        try:
+            legend_bar = window.view.findChild(QFrame, "legendBar")
+            window._select_theme("Day.json")
+            self.app.processEvents()
+            image = legend_bar.grab().toImage()
+            dpr = image.devicePixelRatio()
+            expected = {
+                "wins": "#00aa00", "loses": "#ff5555", "loaded": "#3366ff",
+                "selected": "#ffaa00", "disabled": "#444444",
+            }
+            items = legend_bar.findChildren(QWidget, "legendItem")
+            self.assertEqual(len(items), 5)
+            for item in items:
+                swatch = item.findChild(QLabel, "legendSwatch")
+                label = item.findChild(QLabel, "legendLabel")
+                point = swatch.mapTo(legend_bar, swatch.rect().center())
+                self.assertEqual(
+                    image.pixelColor(int(point.x() * dpr),
+                                     int(point.y() * dpr)).name(),
+                    expected[swatch.property("kind")])
+                origin = label.mapTo(legend_bar, QPoint(0, 0))
+                rect = label.rect()
+                ink = {
+                    image.pixelColor(int((origin.x() + x) * dpr),
+                                     int((origin.y() + y) * dpr)).name()
+                    for y in range(rect.top(), rect.bottom() + 1)
+                    for x in range(rect.left(), rect.right() + 1)
+                }
+                self.assertIn("#aabbcc", ink)
         finally:
             window.view.shutdown(1000)
             window.hide()

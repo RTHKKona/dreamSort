@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
 )
 
 from .. import i18n
-from ..constants import Colors
 from ..helpers.files import format_size
 
 STATE_KEYS = {
@@ -53,8 +52,7 @@ class DownloadQueuePanel(QWidget):
 
         header = QHBoxLayout()
         self.title = QLabel(i18n.t("dl.queue.title"), self)
-        self.title.setStyleSheet("color: %s; background: transparent;"
-                                 % Colors.TEXT_MUTED)
+        self.title.setProperty("role", "muted")
         header.addWidget(self.title)
         header.addStretch(1)
         self.start_btn = QPushButton(i18n.t("dl.queue.start"), self)
@@ -130,8 +128,6 @@ class DownloadQueuePanel(QWidget):
             bar.setRange(0, 100)
             bar.setValue(int(received / total * 100) if total else 0)
         percent = QLabel(_percent_text(entry), row)
-        percent.setStyleSheet("color: %s; background: transparent;"
-                              % Colors.TEXT)
         ui_scale.set_fixed(percent, w=44)
         percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         size = QLabel(format_size(received, zero="0.0 B"), row)

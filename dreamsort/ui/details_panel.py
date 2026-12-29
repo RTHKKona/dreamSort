@@ -794,7 +794,7 @@ class DetailsPanel(QFrame):
         if text is None:
             text = i18n.t("shell.placeholder.select")
         label = QLabel(text, self._body)
-        label.setStyleSheet("color: %s;" % token("textMuted"))
+        label.setProperty("role", "muted")
         label.setWordWrap(True)
         self.add_widget(label)
 
