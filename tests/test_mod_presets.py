@@ -104,6 +104,46 @@ class PresetClassifyTests(unittest.TestCase):
         self.assertEqual(mod_presets.classify({"gb_mod_id": "447835"}),
                          "gameplay")
 
+    def test_real_modlist_names_are_classified(self):
+        cases = {
+            "Weakness Icons English": "ui",
+            "Quest Timer": "ui",
+            "Quest Icon Fix": "ui",
+            "GU-RewardBox": "ui",
+            "FasterFieldHunter": "qol",
+            "instant_area_transitions": "qol",
+            "NoFlinch": "qol",
+            "field-qol": "qol",
+            "Starry Night (Christmas update!) - Starry Night": "textures",
+            "HDNintendoLayout-Trimmed-1.2": "textures",
+            "Zip-MHGU-Definitive-Edition-HD-6.1.0-pre.2": "textures",
+            "1-frontier-weapons": "weapons",
+            "MHXR Monsters": "monsters",
+            "Estrellian": "monsters",
+            "Elzelion MHGU": "monsters",
+            "2-frontier-monsters": "monsters",
+            "Zenith Deviants": "monsters",
+            "MHGU Definitive Edition": "gameplay",
+            "Consistent Monster Stats": "gameplay",
+            "Deviant Sockets": "gameplay",
+            "Titanbreak - Endemic Life Standard": "gameplay",
+            "Titanbreak - Very Hard + Loot": "gameplay",
+            "Favorites&Recents": "quests",
+            "Custom Quest": "quests",
+            "mhxx-usj-restoration": "quests",
+            "3-frontier-maps": "quests",
+            "DeviantBgm": "music",
+            "SDK Monster Memory Fix": "bugfixes",
+            "Titanbreak DE CompatPatch (VeryHard+Loot)": "bugfixes",
+            "GuKu": "follower",
+            "online-roaming": "gameplay",
+        }
+        for name, category in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    mod_presets.classify({"names": [name]}), category)
+        self.assertIsNone(mod_presets.classify({"names": ["Extra"]}))
+
 
 class PresetApplyTests(unittest.TestCase):
     def classify_names(self, identity):
@@ -121,8 +161,8 @@ class PresetApplyTests(unittest.TestCase):
             state, flat, lambda name: self.classify_names(table.get(name, {})))
         self.assertEqual(
             [folder["name"] for folder in state["folders"]],
-            ["Frameworks/Libraries", "Gameplay", "Quests", "Weapons",
-             "Monsters", "UI", "QoL", "Follower", "Textures", "Skins", "Music",
+            ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
+             "Weapons", "Monsters", "Follower", "Textures", "Skins", "Music",
              "Bugfixes"])
         by_key = {folder["preset"]: folder for folder in state["folders"]}
         self.assertIsNone(by_key["gameplay"]["parent"])
@@ -138,8 +178,8 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["skins"], 1)
         self.assertEqual(
             row_labels(state, new_ids),
-            ["Loose", "Mystery", "Frameworks/Libraries", "KatLib", "Gameplay",
-             "Quests", "Weapons", "Monsters", "UI", "QoL", "BetterBox",
+            ["Loose", "Mystery", "Frameworks/Libraries", "KatLib", "UI",
+             "QoL", "BetterBox", "Gameplay", "Quests", "Weapons", "Monsters",
              "Follower", "Textures", "Skins", "Skin1", "Music", "Bugfixes"])
         # saved state survives the config round trip
         restored = mod_folders.clean_state(json.loads(json.dumps(state)))
@@ -165,7 +205,7 @@ class PresetApplyTests(unittest.TestCase):
             lambda name: self.classify_names({"names": [name]}))
         ui_folder = mod_folders.find_folder(state, ui_id)
         self.assertEqual(ui_folder["preset"], "ui")
-        self.assertEqual(ui_folder["slot"], 5)
+        self.assertEqual(ui_folder["slot"], 1)
         self.assertEqual(
             [folder["name"] for folder in state["folders"]
              if folder.get("preset") == "ui"], ["ui"])
@@ -199,7 +239,7 @@ class PresetApplyTests(unittest.TestCase):
         gameplay = mod_folders.find_folder(state, ids["gameplay"])
         self.assertEqual(ids["weapons"], folder_id)
         self.assertEqual(folder["parent"], gameplay["id"])
-        self.assertEqual(folder["slot"], 3)
+        self.assertEqual(folder["slot"], 5)
         self.assertEqual(state["assign"]["SwitchAxe"], folder_id)
         self.assertEqual(mod_folders.find_folder(state, parent_id)["parent"],
                          None)
@@ -223,8 +263,8 @@ class PresetApplyTests(unittest.TestCase):
             lambda name, key: mod_presets.member_rank(
                 key, {"names": [name]}))
         self.assertEqual(new_ids, ["Loose", "CustomMod", "KatLib",
-                                   "Purple-lib", "PlayMod", "QuestMod",
-                                   "UiMod"])
+                                   "Purple-lib", "UiMod", "PlayMod",
+                                   "QuestMod"])
         self.assertEqual(state["assign"]["CustomMod"], custom_id)
 
     def test_renamed_preset_folder_keeps_its_slot(self):
@@ -256,8 +296,8 @@ class PresetApplyTests(unittest.TestCase):
         mod_presets.ensure_preset(state)
         self.assertEqual(
             row_labels(state, ["A", "B"]),
-            ["Frameworks/Libraries", "Gameplay", "Quests", "Weapons",
-             "Monsters", "UI", "QoL", "Follower", "Textures", "Skins", "Music",
+            ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
+             "Weapons", "Monsters", "Follower", "Textures", "Skins", "Music",
              "Bugfixes", "A", "B"])
         state = mod_folders.new_state()
         new_ids, _summary = mod_presets.apply_preset(
@@ -266,8 +306,8 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(new_ids, ["B", "A"])
         self.assertEqual(
             row_labels(state, new_ids),
-            ["B", "Frameworks/Libraries", "Gameplay", "Quests", "Weapons",
-             "Monsters", "UI", "A", "QoL", "Follower", "Textures", "Skins",
+            ["B", "Frameworks/Libraries", "UI", "A", "QoL", "Gameplay",
+             "Quests", "Weapons", "Monsters", "Follower", "Textures", "Skins",
              "Music", "Bugfixes"])
 
     def test_frameworks_block_keeps_fixed_member_order(self):
@@ -433,10 +473,9 @@ class PresetViewTests(unittest.TestCase):
                          folders["ui"])
         body = view.mod_section.body
         self.assertEqual(body.order_ids(), [
-            "Forge", "Guard Cancelling",
+            "Forge", "Monster Weakness Icons", "Guard Cancelling",
             "360\u00b0 Backroll (Post-Attack Evade Redirection)",
-            "7-Star Hub Quest Replacements", "Switch Axe Overhaul",
-            "Monster Weakness Icons"])
+            "7-Star Hub Quest Replacements", "Switch Axe Overhaul"])
         items = {item.folder_id: item
                  for item in body.findChildren(ModFolderItem)}
         gameplay = items[folders["gameplay"]]
@@ -534,8 +573,8 @@ class PresetViewTests(unittest.TestCase):
             state = view._folder_state()
             self.assertEqual(
                 [folder["name"] for folder in state["folders"]],
-                ["Frameworks/Libraries", "Gameplay", "Quests", "Weapons",
-                 "Monsters", "UI", "QoL", "Follower", "Textures", "Skins",
+                ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
+                 "Weapons", "Monsters", "Follower", "Textures", "Skins",
                  "Music", "Bugfixes"])
             by_preset = {folder.get("preset"): folder
                          for folder in state["folders"]}

@@ -225,21 +225,21 @@ class RawListTests(unittest.TestCase):
         view.populate_mod_list()
         self.app.processEvents()
         body = view.mod_section.body
-        ordered = ["Mystery", "Forge", "Guard Cancelling",
+        ordered = ["Mystery", "Forge", "Monster Weakness Icons",
+                   "Guard Cancelling",
                    "360\u00b0 Backroll (Post-Attack Evade Redirection)",
-                   "7-Star Hub Quest Replacements", "Switch Axe Overhaul",
-                   "Monster Weakness Icons"]
+                   "7-Star Hub Quest Replacements", "Switch Axe Overhaul"]
         self.assertEqual(body.order_ids(), ordered)
         self.assertEqual(view.raw_widget.order_ids(), ordered)
 
         # drop Mystery between Guard and Backroll: both are in Gameplay, so
         # the loose row joins Gameplay and the folder tree keeps raw order
         view.switch_view("raw")
-        view._on_raw_reorder_requested("Mystery", 2)
-        expected = ["Forge", "Guard Cancelling", "Mystery",
+        view._on_raw_reorder_requested("Mystery", 3)
+        expected = ["Forge", "Monster Weakness Icons", "Guard Cancelling",
+                    "Mystery",
                     "360\u00b0 Backroll (Post-Attack Evade Redirection)",
-                    "7-Star Hub Quest Replacements", "Switch Axe Overhaul",
-                    "Monster Weakness Icons"]
+                    "7-Star Hub Quest Replacements", "Switch Axe Overhaul"]
         self.assertEqual(view.raw_widget.order_ids(), expected)
         self.assertEqual(body.order_ids(), expected)
         state = view._folder_state()
