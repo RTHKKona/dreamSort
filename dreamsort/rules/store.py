@@ -10,16 +10,6 @@ from .model import ModRules
 from .sniffer import hides
 
 
-def _groups_from_options(manifest):
-    options = manifest.get("options") or {}
-    groups = {}
-    for option, data in options.items():
-        if isinstance(data, dict) and data.get("group"):
-            node = "%s#%s" % (manifest["id"], option)
-            groups.setdefault(str(data["group"]), []).append(node)
-    return tuple(tuple(members) for members in groups.values())
-
-
 # what each content family ships with, so mods that require it are not blocked
 # CFW Switch and the emulators run the game's own trees, so they share "game"
 TARGETS = {"ryujinx": "game", "eden": "game", "recomp": "recomp"}
@@ -99,7 +89,6 @@ def rules_from_manifest(manifest, mode=None):
         conflicts=_requirements(manifest.get("conflicts"), mode),
         load_after=tuple(manifest.get("load_after") or ()),
         load_before=tuple(manifest.get("load_before") or ()),
-        groups=_groups_from_options(manifest),
         name=manifest.get("name") or "",
         authors=tuple(manifest.get("authors") or ()),
         description=manifest.get("description") or "",
@@ -107,7 +96,6 @@ def rules_from_manifest(manifest, mode=None):
         github_url=manifest.get("github_url") or "",
         category=manifest.get("category") or "",
         targets=tuple(manifest.get("targets") or ()),
-        options=manifest.get("options") or {},
     )
 
 

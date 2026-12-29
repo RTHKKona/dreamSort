@@ -63,6 +63,7 @@ class ManifestV4Tests(unittest.TestCase):
         self.assertEqual(blank["category"], "")
         self.assertEqual(blank["targets"], [])
         self.assertEqual(blank["github_link"], "")
+        self.assertNotIn("options", blank)
 
     def test_v3_support_and_feature_warnings(self):
         v3, warnings = parse_manifest_text(json.dumps({

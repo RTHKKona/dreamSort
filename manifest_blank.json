@@ -14,6 +14,5 @@
   "load": {
     "after": [],
     "before": []
-  },
-  "options": {}
+  }
 }

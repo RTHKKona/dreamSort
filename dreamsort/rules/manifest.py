@@ -61,7 +61,6 @@ _KEY_ALIASES = {
     "load": "load",
     "loadafter": "load_after",
     "loadbefore": "load_before",
-    "options": "options",
 }
 
 _OPS = (">=", "<=", "==", "!=", ">", "<")
@@ -291,8 +290,6 @@ def _normalize(data, filename):
         "conflicts": conflicts,
         "load_after": tuple(after),
         "load_before": tuple(before),
-        "options": mapped.get("options") if isinstance(mapped.get("options"),
-                                                        dict) else {},
     }, warnings
 
 

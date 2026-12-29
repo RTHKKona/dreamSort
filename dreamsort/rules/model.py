@@ -35,7 +35,6 @@ class ModRules:
     conflicts: dict = field(default_factory=dict)
     load_after: tuple = ()
     load_before: tuple = ()
-    groups: tuple = ()
     name: str = ""
     authors: tuple = ()
     description: str = ""
@@ -43,7 +42,6 @@ class ModRules:
     github_url: str = ""
     category: str = ""
     targets: tuple = ()
-    options: dict = field(default_factory=dict)
 
 
 @dataclass

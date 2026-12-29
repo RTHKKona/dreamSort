@@ -198,20 +198,6 @@ def validate(installed, enabled, rules, aliases=None, order=None, target=None):
                         "ACTIVE_CONFLICT", "error", node,
                         "conflicts with %s" % other))
 
-    group_members = {}
-    for node in enabled:
-        rule = rules.get(node)
-        if not rule:
-            continue
-        for group in rule.groups:
-            group_members.setdefault(group, []).append(node)
-    for group, members in group_members.items():
-        if len(members) > 1:
-            violations.append(Violation(
-                "GROUP_VIOLATION", "error", members[0],
-                "group %s has more than one enabled: %s"
-                % (group, ", ".join(members))))
-
     for cycle in _find_cycles(rules, aliases):
         # only a loop that is fully switched on can block an apply
         if not all(node in enabled for node in cycle):
