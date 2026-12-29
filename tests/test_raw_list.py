@@ -9,10 +9,12 @@ from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QMimeData, QPointF
 from PySide6.QtWidgets import QApplication
 
 from dreamsort.analyzers.recomp import RecompAnalyzer
 from dreamsort.storage import config
+from dreamsort.ui.dnd import MOD_ROW_MIME
 from dreamsort.ui.main_window import DreamSortView
 from dreamsort.ui.mod_folder import ModFolderItem
 from dreamsort.ui.mod_row import ModRow
@@ -124,7 +126,7 @@ class RawListTests(unittest.TestCase):
     def test_ryujinx_raw_list_has_flat_rows_and_drag_order(self):
         tmp = tempfile.mkdtemp()
         mods = os.path.join(tmp, "mods")
-        for name in ("Alpha", "Beta", "Gamma"):
+        for name in ("Alpha", "Beta", "Gamma", "Delta"):
             write_file(os.path.join(mods, name, "romfs", "data.bin"), "x")
         self._config("ryujinx")
         view = DreamSortView("ryujinx")
@@ -132,7 +134,7 @@ class RawListTests(unittest.TestCase):
         view._load_numbers = lambda: {}
         view.refresh_update_badges = lambda: None
         view.emulator = SimpleNamespace(
-            load_order=["Gamma", "Alpha", "Beta"],
+            load_order=["Alpha", "Beta", "Gamma", "Delta"],
             special_cheats_folder_name="",
             cheat_only_mods=set(),
             mod_labels={},
@@ -149,13 +151,41 @@ class RawListTests(unittest.TestCase):
         self.addCleanup(view.hide)
         view.populate_mod_list()
         view.switch_view("raw")
+        self.app.processEvents()
         self.assertEqual(view.raw_widget.order_ids(),
-                         ["Gamma", "Alpha", "Beta"])
+                         ["Alpha", "Beta", "Gamma", "Delta"])
         self.assertEqual(view.raw_widget.findChildren(ModFolderItem), [])
-        view._on_raw_reorder_requested("Beta", 0)
+        view._on_raw_reorder_requested("Delta", 0)
         self.assertEqual(view.raw_widget.order_ids(),
-                         ["Beta", "Gamma", "Alpha"])
-        self.assertEqual(view._order_ids(), ["Beta", "Gamma", "Alpha"])
+                         ["Delta", "Alpha", "Beta", "Gamma"])
+        self.assertEqual(view._order_ids(), ["Delta", "Alpha", "Beta", "Gamma"])
+
+        # downward drop before Delta should land before it, not after it
+        view._on_raw_reorder_requested("Delta", 3)
+        self.assertEqual(view.raw_widget.order_ids(),
+                         ["Alpha", "Beta", "Gamma", "Delta"])
+        entries = view.raw_widget._visible_entries()
+        delta_entry = next(entry for entry in entries
+                           if entry[1].mod_id == "Delta")
+        mime = QMimeData()
+        mime.setData(MOD_ROW_MIME, b"Beta")
+
+        class DropEvent:
+            def position(self):
+                return QPointF(20, delta_entry[2] + 1)
+
+            def mimeData(self):
+                return mime
+
+            def acceptProposedAction(self):
+                pass
+
+        view.raw_widget.dropEvent(DropEvent())
+        self.app.processEvents()
+        self.assertEqual(view.raw_widget.order_ids(),
+                         ["Alpha", "Gamma", "Beta", "Delta"])
+        self.assertEqual(view._order_ids(),
+                         ["Alpha", "Gamma", "Beta", "Delta"])
 
     def test_raw_drag_wins_over_nested_folders_and_syncs_back(self):
         tmp = tempfile.mkdtemp()

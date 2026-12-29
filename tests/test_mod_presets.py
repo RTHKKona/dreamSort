@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from dreamsort import mod_folders, mod_presets
+from dreamsort.analyzers.recomp import RecompAnalyzer
 from dreamsort.gamebanana.links import read_record, write_record
 from dreamsort.storage import config
 from dreamsort.ui.view import presets as presets_view
@@ -562,8 +563,8 @@ class PresetViewTests(unittest.TestCase):
             self.assertEqual(state["assign"].get("forge-v2.0.0"),
                              folders["Frameworks/Libraries"])
             self.assertEqual(body.order_ids(),
-                             ["Loose", "forge-v2.0.0", "KatLib", "Mystery",
-                              "Skin1"])
+                             ["Loose", "Skin1", "Mystery", "forge-v2.0.0",
+                              "KatLib"])
             self.assertIn("categories refreshed",
                           view.status_label.text())
         finally:
@@ -574,6 +575,57 @@ class PresetViewTests(unittest.TestCase):
             view.hide()
             view.deleteLater()
             self.app.processEvents()
+
+    def test_existing_load_order_survives_first_preset_provision(self):
+        root = tempfile.mkdtemp()
+        mods = os.path.join(root, "mods")
+        os.makedirs(mods)
+        names = ["Forge", "Guard Cancelling", "Switch Axe Overhaul",
+                 "Monster Weakness Icons"]
+        for name in names:
+            os.makedirs(os.path.join(mods, name))
+        raw_order = list(reversed(names))
+        with open(os.path.join(mods, "load_order.txt"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("# dreamSort load order\n"
+                         + "\n".join(raw_order) + "\n")
+        analyzer = RecompAnalyzer()
+        analyzer.set_root(root)
+        analyzer.scan()
+        view, _tmp, _mods = self._make_view("recomp", mods=mods)
+        view.recomp = analyzer
+        view.refresh_update_badges = lambda: None
+        view.populate_recomp_list()
+        self.assertEqual(view.recomp_mods_section.body.order_ids(),
+                         raw_order)
+        self.assertEqual(view.raw_widget.order_ids(), raw_order)
+        self.assertFalse(view._unapplied)
+        self.assertEqual(
+            len(view._folder_state()["folders"]),
+            len(mod_presets.PRESET_FOLDERS))
+
+    def test_category_refresh_without_links_keeps_raw_order(self):
+        tmp = tempfile.mkdtemp()
+        mods = os.path.join(tmp, "mods")
+        names = ["Forge", "Guard Cancelling", "Switch Axe Overhaul"]
+        for name in names:
+            os.makedirs(os.path.join(mods, name))
+        view, _tmp, _mods = self._make_view("recomp", mods=mods)
+        ordered = [(name, {"enabled": True, "has_romfs": True})
+                   for name in names]
+        view.recomp = SimpleNamespace(
+            get_ordered_mods=lambda: ordered,
+            get_current_mod_path=lambda mod_id: os.path.join(mods, mod_id),
+            plugins=[], patches=[], cheats={}, modules={},
+            engine_modules_path="", mods_path=mods)
+        view.populate_recomp_list()
+        body = view.recomp_mods_section.body
+        view._on_reorder_requested("Switch Axe Overhaul", 0, body)
+        expected = ["Switch Axe Overhaul", "Forge", "Guard Cancelling"]
+        self.assertEqual(body.order_ids(), expected)
+        view._preset_update_categories()
+        self.assertEqual(body.order_ids(), expected)
+        self.assertIn("No GameBanana-linked mods", view.status_label.text())
 
 
 if __name__ == "__main__":

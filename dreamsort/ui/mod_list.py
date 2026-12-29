@@ -204,6 +204,13 @@ class ModListWidget(QWidget):
                 return start
         return len(self.order_ids())
 
+    def _mod_drop_index(self, source_id, index):
+        # _index_at counts the dragged row; reorderRequested expects it removed
+        ids = self.order_ids()
+        if source_id in ids and index > ids.index(source_id):
+            return index - 1
+        return index
+
     def _show_indicator(self, index):
         if self._indicator is None:
             self._indicator = QFrame(self)
@@ -340,6 +347,7 @@ class ModListWidget(QWidget):
                 return
             if index is None:
                 index = self._index_at(pos.y())
+            index = self._mod_drop_index(source_id, index)
             self.reorderRequested.emit(source_id, index)
             event.acceptProposedAction()
             return

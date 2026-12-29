@@ -10,6 +10,33 @@ from ...workers import run_in_thread
 
 
 class ViewPresetsMixin:
+    def _has_existing_raw_order(self):
+        if self.mode != "recomp":
+            return False
+        path = getattr(getattr(self, "recomp", None), "load_order_path", "")
+        if not path or not os.path.isfile(path):
+            return False
+        return bool(self._read_raw_load_order_entries())
+
+    def _classify_unassigned_presets(self, state, ids, preset_ids):
+        # keep existing folder choices; slot only unassigned mods
+        known_folders = {folder["id"] for folder in state["folders"]}
+        identities = {}
+
+        def identity_for(mod_id):
+            if mod_id not in identities:
+                identities[mod_id] = self._preset_identity(mod_id)
+            return identities[mod_id]
+
+        for mod_id in ids:
+            if state["assign"].get(mod_id) in known_folders:
+                continue
+            key = mod_presets.classify(identity_for(mod_id))
+            if key in preset_ids:
+                state["assign"][mod_id] = preset_ids[key]
+        mod_folders.trim_to_flat_order(state, ids)
+        return mod_folders.order_ids(state, ids)
+
     def _ensure_preset_folders(self, flat_ids=None):
         # create missing preset categories and adopt saved ones on load
         if not self._folder_key():
@@ -18,29 +45,22 @@ class ViewPresetsMixin:
         before = mod_folders.clean_state(state)
         had_presets = any(folder.get("preset")
                           for folder in state["folders"])
+        keep_order = had_presets or self._has_existing_raw_order()
         preset_ids = mod_presets.ensure_preset(state)
         ids = list(flat_ids or ())
         if ids:
-            identities = {}
-
-            def identity_for(mod_id):
-                if mod_id not in identities:
-                    identities[mod_id] = self._preset_identity(mod_id)
-                return identities[mod_id]
-
-            if had_presets:
-                # raw order wins over saved folders; only fill new mods
-                known_folders = {folder["id"]
-                                 for folder in state["folders"]}
-                for mod_id in ids:
-                    if state["assign"].get(mod_id) in known_folders:
-                        continue
-                    key = mod_presets.classify(identity_for(mod_id))
-                    if key in preset_ids:
-                        state["assign"][mod_id] = preset_ids[key]
-                mod_folders.trim_to_flat_order(state, ids)
-                ordered = mod_folders.order_ids(state, ids)
+            if keep_order:
+                # saved folders / load_order.txt win; only slot new mods
+                ordered = self._classify_unassigned_presets(
+                    state, ids, preset_ids)
             else:
+                identities = {}
+
+                def identity_for(mod_id):
+                    if mod_id not in identities:
+                        identities[mod_id] = self._preset_identity(mod_id)
+                    return identities[mod_id]
+
                 # first run: auto-fill and prioritize the new preset folders
                 ordered, _summary = mod_presets.apply_preset(
                     state, ids,
@@ -149,7 +169,6 @@ class ViewPresetsMixin:
             if gb_id:
                 targets.append((mod_id, path, gb_id))
         if not targets:
-            self._apply_preset_folders()
             self._status("No GameBanana-linked mods to read categories from.")
             return
         client = GameBananaClient()
@@ -194,9 +213,30 @@ class ViewPresetsMixin:
             if failed:
                 note += " (%d lookup%s failed)" % (
                     failed, "" if failed == 1 else "s")
-            self._apply_preset_folders(note)
+            self._finish_category_refresh(note)
 
         self._status("Reading GameBanana categories...")
         run_in_thread(self, fetch, on_done=done,
                       on_error=lambda exc: self._status(
                           "GameBanana category refresh failed: %s" % exc))
+
+    def _finish_category_refresh(self, note):
+        # metadata refresh may slot new mods, never reorder the list
+        container = self._reorder_container()
+        if container is None:
+            self._status(note + ".")
+            return
+        flat_ids = container.order_ids()
+        if not flat_ids:
+            self._status(note + ".")
+            return
+        before = mod_folders.clean_state(self._folder_state())
+        ordered = self._ensure_preset_folders(flat_ids)
+        after = mod_folders.clean_state(self._folder_state())
+        if after != before:
+            self._render_folder_tree(container, ordered or flat_ids)
+            if ordered and ordered != flat_ids:
+                self._after_order_change(
+                    note + ". Click 'Apply Changes' to save.")
+                return
+        self._status(note + ".")

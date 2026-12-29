@@ -375,13 +375,13 @@ class RecompPluginRuleOrderTests(unittest.TestCase):
             view.populate_recomp_list()
             self.app.processEvents()
             body = view.recomp_mods_section.body
-            self.assertEqual(
-                body.order_ids(),
-                ["KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"])
-            # preset folders already put the framework ahead of its children
-            self.assertFalse(view._apply_manifest_load_order())
+            raw_rows = ["KatSmithy", "BetterBox", "KatEquipmentBox", "KatLib"]
+            # existing load_order.txt is preserved; manifest rules move KatLib
+            self.assertEqual(body.order_ids(), raw_rows)
+            self.assertEqual(view._recomp_load_order_ids(), raw_rows)
+            self.assertTrue(view._apply_manifest_load_order())
             unified_order = [
-                "KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"]
+                "BetterBox", "KatLib", "KatSmithy", "KatEquipmentBox"]
             self.assertEqual(body.order_ids(), unified_order)
             self.assertEqual(view._recomp_load_order_ids(), unified_order)
             self.assertEqual(view._rule_violations(), [])
@@ -402,7 +402,8 @@ class RecompPluginRuleOrderTests(unittest.TestCase):
                            if line.strip() and not line.startswith("#")]
             self.assertEqual(
                 enabled,
-                ["00_KatLib", "KatSmithy", "KatEquipmentBox", "BetterBox"])
+                ["BetterBox", "00_KatLib", "KatSmithy",
+                 "KatEquipmentBox"])
             analyzer.scan()
             for clean in ("BetterBox", "KatLib", "KatSmithy",
                           "KatEquipmentBox"):
