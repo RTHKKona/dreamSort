@@ -103,7 +103,7 @@ class _ModeForm(QWidget):
                 right.addWidget(self._hint_label(hint))
             row = QHBoxLayout()
             ui_scale.set_margins(row, 0, 0, 0, 0)
-            row.addSpacing(self._label_width + 8)
+            row.addSpacing(self._label_width + ui_scale.px(8))
             row.addLayout(right, 1)
             self._layout.addLayout(row)
             return
@@ -117,7 +117,7 @@ class _ModeForm(QWidget):
             lister.setSelectionMode(QAbstractItemView.ExtendedSelection)
             lister.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             lister.setTextElideMode(Qt.ElideMiddle)
-            lister.setFixedHeight(self._control_height * 3 + 8)
+            lister.setFixedHeight(self._control_height * 3 + ui_scale.px(8))
             if field.get("hint"):
                 lister.setToolTip(field["hint"])
             side = QVBoxLayout()
@@ -128,7 +128,7 @@ class _ModeForm(QWidget):
             remove = QPushButton("Remove", self)
             for button in (add_files, add_folder, remove):
                 button.setFixedHeight(self._control_height)
-                button.setFixedWidth(SIDE_BUTTON_WIDTH)
+                ui_scale.set_fixed(button, w=SIDE_BUTTON_WIDTH)
                 side.addWidget(button)
             side.addStretch(1)
             add_files.clicked.connect(
@@ -159,14 +159,14 @@ class _ModeForm(QWidget):
             if kind == "file":
                 button = QPushButton("Browse\u2026", self)
                 button.setFixedHeight(self._control_height)
-                button.setFixedWidth(BROWSE_WIDTH)
+                ui_scale.set_fixed(button, w=BROWSE_WIDTH)
                 button.clicked.connect(
                     lambda _=False, e=edit, f=field: self._browse_file(e, f))
                 controls.addWidget(button)
             elif kind in ("dir", "out"):
                 button = QPushButton("Browse\u2026", self)
                 button.setFixedHeight(self._control_height)
-                button.setFixedWidth(BROWSE_WIDTH)
+                ui_scale.set_fixed(button, w=BROWSE_WIDTH)
                 button.clicked.connect(
                     lambda _=False, e=edit, f=field: self._browse_dir(e, f))
                 controls.addWidget(button)
@@ -408,7 +408,7 @@ class ArcBarberDialog(QDialog):
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             button.setFixedHeight(self._control_height)
-            button.setFixedWidth(MODE_BUTTON_WIDTH)
+            ui_scale.set_fixed(button, w=MODE_BUTTON_WIDTH)
             button.clicked.connect(
                 lambda _=False, m=spec["id"]: self._select_mode(m))
             self.mode_group.addButton(button)
@@ -441,7 +441,7 @@ class ArcBarberDialog(QDialog):
         self.override_edit.setToolTip(override_tip)
         self.override_btn = QPushButton("Browse\u2026", self)
         self.override_btn.setFixedHeight(self._control_height)
-        self.override_btn.setFixedWidth(BROWSE_WIDTH)
+        ui_scale.set_fixed(self.override_btn, w=BROWSE_WIDTH)
         self.override_btn.clicked.connect(self._browse_override)
         override_row.addWidget(self.override_check, 0, Qt.AlignVCenter)
         override_row.addWidget(self.override_edit, 1)

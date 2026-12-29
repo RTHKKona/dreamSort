@@ -118,7 +118,7 @@ class ViewDetailsMixin:
             for rel_path in sorted(conflicts)[:40]:
                 rivals = conflicts[rel_path]
                 win_btn = QPushButton("Make mine win")
-                win_btn.setFixedHeight(ACTION)
+                ui_scale.set_fixed(win_btn, h=ACTION)
                 # move above or below the rival
                 move = (self._move_mod_below if self._conflict_later_wins()
                         else self._move_mod_above)
@@ -401,8 +401,8 @@ class ViewDetailsMixin:
                     lambda _checked=False, p=entry["path"], i=item["index"]:
                     self._edit_cheat_code(p, i))
                 if sheet:
-                    view_btn.setFixedHeight(ACTION)
-                    edit_btn.setFixedHeight(ACTION)
+                    ui_scale.set_fixed(view_btn, h=ACTION)
+                    ui_scale.set_fixed(edit_btn, h=ACTION)
                     self.details.sheet_block(SheetRow(
                         item["title"], lead=check,
                         controls=[view_btn, edit_btn]), top=4)

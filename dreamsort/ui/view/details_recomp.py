@@ -181,7 +181,7 @@ class ViewRecompDetailsMixin:
                 state = ("yours is used" if winner == clean_name
                          else "%s is used" % winner)
                 win_btn = QPushButton("Make mine win")
-                win_btn.setFixedHeight(ACTION)
+                ui_scale.set_fixed(win_btn, h=ACTION)
                 win_btn.clicked.connect(
                     lambda _checked=False, m=clean_name, r=list(rivals):
                     self._recomp_make_win(m, r))

@@ -592,15 +592,17 @@ class _PanelDivider(QSplitterHandle):
         else:
             color = QColor(theme.token("textMuted"))
             color.setAlpha(210 if self._hover else 95)
-        length = min(self.GRIP_LENGTH, max(16, self.height() - 24))
-        rect = QRectF((self.width() - self.GRIP_WIDTH) / 2.0,
+        length = min(ui_scale.px(self.GRIP_LENGTH),
+                     max(ui_scale.px(16), self.height() - ui_scale.px(24)))
+        grip = max(1, ui_scale.px(self.GRIP_WIDTH))
+        rect = QRectF((self.width() - grip) / 2.0,
                       (self.height() - length) / 2.0,
-                      self.GRIP_WIDTH, length)
+                      grip, length)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
-        radius = self.GRIP_WIDTH / 2.0
+        radius = grip / 2.0
         painter.drawRoundedRect(rect, radius, radius)
 
 

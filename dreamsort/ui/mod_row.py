@@ -63,8 +63,9 @@ class CheckMark(QAbstractButton):
     # boxed tick
     def __init__(self, parent=None, size=16):
         super().__init__(parent)
+        self._base = max(1, int(size))
         self.setCheckable(True)
-        self.setFixedSize(size, size)
+        ui_scale.set_fixed(self, w=self._base, h=self._base)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -91,8 +92,12 @@ class CheckMark(QAbstractButton):
         super().leaveEvent(event)
 
     def paintEvent(self, event):
+        if self.width() <= 0 or self.height() <= 0:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
+        # strokes keep their 100% proportions at every zoom level
+        ratio = self.width() / float(self._base)
         box = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         on = self.isChecked()
         live = self.isEnabled()
@@ -101,9 +106,9 @@ class CheckMark(QAbstractButton):
             fill = QColor(Colors.PRIMARY if live else Colors.DISABLED)
             painter.setPen(Qt.NoPen)
             painter.setBrush(fill)
-            painter.drawRoundedRect(box, 3.0, 3.0)
+            painter.drawRoundedRect(box, 3.0 * ratio, 3.0 * ratio)
             pen = QPen(QColor(Colors.PRIMARY_TEXT if live else Colors.BG))
-            pen.setWidthF(1.6)
+            pen.setWidthF(1.6 * ratio)
             painter.setPen(pen)
             width, height = float(self.width()), float(self.height())
             if partial:
@@ -119,9 +124,9 @@ class CheckMark(QAbstractButton):
                         (Colors.DISABLED if live else Colors.BORDER))
         painter.setBrush(Qt.NoBrush)
         pen = QPen(border)
-        pen.setWidthF(1.0)
+        pen.setWidthF(1.0 * ratio)
         painter.setPen(pen)
-        painter.drawRoundedRect(box, 3.0, 3.0)
+        painter.drawRoundedRect(box, 3.0 * ratio, 3.0 * ratio)
 
 
 class ElidedLabel(QLabel):
@@ -337,13 +342,17 @@ class ModRow(QFrame):
         # high contrast: an accent bar marks the selected row at a glance
         if not (high_contrast() and self.property("selected")):
             return
-        left = 0.0 if self.variant == "child" else 3.5
+        ratio = ui_scale.factor()
+        left = 0.0 if self.variant == "child" else 3.5 * ratio
+        margin = 4.0 * ratio
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(token("primary")))
         painter.drawRoundedRect(
-            QRectF(left, 4.0, 4.0, max(0.0, self.height() - 8.0)), 2.0, 2.0)
+            QRectF(left, margin, 4.0 * ratio,
+                   max(0.0, self.height() - 2.0 * margin)),
+            2.0 * ratio, 2.0 * ratio)
 
     def _set_dragging(self, active):
         value = "true" if active else "false"

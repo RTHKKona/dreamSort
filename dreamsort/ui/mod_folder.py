@@ -17,14 +17,22 @@ from .theme import token
 
 class _FolderGlyph(QWidget):
     # small outline folder, drawn in code like the other icons
+    DESIGN_W = 16.0
+    DESIGN_H = 14.0
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        ui_scale.set_fixed(self, w=16, h=14)
+        ui_scale.set_fixed(self, w=int(self.DESIGN_W), h=int(self.DESIGN_H))
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, _event):
+        if self.width() <= 0 or self.height() <= 0:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
+        # stretch the design-space path and pen to the zoomed widget size
+        painter.scale(self.width() / self.DESIGN_W,
+                      self.height() / self.DESIGN_H)
         pen = QPen(QColor(token("textMuted")))
         pen.setWidthF(1.3)
         painter.setPen(pen)

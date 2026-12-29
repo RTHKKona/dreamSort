@@ -232,8 +232,12 @@ class SheetIcon(QWidget):
         ui_scale.set_fixed(self, w=14, h=14)
 
     def paintEvent(self, event):
+        if self.width() <= 0 or self.height() <= 0:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
+        # design box is 14px at 100%, content sits in [1, 15]
+        painter.scale(self.width() / 14.0, self.height() / 14.0)
         painter.translate(-1.0, -1.0)
         draw_icon(painter, self._kind, self._colour)
 
@@ -244,15 +248,19 @@ class IconButton(QPushButton):
         super().__init__(parent)
         self._kind = kind
         self.setObjectName("sheetIconButton")
-        self.setFixedSize(26, ui_scale.px(ACTION))
+        ui_scale.set_fixed(self, w=26, h=ACTION)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("padding: 0;")
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.width() <= 0 or self.height() <= 0:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.translate((self.width() - 16) / 2, (self.height() - 16) / 2)
+        painter.translate((self.width() - 16 * ui_scale.factor()) / 2.0,
+                          (self.height() - 16 * ui_scale.factor()) / 2.0)
+        painter.scale(ui_scale.factor(), ui_scale.factor())
         draw_icon(painter, self._kind, QColor(Colors.TEXT))
 
 
@@ -267,7 +275,7 @@ class Chip(QWidget):
             self, "#sheetChip { background: %s; border-radius: %dpx; }"
             % (background, radius))
         box = QHBoxLayout(self)
-        box.setContentsMargins(pad, 0, pad, 0)
+        ui_scale.set_margins(box, pad, 0, pad, 0)
         ui_scale.set_spacing(box, 6)
         if icon:
             box.addWidget(SheetIcon(icon, colour, self), 0, Qt.AlignVCenter)
@@ -334,7 +342,7 @@ class FieldCell(QWidget):
         self._controls = list(controls)
         box = QHBoxLayout(self)
         ui_scale.set_margins(box, 0, 0, 0, 0)
-        box.setSpacing(self.CONTROL_GAP)
+        ui_scale.set_spacing(box, self.CONTROL_GAP)
         if lead is not None:
             box.addWidget(lead, 0, Qt.AlignTop)
         box.addWidget(self.label, 1, Qt.AlignTop)
@@ -362,13 +370,13 @@ class FieldCell(QWidget):
         item = layout.itemAt(0)
         if item.widget() is self.label:
             return 0
-        return item.widget().sizeHint().width() + self.CONTROL_GAP
+        return item.widget().sizeHint().width() + ui_scale.px(self.CONTROL_GAP)
 
     def _controls_width(self):
         if not self._controls:
             return 0
         width = sum(control.sizeHint().width() for control in self._controls)
-        return width + self.CONTROL_GAP * len(self._controls)
+        return width + ui_scale.px(self.CONTROL_GAP) * len(self._controls)
 
     def _label_width(self, width):
         return max(0, width - self._lead_width() - self._controls_width())
@@ -653,7 +661,7 @@ class FieldRow(QWidget):
         return math.ceil(self.fontMetrics().lineSpacing() / 3)
 
     def _cell_width(self, width):
-        return max(0, width - self._key_width - self.SPACING)
+        return max(0, width - self._key_width - ui_scale.px(self.SPACING))
 
     def _cell_height(self, cell_w):
         if self._cell.hasHeightForWidth():
@@ -683,7 +691,7 @@ class FieldRow(QWidget):
             pad + (ui_scale.px(ACTION) - self._key.fontMetrics().lineSpacing()) / 2)
         self._key.setGeometry(0, key_y, self._key_width, self._key.height())
         self._cell.setGeometry(
-            self._key_width + self.SPACING, pad, cell_w, cell_h)
+            self._key_width + ui_scale.px(self.SPACING), pad, cell_w, cell_h)
         super().resizeEvent(event)
 
 
@@ -981,7 +989,7 @@ class DetailsPanel(QFrame):
             text, callback = entry[0], entry[1]
             width = entry[2] if len(entry) > 2 else 110
             button = QPushButton(text, holder)
-            button.setFixedWidth(width)
+            ui_scale.set_fixed(button, w=width)
             button.clicked.connect(lambda _checked=False, cb=callback: cb())
             box.addWidget(button)
         return holder
@@ -993,7 +1001,7 @@ class DetailsPanel(QFrame):
         editor.setReadOnly(not editable)
         editor.setLineWrapMode(QPlainTextEdit.WidgetWidth)
         if height:
-            editor.setFixedHeight(height)
+            ui_scale.set_fixed(editor, h=height)
         editor.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.add_widget(editor)
         return editor
@@ -1010,7 +1018,7 @@ class DetailsPanel(QFrame):
 
     def action(self, text, callback, width=120, parent=None):
         button = QPushButton(text, parent or self._body)
-        button.setFixedWidth(width)
+        ui_scale.set_fixed(button, w=width)
         button.clicked.connect(lambda _checked=False: callback())
         return button
 
@@ -1106,7 +1114,7 @@ class DetailsPanel(QFrame):
             box.addWidget(button, 0, Qt.AlignVCenter)
         if menu:
             button = QPushButton("\u00b7\u00b7\u00b7", holder)
-            button.setFixedSize(30, ui_scale.px(ACTION))
+            ui_scale.set_fixed(button, w=30, h=ACTION)
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet("padding: 5px 0; font-weight: bold;")
             button.clicked.connect(lambda _checked=False: self._popup(button, menu))
