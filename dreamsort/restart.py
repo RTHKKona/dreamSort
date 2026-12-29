@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 
+from .storage import app_executable
+
 DETACHED_PROCESS = 0x00000008
 
 
@@ -34,7 +36,7 @@ def restart_command(argv=None):
     args = _clean_args(argv)
     pid = str(os.getpid())
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--relaunch", pid] + args
+        return [app_executable(), "--relaunch", pid] + args
     script = os.path.abspath(argv[0]) if argv else ""
     if not script or not os.path.isfile(script):
         return []

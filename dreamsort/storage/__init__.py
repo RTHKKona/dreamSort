@@ -22,10 +22,20 @@ from .config import (
 )
 
 
+def app_executable():
+    # the file the user starts: inside an AppImage sys.executable points into a
+    # temporary mount. Programs started by another AppImage inherit its
+    # APPIMAGE, so only trust it when we run from that mount
+    appdir = os.environ.get("APPDIR")
+    if appdir and sys.executable.startswith(os.path.realpath(appdir) + os.sep):
+        return os.environ["APPIMAGE"]
+    return os.path.abspath(sys.executable)
+
+
 def app_root():
     # folder holding the running app
     if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
+        return os.path.dirname(app_executable())
     # repo root
     return os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))

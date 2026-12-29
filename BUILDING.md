@@ -67,7 +67,7 @@ pyinstaller --onefile --windowed --noconfirm --icon="icon.ico" --add-data="icon.
 
 Frozen builds include certifi's CA certificates alongside the system trust store; if `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, that OpenSSL configuration is used instead.
 
-`--onefile` unpacks the Qt libraries to a temp folder on every launch, which costs a second or two. Build with `--onedir` if startup latency matters more than shipping a single file.
+`--onefile` unpacks the Qt libraries to a temp folder on every launch, which costs a second or two. Build with `--onedir` if startup latency matters more than shipping a single file. The Linux releases do that and pack the folder into an AppImage: see **Package (Linux)** in [build.yml](./.github/workflows/build.yml).
 
 ## Running from source
 

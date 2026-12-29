@@ -17,7 +17,7 @@ def build_portable(source_path, raw_name, out_path):
     low = str(raw_name or "").lower()
     part = out_path + ".part"
     try:
-        if low.endswith(".exe") or low.endswith("-linux-x64"):
+        if low.endswith((".exe", "-linux-x64", ".appimage")):
             _build_7z(source_path, raw_name, part)
         else:
             raise ValueError("No portable folder format for %s." % raw_name)

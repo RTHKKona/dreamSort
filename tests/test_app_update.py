@@ -47,41 +47,42 @@ class FeedTests(unittest.TestCase):
             "html_url": "https://example/release",
             "published_at": "2026-12-08",
             "assets": assets if assets is not None else [
-                {"name": "dreamSort-v7.4.1-windows-x64.exe",
+                {"name": "dreamSort-7.4.1-arm64.exe",
+                 "url": "https://example/arm.exe", "size": 10,
+                 "digest": "sha256:def"},
+                {"name": "dreamSort-7.4.1-x86_64.exe",
                  "url": "https://example/a.exe", "size": 10,
                  "digest": "sha256:abc"},
-                {"name": "SHA256SUMS.txt",
+                {"name": "SHA256SUMS",
                  "url": "https://example/sums", "size": 5},
             ],
         }
 
     def test_pick_asset_by_platform(self):
-        with patch.object(feed, "platform_key", return_value="windows-x64"), \
-                patch.object(feed, "_wanted_extension", return_value=".exe"):
-            asset = feed.pick_asset(self._release()["assets"])
-        self.assertEqual(asset["name"],
-                         "dreamSort-v7.4.1-windows-x64.exe")
-        assets = [
-            {"name": "dreamSort-v7.4.1-linux-x64", "url": "l"},
-            {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
-        ]
-        with patch.object(feed, "platform_key", return_value="linux-x64"), \
-                patch.object(feed, "_wanted_extension", return_value=""):
-            self.assertEqual(feed.pick_asset(assets)["name"],
-                             "dreamSort-v7.4.1-linux-x64")
-        with patch.object(feed, "platform_key", return_value="linux-x64"), \
-                patch.object(feed, "_wanted_extension", return_value=""):
-            self.assertIsNone(feed.pick_asset([
-                {"name": "dreamSort-v7.4.1-linux-x64.tar.gz", "url": "old"},
-                {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
-            ]))
+        names = ["dreamSort-7.4.1-arm64.AppImage", "dreamSort-7.4.1-arm64.exe",
+                 "dreamSort-7.4.1-x86_64.AppImage",
+                 "dreamSort-7.4.1-x86_64.exe", "SHA256SUMS",
+                 "SHA256SUMS-7.4.1"]
+        assets = [{"name": name} for name in names]
+        for system, machine, wanted in (
+                ("win32", "AMD64", "dreamSort-7.4.1-x86_64.exe"),
+                ("win32", "ARM64", "dreamSort-7.4.1-arm64.exe"),
+                ("linux", "x86_64", "dreamSort-7.4.1-x86_64.AppImage"),
+                ("linux", "aarch64", "dreamSort-7.4.1-arm64.AppImage")):
+            with self.subTest(system=system, machine=machine), \
+                    patch.object(sys, "platform", system), \
+                    patch("platform.machine", return_value=machine):
+                self.assertEqual(feed.pick_asset(assets)["name"], wanted)
+                self.assertIsNone(feed.pick_asset([{"name": "SHA256SUMS"}]))
+        with patch.object(sys, "platform", "darwin"), \
+                self.assertRaises(version_mod.VersionError):
+            feed.pick_asset(assets)
 
     def test_evaluate_release_accepts_and_rejects(self):
         self.assertEqual(
             feed._digest_hex({"digest": "sha256:ABCDEF"}), "abcdef")
         self.assertEqual(feed._digest_hex({"digest": ""}), "")
-        with patch.object(feed, "platform_key", return_value="windows-x64"), \
-                patch.object(feed, "_wanted_extension", return_value=".exe"):
+        with patch.object(feed, "platform_key", return_value="-x86_64.exe"):
             info = feed.evaluate(self._release(), (7, 4, 0))
             self.assertIsNotNone(info)
             self.assertEqual(info.tag, "v7.4.1")
@@ -89,11 +90,11 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(info.sums_url, "https://example/sums")
 
             # api asset urls need an Accept header; BITS and curl cannot send one
-            assets = [{"name": "dreamSort-v7.4.1-windows-x64.exe",
+            assets = [{"name": "dreamSort-7.4.1-x86_64.exe",
                        "url": "https://api/asset/1",
                        "browser_download_url": "https://example/dl/a.exe",
                        "size": 10, "digest": "sha256:abc"},
-                      {"name": "SHA256SUMS.txt",
+                      {"name": "SHA256SUMS",
                        "browser_download_url": "https://example/dl/sums"}]
             info = feed.evaluate(self._release(assets=assets), (7, 4, 0))
             self.assertEqual(info.url, "https://example/dl/a.exe")
