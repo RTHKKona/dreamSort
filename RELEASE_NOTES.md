@@ -1,1 +1,2 @@
-dreamSort 8.0 adds preset sorting folders, the Raw List view, manifest v4 categories and targets, custom themes, and a release-audit pass across downloading, installing, updating, and load-order handling. In-app updates work from v7.8.0 onward. Installs from v7.7.3 or earlier still need the one-time manual update introduced in v7.8.0. Linux releases continue to ship the raw `linux-x64` executable (no `.tar.gz`).
+- UI zoom: custom-painted icons, check marks, divider grips and fixed-width buttons now scale with the zoom level.
+- Details panel: clearing the selection, Ctrl+clicking a selected mod off, or clicking the selected mod again now closes its details and returns to the placeholder.

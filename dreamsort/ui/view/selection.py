@@ -26,14 +26,14 @@ class ViewSelectionMixin:
             return
         self._active_scroll().setFocus(Qt.MouseFocusReason)
         self._clear_file_selection()
-        if len(self.selected_mods) == 1 and mod_id in self.selected_mods:
-            self.clear_selection()
-        else:
-            self.clear_selection()
-            self.selected_mods.add(mod_id)
-            for row in self._rows_for(mod_id):
-                row.set_selected(True)
-            self._update_selection_bar()
+        was_selected = len(self.selected_mods) == 1 and mod_id in self.selected_mods
+        self.clear_selection()
+        if was_selected:
+            return
+        self.selected_mods.add(mod_id)
+        for row in self._rows_for(mod_id):
+            row.set_selected(True)
+        self._update_selection_bar()
         self.show_details(mod_id)
 
     def _on_row_ctrl_clicked(self, mod_id):
@@ -43,6 +43,12 @@ class ViewSelectionMixin:
             self.selected_mods.discard(mod_id)
             for row in self._rows_for(mod_id):
                 row.set_selected(False)
+            if self.current_details_mod == mod_id:
+                target = self._first_selected_mod()
+                if target is None:
+                    self._show_details_placeholder()
+                else:
+                    self.show_details(target)
         else:
             self.selected_mods.add(mod_id)
             for row in self._rows_for(mod_id):
@@ -57,11 +63,18 @@ class ViewSelectionMixin:
         self.list_scroll.setFocus(Qt.MouseFocusReason)
         repeat = len(self.selected_files) == 1 and key in self.selected_files
         self._clear_file_selection()
-        if not repeat:
-            self.selected_files.add(key)
-            if key in self.file_rows:
-                self.file_rows[key].set_selected(True)
-            self._drop_mod_selection()
+        if repeat:
+            # clicking the open child row again closes its details
+            target = self._first_selected_mod()
+            if target is None:
+                self._show_details_placeholder()
+            else:
+                self.show_details(target)
+            return
+        self.selected_files.add(key)
+        if key in self.file_rows:
+            self.file_rows[key].set_selected(True)
+        self._drop_mod_selection()
         self.show_details(key)
 
     # keyboard navigation
@@ -177,6 +190,20 @@ class ViewSelectionMixin:
         for row in list(self.eden_cheat_rows.values()):
             row.set_selected(False)
 
+    def _first_selected_mod(self):
+        # visible order, so details move to the next highlighted row
+        for row in self._nav_rows():
+            if isinstance(row, ModRow) and row.mod_id in self.selected_mods:
+                return row.mod_id
+        return next(iter(self.selected_mods), None)
+
+    def _show_details_placeholder(self):
+        key = {"recomp": "shell.placeholder.recomp",
+               "eden": "shell.placeholder.eden"}.get(
+                   self.mode, "shell.placeholder.ryujinx")
+        self.current_details_mod = None
+        self.details.placeholder(i18n.t(key))
+
     def clear_selection(self):
         selected = list(self.selected_mods)
         self.selected_mods.clear()
@@ -184,6 +211,8 @@ class ViewSelectionMixin:
             for row in self._rows_for(mod_id):
                 row.set_selected(False)
         self._update_selection_bar()
+        if not self.selected_mods and not self.selected_files:
+            self._show_details_placeholder()
         self._after_order_change()
 
     def _update_selection_bar(self):
