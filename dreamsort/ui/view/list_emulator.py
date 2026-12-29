@@ -816,7 +816,9 @@ class ViewEmulatorListMixin:
                   + [mod_id for mod_id in current if mod_id not in set(new_ids)])
         projected = mod_folders.project_flat_order(state, wanted)
         if projected is None:
-            if mod_folders.trim_to_flat_order(state, wanted):
+            disabled = {mod_id for mod_id in wanted
+                        if not self._is_mod_enabled(mod_id)}
+            if mod_folders.trim_to_flat_order(state, wanted, keep=disabled):
                 self._save_folder_state(state)
             projected = wanted
         self._render_folder_tree(container, projected)

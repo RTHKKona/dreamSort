@@ -175,7 +175,8 @@ class RecompAnalyzer:
                     legacy_entries.append((raw, full, False))
 
         # load order
-        ordered_raw, off_raw, has_list, ours = self._read_load_order(raw_entries)
+        ordered_raw, off_raw, has_list, ours, line_pos = (
+            self._read_load_order(raw_entries))
         for raw, full, _on in raw_entries:
             clean = self._strip_number_prefix(raw)
             if clean in self.mods:
@@ -186,7 +187,8 @@ class RecompAnalyzer:
                 enabled = True  # new mod
             if not has_list:
                 enabled = not raw.startswith("_")
-            order = (ordered_raw.index(raw) if raw in ordered_raw else 10_000)
+            # disabled lines keep their file slot so folders stay intact
+            order = line_pos.get(raw, 10_000)
             
             self.mods[clean] = {
                 "enabled": enabled,
@@ -267,15 +269,15 @@ class RecompAnalyzer:
 
     def _read_load_order(self, raw_entries):
         # Read mods/load_order.txt.
-        ordered, off = [], set()
+        ordered, off, positions = [], set(), {}
         if not os.path.isfile(self.load_order_path):
-            return ordered, off, False, False
+            return ordered, off, False, False, positions
         try:
             with open(self.load_order_path, "r", encoding="utf-8",
                       errors="ignore") as f:
                 lines = f.readlines()
         except OSError:
-            return ordered, off, False, False
+            return ordered, off, False, False, positions
         names = {raw for raw, _, _ in raw_entries}
         ours = False
         for ln, line in enumerate(lines):
@@ -283,13 +285,17 @@ class RecompAnalyzer:
             if not ln and s.startswith(self.LOAD_ORDER_MARK):
                 ours = True
             if ours and s.startswith("# off: "):
-                off.add(s[7:].strip())
+                off_name = s[7:].strip()
+                off.add(off_name)
+                if off_name in names and off_name not in positions:
+                    positions[off_name] = len(positions)
                 continue
             if not s or s.startswith("#"):
                 continue
             if s in names and s not in ordered:
                 ordered.append(s)
-        return ordered, off, True, ours
+                positions.setdefault(s, len(positions))
+        return ordered, off, True, ours, positions
 
     def _write_load_order(self, entries, progress_queue):
         # Write mods/load_order.txt; entries are (raw_name, enabled).
@@ -856,16 +862,19 @@ class RecompAnalyzer:
     # ordering
 
     def get_ordered_mods(self):
-        # enabled first, then disabled
-        enabled = sorted(
-            [(n, d) for n, d in self.mods.items() if d["enabled"]],
+        # listed mods in file order (disabled keep their slots), then new ones
+        listed = sorted(
+            [(n, d) for n, d in self.mods.items()
+             if d.get("order", 10_000) < 10_000],
             key=lambda x: x[1]["order"]
         )
-        disabled = sorted(
-            [(n, d) for n, d in self.mods.items() if not d["enabled"]],
-            key=lambda x: x[0].lower()
-        )
-        return enabled + disabled
+        rest = [(n, d) for n, d in self.mods.items()
+                if d.get("order", 10_000) >= 10_000]
+        enabled = sorted([item for item in rest if item[1].get("enabled")],
+                         key=lambda x: x[0].lower())
+        disabled = sorted([item for item in rest if not item[1].get("enabled")],
+                          key=lambda x: x[0].lower())
+        return listed + enabled + disabled
 
     def get_current_mod_path(self, clean_name):
         for base in (self.mods_path, self.disabled_mods_path):

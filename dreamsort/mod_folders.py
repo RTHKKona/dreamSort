@@ -448,14 +448,17 @@ def fit_moved_mod_to_order(state, flat_ids, moved_id):
     return project_flat_order(state, ids) is not None
 
 
-def trim_to_flat_order(state, flat_ids):
+def trim_to_flat_order(state, flat_ids, keep=()):
     # demote mods to top level once their folder block has been interrupted
     folders = {folder["id"] for folder in state.get("folders") or ()}
     assign = state.setdefault("assign", {})
+    keep = set(keep)
     active = set()
     closed = set()
     changed = False
     for mod_id in flat_ids:
+        if mod_id in keep:
+            continue
         chain = ancestor_folder_ids(state, assign.get(mod_id))
         chain = [folder_id for folder_id in chain if folder_id in folders]
         chain_set = set(chain)

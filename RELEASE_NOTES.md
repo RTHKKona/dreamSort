@@ -1,2 +1,3 @@
 - Replaced the hand-drawn UI symbols with a consistent outline icon set across the toolbar, menus, details panel, folder arrows, check boxes, and drag handles; the mod category folder glyph is unchanged.
 - Custom icons: override any symbol by dropping an SVG, PNG, ICO, JPEG, or WebP named after the symbol into the custom icons folder (View > Custom Icons > Open Icons Folder), then reload from View > Custom Icons > Reload Icons.
+- Disabled mods now keep their list position and stay inside their folder after Apply.

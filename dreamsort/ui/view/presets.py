@@ -18,6 +18,34 @@ class ViewPresetsMixin:
             return False
         return bool(self._read_raw_load_order_entries())
 
+    def _rekey_folder_assignments(self, state, ids):
+        # emulator applies rename folders with count/enabled prefixes
+        if self.mode == "recomp":
+            return
+        strip = getattr(self.emulator, "strip_prefix", None)
+        if not callable(strip):
+            return
+        assign = state.setdefault("assign", {})
+        active = set(ids)
+        current = {}
+        for mod_id in ids:
+            current.setdefault(strip(mod_id), []).append(mod_id)
+        stale = {}
+        for key in list(assign):
+            if key in active:
+                continue
+            stale.setdefault(strip(key), []).append(key)
+        for ident, mod_ids in current.items():
+            if len(mod_ids) != 1 or mod_ids[0] in assign:
+                continue
+            mod_id = mod_ids[0]
+            old_keys = stale.get(ident) or []
+            targets = {assign.get(key) for key in old_keys}
+            if old_keys and len(targets) == 1:
+                assign[mod_id] = targets.pop()
+                for key in old_keys:
+                    assign.pop(key, None)
+
     def _classify_unassigned_presets(self, state, ids, preset_ids):
         # keep existing folder choices; slot only unassigned mods
         known_folders = {folder["id"] for folder in state["folders"]}
@@ -34,7 +62,9 @@ class ViewPresetsMixin:
             key = mod_presets.classify(identity_for(mod_id))
             if key in preset_ids:
                 state["assign"][mod_id] = preset_ids[key]
-        mod_folders.trim_to_flat_order(state, ids)
+        disabled = {mod_id for mod_id in ids
+                    if not self._is_mod_enabled(mod_id)}
+        mod_folders.trim_to_flat_order(state, ids, keep=disabled)
         return mod_folders.order_ids(state, ids)
 
     def _ensure_preset_folders(self, flat_ids=None):
@@ -49,6 +79,7 @@ class ViewPresetsMixin:
         preset_ids = mod_presets.ensure_preset(state)
         ids = list(flat_ids or ())
         if ids:
+            self._rekey_folder_assignments(state, ids)
             if keep_order:
                 # saved folders / load_order.txt win; only slot new mods
                 ordered = self._classify_unassigned_presets(
