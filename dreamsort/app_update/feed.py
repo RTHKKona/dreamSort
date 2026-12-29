@@ -28,23 +28,17 @@ class UpdateInfo:
 
 
 def platform_key():
-    # only x64 builds are published; apple silicon runs the macos-x64 build
     if sys.platform == "win32":
         return "windows-x64"
     if sys.platform.startswith("linux"):
         return "linux-x64"
-    if sys.platform == "darwin":
-        return "macos-x64"
     raise version.VersionError("No builds for this platform: %s" % sys.platform)
 
 
 def _wanted_extension():
-    key = platform_key()
-    if key == "windows-x64":
+    if platform_key() == "windows-x64":
         return ".exe"
-    if key == "linux-x64":
-        return ""
-    return ".zip"
+    return ""
 
 
 def find_asset(assets, name):

@@ -2,7 +2,6 @@
 
 import json
 import os
-import sys
 import tempfile
 import unittest
 
@@ -243,12 +242,6 @@ class ConfigFallbackTests(unittest.TestCase):
         if os.name == "nt":
             env_patch = patch.dict(os.environ, {"LOCALAPPDATA": self.tmp})
             expected = os.path.join(self.tmp, "dreamSort", "config.json")
-        elif sys.platform == "darwin":
-            env_patch = patch.object(
-                storage.os.path, "expanduser", return_value=self.tmp)
-            expected = os.path.join(
-                self.tmp, "Library", "Application Support", "dreamSort",
-                "config.json")
         else:
             env_patch = patch.dict(
                 os.environ, {"XDG_CONFIG_HOME": self.tmp})

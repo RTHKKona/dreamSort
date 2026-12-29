@@ -1,7 +1,6 @@
 import os
 import tempfile
 import unittest
-import zipfile
 
 try:
     import py7zr
@@ -28,7 +27,6 @@ DE_ASSETS = [
 
 APP_ASSETS = [
     "dreamSort-v7.4.9-linux-x64",
-    "dreamSort-v7.4.9-macos-x64.zip",
     "dreamSort-v7.4.9-windows-x64.exe",
     "SHA256SUMS.txt",
 ]
@@ -59,7 +57,6 @@ class AssetRoleTests(unittest.TestCase):
                      for name in APP_ASSETS}
         self.assertEqual(app_roles["dreamSort-v7.4.9-windows-x64.exe"], "app")
         self.assertEqual(app_roles["dreamSort-v7.4.9-linux-x64"], "app")
-        self.assertEqual(app_roles["dreamSort-v7.4.9-macos-x64.zip"], "app")
         self.assertEqual(app_roles["SHA256SUMS.txt"], "metadata")
 
         old = "Zip-MHGU-Definitive-Edition-5.0.0-all-in-one.zip"
@@ -103,7 +100,7 @@ class ReleaseOptionsTests(unittest.TestCase):
             platform="windows")
         headers = [row["title"] for row in rows if row["role"] == "header"]
         self.assertEqual(headers[0], "WINDOWS (THIS PC)")
-        self.assertEqual(headers[1:], ["LINUX", "MACOS"])
+        self.assertEqual(headers[1:], ["LINUX"])
         windows = rows[1:3]
         self.assertEqual(windows[0]["role"], "portable")
         self.assertTrue(windows[0]["checked"])
@@ -117,10 +114,6 @@ class ReleaseOptionsTests(unittest.TestCase):
                          "dreamSort-v7.4.9-linux-x64-portable.7z")
         self.assertEqual(linux[0]["title"], "Portable folder (.7z)")
         self.assertEqual(linux[1]["title"], "Release executable (Linux)")
-        macos = rows[7:9]
-        self.assertEqual(macos[0]["filename"],
-                         "dreamSort-v7.4.9-macos-x64-portable.zip")
-        self.assertEqual(macos[0]["title"], "Portable folder (.zip)")
         checked = [row for row in rows if row.get("checked")]
         self.assertEqual(len(checked), 1)
 
@@ -130,7 +123,7 @@ class ReleaseOptionsTests(unittest.TestCase):
             platform="linux")
         headers = [row["title"] for row in rows if row["role"] == "header"]
         self.assertEqual(headers[0], "LINUX (THIS PC)")
-        self.assertEqual(headers[1:], ["WINDOWS", "MACOS"])
+        self.assertEqual(headers[1:], ["WINDOWS"])
 
 
 class ClientTests(unittest.TestCase):
@@ -164,18 +157,7 @@ class PortableArchiveTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     @unittest.skipIf(py7zr is None, "py7zr missing")
-    def test_zip_and_raw_linux_portable_archives(self):
-        source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-macos-x64.zip")
-        with zipfile.ZipFile(source, "w") as archive:
-            archive.writestr("dreamSort.app/Contents/MacOS/dreamSort", b"bin")
-        out = os.path.join(self.tmp.name, "portable.zip")
-        build_portable(source, os.path.basename(source), out)
-        with zipfile.ZipFile(out) as archive:
-            names = archive.namelist()
-        self.assertIn("dreamSort.app/Contents/MacOS/dreamSort", names)
-        for folder in PORTABLE_DIRS:
-            self.assertIn(folder + "/", names)
-
+    def test_linux_portable_archive(self):
         source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-linux-x64")
         with open(source, "wb") as handle:
             handle.write(b"\x7fELF")
@@ -202,23 +184,14 @@ class PortableArchiveTests(unittest.TestCase):
 
 
 class AppRootTests(unittest.TestCase):
-    def test_frozen_app_root_by_platform(self):
+    def test_frozen_app_root(self):
         import sys
         from unittest.mock import patch
         from dreamsort import storage
-        executable = "/Users/hand/Apps/dreamSort.app/Contents/MacOS/dreamSort"
-        with patch.object(sys, "frozen", True, create=True), \
-                patch.object(sys, "platform", "darwin"), \
-                patch.object(sys, "executable", executable):
-            root = storage.app_root().replace("\\", "/")
-        self.assertTrue(root.endswith("/Apps"))
-        self.assertNotIn("dreamSort.app", root)
-
         # os.path follows the runner, so use native path syntax for the fake exe
         exe, folder = ((r"C:\Apps\dreamSort.exe", r"C:\Apps")
                        if os.name == "nt" else ("/Apps/dreamSort.exe", "/Apps"))
         with patch.object(sys, "frozen", True, create=True), \
-                patch.object(sys, "platform", "win32"), \
                 patch.object(sys, "executable", exe):
             self.assertEqual(storage.app_root(), folder)
 

@@ -83,7 +83,7 @@ def executable_filter():
     # linux binaries have no extension, so the glob alone would hide them
     if sys.platform.startswith("linux"):
         return "Executables (*.exe *.AppImage *.appimage *.sh);;All files (*)"
-    return "Executables (*.exe *.app);;All files (*)"
+    return "Executables (*.exe);;All files (*)"
 
 
 def _filter_string(filetypes):

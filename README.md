@@ -15,11 +15,24 @@ python dreamSort.py        # or: python -m dreamsort
 
 Prebuilt binaries:
 
-- [GitHub Releases](https://github.com/RTHKKona/dreamSort/releases) — Windows, Linux, macOS
-- [GitHub Actions builds](https://github.com/RTHKKona/dreamSort/actions/workflows/build.yml) — Windows, Linux, macOS
+- [GitHub Releases](https://github.com/RTHKKona/dreamSort/releases) — Windows, Linux
+- [GitHub Actions builds](https://github.com/RTHKKona/dreamSort/actions/workflows/build.yml) — Windows, Linux
 - [GameBanana](https://gamebanana.com/tools/20124) — Windows only
 
-Builds: Windows x64, Linux x64, macOS Intel (Apple Silicon runs it under Rosetta).
+Builds: Windows x64, Linux x64.
+
+## macOS (unsupported)
+
+dreamSort no longer ships macOS builds or CI. If you want to try it on a Mac, run it from source:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+python dreamSort.py
+```
+
+Set the mode folders manually: auto-find, emulator launching and the in-app updater target Windows/Linux setups. No `.app` bundle or macOS support is provided.
 
 ## Modes
 

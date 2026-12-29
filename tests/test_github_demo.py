@@ -131,12 +131,11 @@ class GitHubDemoDataTests(unittest.TestCase):
         rows = github_catalog.release_options(
             app_release, app_source, platform="windows")
         headers = [row["title"] for row in rows if row["role"] == "header"]
-        self.assertEqual(headers, ["WINDOWS (THIS PC)", "LINUX", "MACOS"])
+        self.assertEqual(headers, ["WINDOWS (THIS PC)", "LINUX"])
         portable = [row for row in rows if row["role"] == "portable"]
         self.assertEqual([row["filename"] for row in portable], [
             "dreamSort-v7.6.0-windows-x64-portable.7z",
-            "dreamSort-v7.6.0-linux-x64-portable.7z",
-            "dreamSort-v7.6.0-macos-x64-portable.zip"])
+            "dreamSort-v7.6.0-linux-x64-portable.7z"])
 
         de_source = self.sources["scrimas/mhgu-definitive-edition"]
         de_release = self.client.list_releases(
@@ -193,18 +192,6 @@ class GitHubDemoDataTests(unittest.TestCase):
             self.assertIn(linux_name, members)
             self.assertIn("downloads", members)
             self.assertIn("update_cache", members)
-
-        zip_name = "dreamSort-v7.6.0-macos-x64.zip"
-        source = os.path.join(folder, zip_name)
-        with open(source, "wb") as handle:
-            handle.write(urllib.request.urlopen(assets[zip_name]["url"],
-                                                timeout=5).read())
-        out = os.path.join(folder, "portable.zip")
-        build_portable(source, zip_name, out)
-        members = zipfile.ZipFile(out).namelist()
-        self.assertIn("dreamSort.app/Contents/MacOS/dreamSort", members)
-        self.assertIn("downloads/", members)
-        self.assertIn("update_cache/", members)
 
     def test_download_worker_verifies_demo_sha256(self):
         from dreamsort.workers.download import DownloadWorker
@@ -362,7 +349,7 @@ class GitHubDemoDialogTests(unittest.TestCase):
                 and pane.options.count() > 0)
             portable = [(row, check) for row, check in pane._option_rows
                         if row["role"] == "portable"]
-            self.assertEqual(len(portable), 3)
+            self.assertEqual(len(portable), 2)
             for _row, check in pane._option_rows:
                 if check is not None:
                     check.setChecked(False)

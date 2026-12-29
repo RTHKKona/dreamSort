@@ -3,8 +3,6 @@
 import os
 import shutil
 import tempfile
-import time
-import zipfile
 
 try:
     import py7zr
@@ -21,8 +19,6 @@ def build_portable(source_path, raw_name, out_path):
     try:
         if low.endswith(".exe") or low.endswith("-linux-x64"):
             _build_7z(source_path, raw_name, part)
-        elif low.endswith(".zip"):
-            _build_zip(source_path, part)
         else:
             raise ValueError("No portable folder format for %s." % raw_name)
         os.replace(part, out_path)
@@ -55,21 +51,3 @@ def _build_7z(source_path, raw_name, out_path):
                 archive.write(os.path.join(root, name), name)
     finally:
         shutil.rmtree(root, ignore_errors=True)
-
-
-def _build_zip(source_path, out_path):
-    # keeps bundle symlinks and modes by copying the zip entries as they are
-    with zipfile.ZipFile(source_path) as source:
-        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as target:
-            for info in source.infolist():
-                name = info.filename.replace("\\", "/")
-                if name.startswith("/") or ".." in name.split("/"):
-                    continue
-                data = source.read(info)
-                target.writestr(info, data)
-            stamp = time.localtime()[:6]
-            for folder in PORTABLE_DIRS:
-                entry = zipfile.ZipInfo(folder + "/", date_time=stamp)
-                entry.create_system = 3
-                entry.external_attr = (0o40755 << 16) | 0x10
-                target.writestr(entry, b"")

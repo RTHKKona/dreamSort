@@ -64,7 +64,6 @@ class FeedTests(unittest.TestCase):
         assets = [
             {"name": "dreamSort-v7.4.1-linux-x64", "url": "l"},
             {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
-            {"name": "dreamSort-v7.4.1-macos-x64.zip", "url": "m"},
         ]
         with patch.object(feed, "platform_key", return_value="linux-x64"), \
                 patch.object(feed, "_wanted_extension", return_value=""):
@@ -76,9 +75,6 @@ class FeedTests(unittest.TestCase):
                 {"name": "dreamSort-v7.4.1-linux-x64.tar.gz", "url": "old"},
                 {"name": "dreamSort-v7.4.1-linux-x64-portable.7z", "url": "p"},
             ]))
-        with patch.object(feed, "platform_key", return_value="macos-x64"), \
-                patch.object(feed, "_wanted_extension", return_value=".zip"):
-            self.assertTrue(feed.pick_asset(assets)["name"].endswith(".zip"))
 
     def test_evaluate_release_accepts_and_rejects(self):
         self.assertEqual(

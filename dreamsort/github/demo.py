@@ -104,8 +104,7 @@ _REPOS = {
                 "body": (
                     "## dreamSort v7.6.0 (Offline Bootleg Demo)\n\n"
                     "Not a real dreamSort build: a bootleg QA release.\n\n"
-                    "- **Portable folder** options for Windows, Linux and "
-                    "macOS\n"
+                    "- **Portable folder** options for Windows and Linux\n"
                     "- Installers are saved, never run\n"
                     "- `SHA256SUMS.txt` lists the same digests the downloader "
                     "checks\n"
@@ -115,8 +114,6 @@ _REPOS = {
                      "filler": 900000},
                     {"name": "dreamSort-v7.6.0-linux-x64",
                      "kind": "linux", "filler": 150000},
-                    {"name": "dreamSort-v7.6.0-macos-x64.zip",
-                     "kind": "appzip", "filler": 150000},
                     {"name": "SHA256SUMS.txt", "kind": "sums"},
                 ],
             },
@@ -300,20 +297,9 @@ def _asset_bytes(repo, release, spec):
     if kind == "linux":
         return b"\x7fELF" + demo_kit.filler(
             filler or 120000, repo["repo"], name)
-    if kind == "appzip":
-        binary = b"\xcf\xfa\xed\xfe" + demo_kit.filler(
-            filler or 120000, repo["repo"], name)
-        return _zip_bytes([
-            ("dreamSort.app/Contents/Info.plist",
-             b"<plist><dict><key>CFBundleName</key><string>dreamSort"
-             b" Bootleg Demo</string></dict></plist>\n"),
-            ("dreamSort.app/Contents/MacOS/dreamSort", binary),
-        ])
-    # raw installers, disc images and other single files
+    # raw installers and other single files
     if low.endswith(".exe"):
         head = b"MZ\x90\x00dreamSort offline demo stub\n"
-    elif low.endswith(".dmg"):
-        head = b"BOOTLEG-DMG\n"
     else:
         head = b"DREAMSORT-OFFLINE-BOOTLEG\n"
     return head + demo_kit.filler(filler or 2048, repo["repo"], name)

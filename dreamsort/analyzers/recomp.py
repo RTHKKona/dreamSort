@@ -23,7 +23,7 @@ class RecompAnalyzer:
     MODULES_LIST_NAME = "enabled.txt"
     MODULE_EXTS = (".dll", ".so")
 
-    EXE_NAMES = ("mhgurecomp.exe", "mhgurecomp", "mhgurecomp.app")
+    EXE_NAMES = ("mhgurecomp.exe", "mhgurecomp")
 
     def __init__(self):
         self.root_path = ""

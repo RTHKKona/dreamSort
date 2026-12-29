@@ -489,8 +489,6 @@ class ViewScanMixin:
 
         if self.ryujinx_exe_path:
             roots = [os.path.dirname(self.ryujinx_exe_path)]
-            if os.path.basename(self.ryujinx_exe_path).lower() == "ryujinx.app":
-                roots.append(os.path.dirname(os.path.dirname(self.ryujinx_exe_path)))
             found = collect(roots)
             if found:
                 self._update_path_display(found[0])
@@ -504,7 +502,6 @@ class ViewScanMixin:
         roots = [
             os.path.join(home, "AppData", "Roaming", "Ryujinx"),
             os.path.join(home, ".config", "Ryujinx"),
-            os.path.join(home, "Library", "Application Support", "Ryujinx"),
             os.environ.get("RYUJINX_DATA_DIR", ""),
         ]
         found = collect(roots)
@@ -523,7 +520,6 @@ class ViewScanMixin:
         roots = [
             os.path.join(home, "AppData", "Roaming", "eden"),
             os.path.join(home, ".local", "share", "eden"),
-            os.path.join(home, "Library", "Application Support", "eden"),
         ]
         found = []
         seen = set()

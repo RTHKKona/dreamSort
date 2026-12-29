@@ -3,7 +3,6 @@
 dreamSort reads custom themes from a `themes/` folder next to the executable:
 
 - Windows / Linux: `themes/` beside `dreamSort.exe` / `dreamSort`
-- macOS: `themes/` beside `dreamSort.app`
 - Source checkout: `themes/` at the repository root
 
 The folder is created on the first frozen launch with a plain-text `README.txt` guide listing every editable key and its default, plus the shipped `dreamSort_darkTheme.json`. **View → Theme → Open Themes Folder** opens it; **Reload Themes** re-reads files without restarting. The default theme file is created only when missing, so local edits are kept.

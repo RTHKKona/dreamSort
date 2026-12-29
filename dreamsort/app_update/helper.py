@@ -1,7 +1,6 @@
 # --apply-update: runs after the GUI exits, no Qt involved
 
 import os
-import shutil
 import subprocess
 import time
 import traceback
@@ -100,38 +99,6 @@ def _apply_windows(target, payload):
         _log("old exe kept for next startup sweep")
 
 
-def _apply_macos(target, payload):
-    app_bundle = os.path.dirname(os.path.dirname(os.path.dirname(target)))
-    staging = os.path.join(settings.cache_dir(), "staging")
-    if os.path.exists(staging):
-        shutil.rmtree(staging, ignore_errors=True)
-    os.makedirs(staging, exist_ok=True)
-    result = subprocess.run(["ditto", "-x", "-k", payload, staging],
-                            capture_output=True, text=True)
-    if result.returncode != 0:
-        raise OSError("ditto failed: %s" % result.stderr)
-    apps = [name for name in os.listdir(staging) if name.endswith(".app")]
-    if len(apps) != 1:
-        raise OSError("update zip did not contain exactly one .app")
-    new_app = os.path.join(staging, apps[0])
-    old = app_bundle + ".old"
-    if os.path.exists(old):
-        shutil.rmtree(old, ignore_errors=True)
-    os.replace(app_bundle, old)
-    try:
-        shutil.move(new_app, os.path.dirname(app_bundle))
-    except BaseException:
-        try:
-            if not os.path.exists(app_bundle):
-                os.replace(old, app_bundle)
-        except OSError:
-            _log("could not restore old app after failed swap")
-        raise
-    subprocess.Popen(["open", app_bundle], close_fds=True)
-    shutil.rmtree(old, ignore_errors=True)
-    shutil.rmtree(staging, ignore_errors=True)
-
-
 def apply_update(argv):
     try:
         values = _parse_args(argv)
@@ -139,8 +106,6 @@ def apply_update(argv):
         _wait_for_exit(values["pid"])
         if values["platform"] == "windows-x64":
             _apply_windows(values["target"], values["payload"])
-        elif values["platform"] == "macos-x64":
-            _apply_macos(values["target"], values["payload"])
         else:
             raise ValueError("unknown platform %s" % values["platform"])
         _log("update applied")

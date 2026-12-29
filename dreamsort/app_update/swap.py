@@ -88,18 +88,10 @@ def _apply_linux(payload):
 def stage_and_relaunch(payload):
     if sys.platform == "win32":
         return _start_helper(payload, "windows-x64")
-    if sys.platform == "darwin":
-        return _start_helper(payload, "macos-x64")
     if sys.platform.startswith("linux"):
         _apply_linux(payload)
         return []
     raise UpdateSwapError("Updating is not supported on this platform.")
-
-
-def _mac_app_bundle():
-    # Contents/MacOS/dreamSort -> dreamSort.app
-    target = target_path()
-    return os.path.dirname(os.path.dirname(os.path.dirname(target)))
 
 
 def sweep_leftovers():
@@ -110,8 +102,6 @@ def sweep_leftovers():
             _remove(target_path() + ".download")
             if sys.platform == "win32":
                 _remove(target_path() + ".old")
-            elif sys.platform == "darwin":
-                _remove(_mac_app_bundle() + ".old", directory=True)
         cache = settings.cache_dir()
         keep = _pending_parts()
         for name in os.listdir(cache):
@@ -131,12 +121,9 @@ def _pending_parts():
     return names
 
 
-def _remove(path, directory=False):
+def _remove(path):
     try:
-        if directory:
-            shutil.rmtree(path, ignore_errors=True)
-        else:
-            os.remove(path)
+        os.remove(path)
     except OSError:
         pass
 

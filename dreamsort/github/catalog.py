@@ -31,7 +31,7 @@ BUILTIN_SOURCES = (
 )
 
 ARCHIVE_EXTS = (".zip", ".7z", ".rar")
-INSTALLER_EXTS = (".exe", ".msi", ".appimage", ".dmg", ".pkg")
+INSTALLER_EXTS = (".exe", ".msi", ".appimage")
 METADATA_EXTS = (".json", ".txt", ".md", ".sha256", ".sig", ".asc")
 
 _VERSION = re.compile(r"(?<![0-9a-z])v?\d+(?:\.\d+)+(?:[-+._][0-9a-z]+)*", re.I)
@@ -70,7 +70,7 @@ def asset_family(name):
     # version-free file name, so 5.0 and 6.0 copies of one asset match
     low = _low(name)
     for ext in (".tar.gz", ".tgz", ".appimage", ".zip", ".7z", ".rar",
-                ".exe", ".msi", ".dmg", ".pkg"):
+                ".exe", ".msi"):
         if low.endswith(ext):
             low = low[:-len(ext)]
             break
@@ -117,12 +117,8 @@ def portable_name(name):
     low = raw.lower()
     if low.endswith("-linux-x64"):
         return raw + "-portable.7z", "Portable folder (.7z)"
-    for ext in (".zip", ".exe"):
-        if low.endswith(ext):
-            base = raw[:len(raw) - len(ext)]
-            if ext == ".exe":
-                return base + "-portable.7z", "Portable folder (.7z)"
-            return base + "-portable.zip", "Portable folder (.zip)"
+    if low.endswith(".exe"):
+        return raw[:-4] + "-portable.7z", "Portable folder (.7z)"
     return "", ""
 
 
@@ -130,8 +126,6 @@ def platform_of(name):
     low = _low(name)
     if "windows" in low or low.endswith(".exe"):
         return "windows"
-    if "macos" in low or "osx" in low or "darwin" in low:
-        return "macos"
     if "linux" in low or low.endswith((".tar.gz", ".tgz", ".appimage")):
         return "linux"
     return ""
@@ -140,8 +134,6 @@ def platform_of(name):
 def current_platform():
     if sys.platform == "win32":
         return "windows"
-    if sys.platform == "darwin":
-        return "macos"
     if sys.platform.startswith("linux"):
         return "linux"
     return ""
@@ -150,7 +142,6 @@ def current_platform():
 PLATFORM_TITLES = {
     "windows": "WINDOWS",
     "linux": "LINUX",
-    "macos": "MACOS",
 }
 
 
@@ -178,8 +169,6 @@ def installer_label(name):
         arch = ""
     if ext == ".appimage":
         system = "Linux"
-    elif ext == ".dmg":
-        system = "macOS"
     elif ext in (".exe", ".msi"):
         system = "Windows"
     else:
@@ -212,7 +201,7 @@ def release_options(release, source, platform=None):
                 continue
             key = platform_of(asset["name"]) or "other"
             groups.setdefault(key, []).append(asset)
-        order = [platform] + [name for name in ("windows", "linux", "macos",
+        order = [platform] + [name for name in ("windows", "linux",
                                                 "other") if name != platform]
         first = True
         for key in order:

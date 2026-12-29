@@ -52,8 +52,6 @@ def open_in_file_explorer(path):
     try:
         if sys.platform == "win32":
             os.startfile(os.path.normpath(path))
-        elif sys.platform == "darwin":
-            subprocess.run(["open", path])
         else:
             subprocess.run(["xdg-open", path])
         return True
