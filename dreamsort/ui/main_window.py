@@ -46,7 +46,7 @@ from ..redact import redact_path
 from .theme import apply_theme, high_contrast
 from . import theme as theme_ui
 from .. import app_logging, app_update, i18n
-from . import dialogs, scale as ui_scale
+from . import dialogs, icons, scale as ui_scale
 from .view import DreamSortView
 
 
@@ -229,6 +229,13 @@ class MainWindow(QMainWindow):
         self._theme_group = None
         self._theme_actions = []
         self._refresh_theme_menu()
+        self.icons_menu = view_menu.addMenu(t("menu.view.icons"))
+        open_icons = QAction(t("menu.view.icons_folder"), self)
+        open_icons.triggered.connect(self._open_icons_folder)
+        self.icons_menu.addAction(open_icons)
+        reload_icons = QAction(t("menu.view.icons_reload"), self)
+        reload_icons.triggered.connect(self._reload_icons)
+        self.icons_menu.addAction(reload_icons)
         view_menu.addSeparator()
         self.zoom_in_action = QAction(t("menu.view.zoom_in"), self)
         self.zoom_in_action.setShortcut(QKeySequence("Ctrl+="))
@@ -502,6 +509,15 @@ class MainWindow(QMainWindow):
     def _open_themes_folder(self):
         path = theme_ui.ensure_themes_dir()
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _open_icons_folder(self):
+        path = icons.ensure_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _reload_icons(self):
+        icons.refresh_icons()
+        if self.view is not None:
+            self.view.refresh_details()
 
     # self-updater
     def _manual_check_app_update(self):

@@ -1,8 +1,9 @@
 # folder rows for the load order panel
 
+from . import icons
 from . import scale as ui_scale
 
-from PySide6.QtCore import QMimeData, QPoint, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
@@ -30,6 +31,14 @@ class _FolderGlyph(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
+        if icons.has_custom("category-folder"):
+            # a user override replaces the built-in folder outline
+            side = float(min(self.width(), self.height()))
+            image = icons.pixmap("category-folder", token("textMuted"),
+                                 self.devicePixelRatioF(), size=side)
+            painter.drawPixmap(QPointF((self.width() - side) / 2.0,
+                                       (self.height() - side) / 2.0), image)
+            return
         # stretch the design-space path and pen to the zoomed widget size
         painter.scale(self.width() / self.DESIGN_W,
                       self.height() / self.DESIGN_H)
@@ -81,11 +90,10 @@ class ModFolderHeader(QFrame):
         ui_scale.set_margins(self._layout, 8, 4, 8, 4)
         ui_scale.set_spacing(self._layout, 8)
 
-        self.arrow = QLabel("", self)
+        self.arrow = icons.IconLabel("chevron-right", "textMuted", size=14,
+                                     parent=self)
         self.arrow.setObjectName("folderArrow")
         ui_scale.set_fixed(self.arrow, w=18)
-        self.arrow.setAlignment(Qt.AlignCenter)
-        self.arrow.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._layout.addWidget(self.arrow)
 
         self.checkbox = CheckMark(self, size=18)
@@ -107,21 +115,22 @@ class ModFolderHeader(QFrame):
         self.count_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._layout.addWidget(self.count_label)
 
-        self.handle = QLabel("\u2261", self)
+        self.handle = icons.IconLabel("drag-handle", "textMuted", size=14,
+                                      parent=self)
         self.handle.setObjectName("dragHandle")
         ui_scale.set_fixed(self.handle, w=18)
-        self.handle.setAlignment(Qt.AlignCenter)
         self.handle.setCursor(Qt.SizeAllCursor)
-        self.handle.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._layout.addWidget(self.handle)
 
         self.collapsed = bool(collapsed)
-        self.arrow.setText("\u25b8" if self.collapsed else "\u25be")
+        self.arrow.set_icon_name("chevron-right" if self.collapsed
+                                 else "chevron-down")
         self.set_count(count)
 
     def set_collapsed(self, collapsed):
         self.collapsed = bool(collapsed)
-        self.arrow.setText("\u25b8" if self.collapsed else "\u25be")
+        self.arrow.set_icon_name("chevron-right" if self.collapsed
+                                 else "chevron-down")
 
     def set_count(self, count):
         self.count_label.setText("(%d)" % int(count or 0))

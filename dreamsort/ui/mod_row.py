@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..constants import Colors
+from . import icons
 from .dnd import MOD_ROW_MIME
 from .theme import high_contrast, token
 
@@ -26,8 +27,7 @@ def drag_ghost_pixmap(text, font=None, *, max_width=280,
     pad = float(ui_scale.px(10))
     gap = float(ui_scale.px(8))
     height = float(ui_scale.px(32))
-    glyph = "\u2261"
-    glyph_w = metrics.horizontalAdvance(glyph)
+    glyph_w = float(ui_scale.px(14))
     limit = max(float(ui_scale.px(80)), float(ui_scale.px(max_width)))
     text_w = max(0.0, limit - pad * 2 - glyph_w - gap)
     shown = metrics.elidedText(str(text or ""), Qt.ElideRight, text_w)
@@ -50,8 +50,8 @@ def drag_ghost_pixmap(text, font=None, *, max_width=280,
         QRectF(1.0, 1.0, width - 2.0, height - 2.0),
         height / 2.0, height / 2.0)
     baseline = (height + metrics.ascent() - metrics.descent()) / 2.0
-    painter.setPen(QColor(token("textMuted")))
-    painter.drawText(QPointF(pad, baseline), glyph)
+    handle = icons.pixmap("drag-handle", token("textMuted"), dpr, size=glyph_w)
+    painter.drawPixmap(QPointF(pad, (height - glyph_w) / 2.0), handle)
     painter.setPen(QColor(token("text")))
     painter.drawText(QPointF(pad + glyph_w + gap, baseline), shown)
     painter.end()
@@ -107,18 +107,20 @@ class CheckMark(QAbstractButton):
             painter.setPen(Qt.NoPen)
             painter.setBrush(fill)
             painter.drawRoundedRect(box, 3.0 * ratio, 3.0 * ratio)
-            pen = QPen(QColor(Colors.PRIMARY_TEXT if live else Colors.BG))
-            pen.setWidthF(1.6 * ratio)
-            painter.setPen(pen)
             width, height = float(self.width()), float(self.height())
             if partial:
+                pen = QPen(QColor(Colors.PRIMARY_TEXT if live else Colors.BG))
+                pen.setWidthF(1.6 * ratio)
+                painter.setPen(pen)
                 painter.drawLine(QPointF(width * 0.28, height * 0.52),
                                  QPointF(width * 0.72, height * 0.52))
                 return
-            painter.drawLine(QPointF(width * 0.28, height * 0.52),
-                             QPointF(width * 0.45, height * 0.68))
-            painter.drawLine(QPointF(width * 0.45, height * 0.68),
-                             QPointF(width * 0.74, height * 0.34))
+            ink = Colors.PRIMARY_TEXT if live else Colors.BG
+            tick = width * 0.76
+            image = icons.pixmap("checkbox-check", ink,
+                                 self.devicePixelRatioF(), size=tick)
+            painter.drawPixmap(QPointF((width - tick) / 2.0,
+                                       (height - tick) / 2.0), image)
             return
         border = QColor(Colors.TEXT_MUTED if self.underMouse() else
                         (Colors.DISABLED if live else Colors.BORDER))
@@ -231,12 +233,11 @@ class ModRow(QFrame):
             self._add_chip(spec)
 
         if draggable:
-            self.handle = QLabel("\u2261", self)   # drag handle
+            self.handle = icons.IconLabel("drag-handle", "textMuted", size=16,
+                                          parent=self)
             self.handle.setObjectName("dragHandle")
             ui_scale.set_fixed(self.handle, w=18)
-            self.handle.setAlignment(Qt.AlignCenter)
             self.handle.setCursor(Qt.SizeAllCursor)
-            self.handle.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             self._layout.addWidget(self.handle, 0)
 
     # chips

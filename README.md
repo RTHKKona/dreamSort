@@ -68,6 +68,7 @@ Developed by [Handburger](https://github.com/RTHKKona), presented by definitely 
 - jSQrD (jSQrD-dev) — Linux instructions and support
 - qishiqi — previous application logo
 - Scrimas — [MHGU Definitive Edition](https://github.com/Scrimas/MHGU-Definitive-Edition); the single-file self-update flow (raw executable replacement, SHA-256 verification and restart) is adapted from its installer under GPL-3.0-or-later ([LICENSE-DE.txt](./LICENSE-DE.txt))
+- Lucide Icons — [Lucide](https://lucide.dev); UI icon set under the ISC License, with Feather-derived icons under the MIT License ([LICENSE-lucide.txt](./dreamsort/assets/icons/LICENSE-lucide.txt))
 
 ## Contributing
 

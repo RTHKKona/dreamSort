@@ -10,9 +10,7 @@ import webbrowser
 from PySide6.QtCore import (
     QPoint, QPointF, QRectF, QSize, Qt, QEvent, QTimer, Signal,
 )
-from PySide6.QtGui import (
-    QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF,
-)
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -21,6 +19,7 @@ from PySide6.QtWidgets import (
 from .. import i18n
 from ..constants import Colors
 from ..helpers.files import open_in_file_explorer
+from . import icons
 from .theme import token
 
 LINE = 18      # legacy one text line
@@ -182,53 +181,14 @@ class SheetTitle(QLabel):
             self.setText(shown)
 
 
-def draw_icon(painter, kind, colour):
-    # 14px line icons in a 16 unit box: check, cross, copy, folder
-    pen = QPen(colour)
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
-    pen.setWidthF(1.4)
-    painter.setPen(pen)
-    painter.setBrush(Qt.NoBrush)
-    if kind in ("check", "cross"):
-        painter.drawEllipse(QPointF(8.0, 8.0), 6.25, 6.25)
-        if kind == "check":
-            painter.drawPolyline(QPolygonF([QPointF(5.2, 8.2), QPointF(7.1, 10.1),
-                                            QPointF(10.8, 5.9)]))
-        else:
-            painter.drawPolyline(QPolygonF([QPointF(5.8, 5.8), QPointF(10.2, 10.2)]))
-            painter.drawPolyline(QPolygonF([QPointF(10.2, 5.8), QPointF(5.8, 10.2)]))
-    elif kind == "copy":
-        painter.drawRoundedRect(QRectF(5.5, 5.5, 7.5, 7.5), 1.5, 1.5)
-        path = QPainterPath()
-        path.moveTo(3.0, 10.5)
-        path.lineTo(3.0, 4.5)
-        path.arcTo(QRectF(3.0, 3.0, 3.0, 3.0), 180, -90)
-        path.lineTo(10.5, 3.0)
-        painter.drawPath(path)
-    elif kind == "folder":
-        path = QPainterPath()
-        path.moveTo(2.0, 12.5)
-        path.lineTo(2.0, 4.0)
-        path.arcTo(QRectF(2.0, 2.5, 3.0, 3.0), 180, -90)
-        path.lineTo(6.1, 2.5)
-        path.lineTo(7.5, 4.3)
-        path.lineTo(12.0, 4.3)
-        path.arcTo(QRectF(10.5, 4.3, 3.0, 3.0), 90, -90)
-        path.lineTo(13.5, 11.0)
-        path.arcTo(QRectF(10.5, 9.5, 3.0, 3.0), 0, -90)
-        path.lineTo(3.5, 12.5)
-        path.arcTo(QRectF(2.0, 9.5, 3.0, 3.0), 270, -90)
-        painter.drawPath(path)
-
-
 class SheetIcon(QWidget):
-    # a line icon, centred in a 14px box
+    # a themed icon, centred in a 14px box
     def __init__(self, kind, colour, parent=None):
         super().__init__(parent)
         self._kind = kind
-        self._colour = QColor(colour)
+        self._colour = QColor(colour).name()
         self.setObjectName("sheetIcon")
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         ui_scale.set_fixed(self, w=14, h=14)
 
     def paintEvent(self, event):
@@ -236,14 +196,14 @@ class SheetIcon(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        # design box is 14px at 100%, content sits in [1, 15]
-        painter.scale(self.width() / 14.0, self.height() / 14.0)
-        painter.translate(-1.0, -1.0)
-        draw_icon(painter, self._kind, self._colour)
+        side = float(min(self.width(), self.height()))
+        image = icons.pixmap(self._kind, self._colour,
+                             self.devicePixelRatioF(), size=side)
+        painter.drawPixmap(QPointF(0.0, 0.0), image)
 
 
 class IconButton(QPushButton):
-    # square button that draws one line icon
+    # square button that draws one theme icon
     def __init__(self, kind, parent=None):
         super().__init__(parent)
         self._kind = kind
@@ -258,10 +218,12 @@ class IconButton(QPushButton):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.translate((self.width() - 16 * ui_scale.factor()) / 2.0,
-                          (self.height() - 16 * ui_scale.factor()) / 2.0)
-        painter.scale(ui_scale.factor(), ui_scale.factor())
-        draw_icon(painter, self._kind, QColor(Colors.TEXT))
+        side = float(ui_scale.px(16))
+        colour = token("textDisabled") if not self.isEnabled() else token("text")
+        image = icons.pixmap(self._kind, colour,
+                             self.devicePixelRatioF(), size=side)
+        painter.drawPixmap(QPointF((self.width() - side) / 2.0,
+                                   (self.height() - side) / 2.0), image)
 
 
 class Chip(QWidget):
@@ -415,7 +377,7 @@ class LocationRow(FieldCell):
             button.clicked.connect(lambda _checked=False: on_copy())
             controls.append(button)
         if on_open:
-            button = IconButton("folder")
+            button = IconButton("open-folder")
             button.setToolTip(i18n.t("details.open_folder"))
             button.clicked.connect(lambda _checked=False: on_open())
             controls.append(button)
@@ -1101,7 +1063,8 @@ class DetailsPanel(QFrame):
             colour = Colors.RESOLVED_CONFLICT if on else Colors.TEXT_MUTED
             box.addWidget(Chip(i18n.t("details.enabled") if on
                                else i18n.t("details.disabled"), colour,
-                               tint(colour), icon="check" if on else "cross",
+                               tint(colour),
+                               icon="details-check" if on else "details-cross",
                                parent=holder), 0, Qt.AlignVCenter)
         box.addStretch(1)
         if on_toggle:

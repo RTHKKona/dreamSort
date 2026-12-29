@@ -130,7 +130,7 @@ class ViewShellMixin:
         self.action_row = actions
 
         self.import_mods_btn = QPushButton(t("shell.import"), bar)
-        set_icon(self.import_mods_btn, "folder")
+        set_icon(self.import_mods_btn, "import-mods")
         self.import_mods_btn.setToolTip(t("shell.import.tooltip"))
         self.import_mods_btn.clicked.connect(self.import_mods_popup)
         actions.addWidget(self.import_mods_btn)
@@ -227,7 +227,7 @@ class ViewShellMixin:
             menu.addSeparator()
         menu.addAction(action_icon("download"), i18n.t("menu.cheats.import"),
                        self.import_cheat_popup)
-        menu.addAction(action_icon("ban"),
+        menu.addAction(action_icon("disable"),
                        i18n.t("menu.cheats.disable_all"),
                        self.clear_all_cheats)
 
@@ -238,9 +238,9 @@ class ViewShellMixin:
         for text, icon, tip, slot in (
                 (i18n.t("menu.more.scan"), "scan",
                  i18n.t("menu.more.scan.tip"), self.run_scan),
-                (i18n.t("menu.more.open_mods"), "folder",
+                (i18n.t("menu.more.open_mods"), "open-folder",
                  i18n.t("menu.more.open_mods.tip"), self.open_mod_directory),
-                (i18n.t("menu.more.autofind"), "find",
+                (i18n.t("menu.more.autofind"), "auto-find",
                  i18n.t("menu.more.autofind.tip"), self._auto_find_mods),
                 ("arcBarber\u2026", "scissors",
                  "Fade, clip, trim, regrow and comb .arc mods (arcBarber v2)",
@@ -272,7 +272,7 @@ class ViewShellMixin:
                     lambda _checked=False, item=record:
                     self._open_tool_folder(item))
             menu.addSeparator()
-        menu.addAction(action_icon("ban"), i18n.t("menu.more.disable_mods"),
+        menu.addAction(action_icon("disable"), i18n.t("menu.more.disable_mods"),
                        self.clear_all_mods).setToolTip(
             i18n.t("menu.more.disable_mods.tip"))
 

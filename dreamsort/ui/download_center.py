@@ -60,7 +60,8 @@ DESC_COLLAPSED_LINES = 4
 OPTIONS_HEIGHT = 92
 SEG_PAD_X = 10
 LAYOUTS = ("list", "cards2", "cards3")
-LAYOUT_ICONS = {"list": "list", "cards2": "grid2", "cards3": "grid3"}
+LAYOUT_ICONS = {"list": "view-list", "cards2": "view-columns2",
+                "cards3": "view-columns3"}
 
 
 def _layout_labels():

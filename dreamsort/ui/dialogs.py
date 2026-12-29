@@ -576,10 +576,10 @@ class UpdatesDialog(QDialog):
             "up_to_date": ("check", Colors.RESOLVED_CONFLICT),
             "update_available": ("download", Colors.NO_CONFLICT_FILL),
             "installed_gone": ("download", Colors.NO_CONFLICT_FILL),
-            "needs_choice": ("find", Colors.DRAG_HIGHLIGHT),
-            "no_asset": ("ban", Colors.CONFLICT),
+            "needs_choice": ("auto-find", Colors.DRAG_HIGHLIGHT),
+            "no_asset": ("disable", Colors.CONFLICT),
             "unknown": ("scan", Colors.CHEAT_MOD),
-            "unlinked": ("ban", Colors.DISABLED),
+            "unlinked": ("disable", Colors.DISABLED),
         }.get(status, ("scan", Colors.TEXT_MUTED))
         mark = QLabel(widget)
         mark.setPixmap(icons.pixmap(icon_name, color, widget.devicePixelRatioF()))

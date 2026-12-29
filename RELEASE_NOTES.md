@@ -1,2 +1,2 @@
-- UI zoom: custom-painted icons, check marks, divider grips and fixed-width buttons now scale with the zoom level.
-- Details panel: clearing the selection, Ctrl+clicking a selected mod off, or clicking the selected mod again now closes its details and returns to the placeholder.
+- Replaced the hand-drawn UI symbols with a consistent outline icon set across the toolbar, menus, details panel, folder arrows, check boxes, and drag handles; the mod category folder glyph is unchanged.
+- Custom icons: override any symbol by dropping an SVG, PNG, ICO, JPEG, or WebP named after the symbol into the custom icons folder (View > Custom Icons > Open Icons Folder), then reload from View > Custom Icons > Reload Icons.
