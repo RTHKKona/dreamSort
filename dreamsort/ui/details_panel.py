@@ -87,6 +87,8 @@ def link_text(url):
         host = ""
     if "gamebanana.com" in host:
         return "GameBanana \u2197"
+    if "github.com" in host:
+        return "GitHub \u2197"
     if host:
         return host + " \u2197"
     return href
@@ -103,9 +105,27 @@ def page_link(url, fallback="View on page"):
         host = ""
     if "gamebanana.com" in host:
         label = "GameBanana \u2197"
+    elif "github.com" in host:
+        label = "GitHub \u2197"
     else:
         label = "%s %s \u2197" % (fallback, host) if host else fallback + " \u2197"
     return label, href
+
+
+def page_links(urls):
+    # de-duplicated byline links in author order
+    links = []
+    seen = set()
+    for url in urls:
+        link = page_link(url) if url else None
+        if not link:
+            continue
+        key = link[1].rstrip("/").casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        links.append(link)
+    return links
 
 
 def middle_ellipsis(text, limit=56):

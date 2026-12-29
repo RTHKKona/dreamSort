@@ -2,6 +2,7 @@
 
 import heapq
 
+from .manifest import KNOWN_TARGETS
 from .model import Violation
 from .versions import satisfies
 
@@ -150,7 +151,7 @@ def order_with_load_rules(order, enabled, rules, aliases=None):
     return out
 
 
-def validate(installed, enabled, rules, aliases=None, order=None):
+def validate(installed, enabled, rules, aliases=None, order=None, target=None):
     aliases = aliases or {}
     violations = []
     enabled = set(enabled)
@@ -159,6 +160,12 @@ def validate(installed, enabled, rules, aliases=None, order=None):
         rule = rules.get(node)
         if not rule:
             continue
+        if (target and getattr(rule, "targets", ())
+                and all(name in KNOWN_TARGETS for name in rule.targets)
+                and target not in rule.targets):
+            violations.append(Violation(
+                "TARGET_MISMATCH", "warning", node,
+                "targets %s, not %s" % (", ".join(rule.targets), target)))
         for ref, constraint in rule.requires.items():
             req = _resolve(ref, aliases)
             if req not in installed:

@@ -54,6 +54,8 @@ NEW_KEYS = [
     "details.copy_path", "details.open_folder", "details.show_more",
     "details.show_less", "details.enable", "details.disable",
     "details.open_mod_folder",
+    "dialog.language.title", "dialog.language.restart",
+    "dialog.language.restart_now", "dialog.language.later",
     "dialog.common.save", "dialog.common.close", "dialog.common.cancel",
     "dialog.folder.use_this", "dialog.import.heading",
     "dialog.import.archive", "dialog.import.tip",

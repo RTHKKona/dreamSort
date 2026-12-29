@@ -204,7 +204,7 @@ class ViewProfilesMixin:
         if container is not None and order_map:
             order = sorted(container.order_ids(),
                            key=lambda mid: order_map.get(mid, 1 << 30))
-            container.reorder_to(order)
+            self._apply_flat_order(container, order)
         self._apply_manifest_load_order()
         service = getattr(self.window(), "gb_service", None)
         queued = 0

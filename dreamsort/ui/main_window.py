@@ -434,12 +434,15 @@ class MainWindow(QMainWindow):
         group = QActionGroup(self)
         group.setExclusive(True)
         actions = []
+        current = theme_ui.current_theme_id()
 
         def add_theme(label, theme_id):
             action = QAction(label, self)
             action.setCheckable(True)
             action.setData(theme_id)
-            action.setChecked(theme_id == theme_ui.current_theme_id())
+            action.setChecked(
+                theme_id == current
+                or (not current and theme_ui.is_default_theme_id(theme_id)))
             action.triggered.connect(
                 lambda _checked=False, value=theme_id:
                 self._select_theme(value))
@@ -447,7 +450,6 @@ class MainWindow(QMainWindow):
             self.theme_menu.addAction(action)
             actions.append(action)
 
-        add_theme(i18n.t("menu.view.theme_default"), "")
         try:
             entries = theme_ui.available_themes()
         except Exception as exc:
@@ -455,6 +457,8 @@ class MainWindow(QMainWindow):
             entries = []
         for entry in entries:
             add_theme(entry.name, entry.id)
+        if not entries:
+            add_theme(theme_ui.current_theme_name(), "")
         self.theme_menu.addSeparator()
         reload_action = QAction(i18n.t("menu.view.theme_reload"), self)
         reload_action.triggered.connect(self._reload_themes)
@@ -471,7 +475,10 @@ class MainWindow(QMainWindow):
         current = theme_ui.current_theme_id()
         for action in getattr(self, "_theme_actions", []):
             if action.isCheckable():
-                action.setChecked(action.data() == current)
+                action.setChecked(
+                    action.data() == current
+                    or (not current
+                        and theme_ui.is_default_theme_id(action.data())))
 
     def _select_theme(self, theme_id):
         apply_theme(QApplication.instance(), high_contrast(), theme_id)

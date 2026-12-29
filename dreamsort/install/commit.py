@@ -57,39 +57,80 @@ def commit_mod(source, target_dir, dest_name, record=None, preserve_name=False):
     from .. import app_logging
     app_logging.info("Installing mod: %s -> %s", source, destination)
 
-    had_backup = os.path.exists(backup)
-    if os.path.exists(destination):
-        if had_backup:
+    # clear or recover a leftover backup before starting a fresh swap
+    if os.path.exists(backup):
+        if os.path.exists(destination):
             _drop_tree(backup)
-        shutil.move(destination, backup)
-        had_backup = True
+        elif os.path.isdir(backup):
+            shutil.move(backup, destination)
+        else:
+            _drop_tree(backup)
+    if preserve_name and not os.path.isdir(destination):
+        raise FileNotFoundError("The mod folder to update was not found.")
 
+    if record:
+        # write the sidecar while the new folder is still staging
+        write_sidecar(source, record)
+
+    had_destination = os.path.exists(destination)
     journal = {
         "destination": destination,
-        "backup": backup if had_backup else "",
+        "backup": backup if had_destination else "",
         "source": source,
     }
+    journal_written = False
+    backup_moved = False
     try:
+        # journal first: a crash after the old folder moves is recoverable
         _write_journal(target_dir, journal)
+        journal_written = True
+        if had_destination:
+            shutil.move(destination, backup)
+            backup_moved = True
         shutil.move(source, destination)
-        if record:
-            write_sidecar(destination, record)
-        if had_backup:
-            _drop_tree(backup)
         _clear_journal(target_dir)
+        journal_written = False
         app_logging.info("Mod installed: %s", destination)
     except BaseException as exc:
         # put the old one back if we can
         app_logging.error("Mod install failed (%s); restoring %s",
                           exc, destination)
-        if os.path.exists(backup):
+        restored = True
+        if backup_moved and os.path.isdir(backup):
             _drop_tree(destination)
-            shutil.move(backup, destination)
-        else:
+            restored = False
+            try:
+                shutil.move(backup, destination)
+                restored = True
+            except OSError as restore_exc:
+                app_logging.error("Could not restore %s: %s",
+                                  destination, restore_exc)
+        elif not had_destination:
             _drop_tree(destination)
-        _clear_journal(target_dir)
+        if restored and journal_written:
+            _clear_journal(target_dir)
         raise
+    if backup_moved:
+        _drop_tree(backup)
     return destination
+
+
+def _journal_paths_ok(target_dir, destination, backup):
+    # journals are internal; never follow paths outside the mods folder
+    root = os.path.normcase(os.path.abspath(target_dir))
+
+    def inside(path):
+        if not isinstance(path, str) or not path:
+            return False
+        full = os.path.normcase(os.path.abspath(path))
+        return full.startswith(root + os.sep)
+
+    if not inside(destination):
+        return False
+    if backup and (not inside(backup)
+                   or backup != destination + BACKUP_SUFFIX):
+        return False
+    return True
 
 
 def recover_interrupted(target_dir):
@@ -102,18 +143,31 @@ def recover_interrupted(target_dir):
             journal = json.load(handle)
     except (OSError, ValueError):
         return
+    if not isinstance(journal, dict):
+        return
     destination = journal.get("destination", "")
     backup = journal.get("backup", "")
     from .. import app_logging
+    if not _journal_paths_ok(target_dir, destination, backup):
+        app_logging.warning("Ignoring invalid install journal: %s",
+                            journal_path)
+        _clear_journal(target_dir)
+        return
     app_logging.warning("Recovering interrupted install: %s", target_dir)
     if backup and os.path.isdir(backup):
         _drop_tree(destination)
+        if os.path.exists(destination):
+            # keep the backup and journal for the next attempt
+            app_logging.error("Could not clear %s while recovering %s",
+                              destination, backup)
+            return
         try:
             shutil.move(backup, destination)
-        except OSError:
-            pass
-    else:
-        _drop_tree(destination)
+        except OSError as exc:
+            app_logging.error("Could not restore %s: %s", destination, exc)
+            return
+    # without a backup the destination is either the old intact folder or
+    # the completed new one, so keep it and just clear the journal
     _clear_journal(target_dir)
 
 
@@ -121,13 +175,30 @@ def sweep_dir(target_dir):
     # drop old staging and backup leftovers
     if not os.path.isdir(target_dir):
         return
+    recover_interrupted(target_dir)
+    journal_active = os.path.exists(_journal_path(target_dir))
+    from .. import app_logging
     try:
         names = os.listdir(target_dir)
     except OSError:
         return
     for name in names:
         full = os.path.join(target_dir, name)
-        if name.startswith(STAGING_PREFIX) or name.endswith(BACKUP_SUFFIX):
+        if name.endswith(BACKUP_SUFFIX):
+            destination = full[:-len(BACKUP_SUFFIX)]
+            if not os.path.exists(destination) and os.path.isdir(full):
+                # orphan backup from an interrupted swap: restore, never drop
+                try:
+                    shutil.move(full, destination)
+                    app_logging.warning("Restored orphaned mod backup: %s",
+                                        destination)
+                except OSError as exc:
+                    app_logging.error("Could not restore %s: %s",
+                                      destination, exc)
+                continue
+            if not journal_active:
+                _drop_tree(full)
+        elif name.startswith(STAGING_PREFIX):
             _drop_tree(full)
 
 

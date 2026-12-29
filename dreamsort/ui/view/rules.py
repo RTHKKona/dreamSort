@@ -158,7 +158,9 @@ class ViewRulesMixin:
         if self.mode == "recomp" and hasattr(self, "_recomp_load_order_ids"):
             order = self._recomp_load_order_ids()
         return rules_resolver.validate(installed, enabled, rules, aliases,
-                                       order)
+                                       order,
+                                       target=rules_store.target_for_mode(
+                                           self.mode))
 
     def _rule_gate(self):
         # None blocks apply; empty string means clean; otherwise notes text

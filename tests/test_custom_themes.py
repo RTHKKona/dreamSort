@@ -58,6 +58,7 @@ class ThemeStoreTests(unittest.TestCase):
         self.write_json("BadColor.json", {"colors": {"window": "red"}})
         entries = theme_store.discover()
         self.assertEqual([(e.id, e.name) for e in entries], [
+            ("dreamSort_darkTheme.json", "dreamSort Dark Theme"),
             ("Folder Theme/theme.json", "Folder Theme"),
             ("Night.json", "Night"),
         ])
@@ -111,6 +112,35 @@ class ThemeStoreTests(unittest.TestCase):
             with open(guide, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), "custom notes\n")
 
+    def test_bundled_dreamsort_dark_theme_ships_as_json_and_is_provisioned(self):
+        root = os.path.join(self.tmp, "fresh-default")
+        with patch.dict(os.environ, {"DREAMSORT_THEMES_DIR": root}):
+            spec = theme_store.default_spec()
+            self.assertEqual(spec.name, "dreamSort Dark Theme")
+            self.assertEqual(spec.colors, {
+                key: theme_store.DEFAULT_TOKENS[key]
+                for key in theme_store.COLOR_TOKENS})
+            self.assertEqual(
+                [(e.id, e.name) for e in theme_store.discover()],
+                [("dreamSort_darkTheme.json", "dreamSort Dark Theme")])
+            bundled = theme_store.load_theme("dreamSort_darkTheme.json")
+            self.assertEqual(bundled.name, "dreamSort Dark Theme")
+            self.assertEqual(bundled.colors, spec.colors)
+
+            theme_store.ensure_dir()
+            path = os.path.join(root, "dreamSort_darkTheme.json")
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            self.assertEqual(data["name"], "dreamSort Dark Theme")
+            self.assertEqual(data["colors"], spec.colors)
+
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"name": "Edited Default",
+                           "colors": {"window": "#010101"}}, handle)
+            theme_store.ensure_dir()
+            self.assertEqual(theme_store.load_theme(
+                "dreamSort_darkTheme.json").name, "Edited Default")
+
 
 class ThemeApplyTests(unittest.TestCase):
     @classmethod
@@ -144,6 +174,8 @@ class ThemeApplyTests(unittest.TestCase):
                     "primary": "#112233",
                     "success": "#00aa00",
                     "disabled": "#222222",
+                    "cheat": "#ff00ff",
+                    "chip": "#00ffff",
                 },
                 "font": {
                     "family": "Courier New",
@@ -212,6 +244,9 @@ class ThemeApplyTests(unittest.TestCase):
         self.assertFalse(theme.background_active())
         self.assertEqual(theme.token("text"), "#ffffff")
         self.assertEqual(Colors.TEXT, "#ffffff")
+        # tokens absent from the high-contrast table still use the defaults
+        self.assertEqual(theme.token("cheat"), theme_store.DEFAULT_TOKENS["cheat"])
+        self.assertEqual(theme.token("chip"), theme_store.DEFAULT_TOKENS["chip"])
         self.assertNotIn("QWidget#themeRoot", self.app.styleSheet())
         theme.apply_theme(self.app, False, "Aurora/theme.json")
         self.assertTrue(theme.background_active())
@@ -283,24 +318,34 @@ class ThemeMenuTests(unittest.TestCase):
             self.assertIn("QFrame#legendBar", self.app.styleSheet())
             labels = [a.text() for a in window.theme_menu.actions()
                       if a.isCheckable()]
-            self.assertEqual(labels, ["Default", "Ocean"])
+            self.assertEqual(labels, ["dreamSort Dark Theme", "Ocean"])
             checked = [a for a in window.theme_menu.actions()
                        if a.isCheckable() and a.isChecked()]
             self.assertEqual([a.text() for a in checked], ["Ocean"])
+            theme.apply_theme(self.app, False, "")
+            window._refresh_theme_menu()
+            checked = [a for a in window.theme_menu.actions()
+                       if a.isCheckable() and a.isChecked()]
+            self.assertEqual([a.text() for a in checked],
+                             ["dreamSort Dark Theme"])
+            self.assertEqual(theme.current_theme_name(), "dreamSort Dark Theme")
+            theme.apply_theme(self.app, False, "Ocean.json")
+            window._refresh_theme_menu()
             default_action = next(
                 a for a in window.theme_menu.actions()
-                if a.isCheckable() and a.text() == "Default")
+                if a.isCheckable() and a.text() == "dreamSort Dark Theme")
             default_action.trigger()
             self.app.processEvents()
-            self.assertEqual(theme.current_theme_id(), "")
+            self.assertEqual(theme.current_theme_id(), "dreamSort_darkTheme.json")
             self.assertEqual(theme.token("window"), "#2b2b2b")
-            self.assertEqual(window.view.theme, "")
+            self.assertEqual(window.view.theme, "dreamSort_darkTheme.json")
             with open(self.path, encoding="utf-8") as handle:
-                self.assertEqual(json.load(handle).get("theme"), "")
+                self.assertEqual(json.load(handle).get("theme"),
+                                 "dreamSort_darkTheme.json")
             window._refresh_theme_menu()
             labels = [a.text() for a in window.theme_menu.actions()
                       if a.isCheckable()]
-            self.assertEqual(labels, ["Default", "Ocean"])
+            self.assertEqual(labels, ["dreamSort Dark Theme", "Ocean"])
         finally:
             window.view.shutdown(1000)
             window.hide()

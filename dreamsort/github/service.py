@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..workers import run_in_thread
 from . import cache
+from .catalog import sha256_of
 from .client import GitHubClient, GitHubError
 from .plan import badges, build
 from .updates import UPDATE
@@ -191,6 +192,7 @@ class GitHubUpdates(QObject):
         return {"url": asset["url"],
                 "name": asset.get("name") or ("%s-%s.zip" % (repo, tag)),
                 "size": int(asset.get("size") or 0),
+                "sha256": sha256_of(asset),
                 "context": {"update_mod_id": folder_id},
                 "record": record,
                 "profile": profile}

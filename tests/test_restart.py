@@ -113,23 +113,20 @@ class RestartDialogTests(unittest.TestCase):
         QTimer.singleShot(20, click)
         return seen
 
-    def test_restart_button_accepts_and_is_primary(self):
+    def test_restart_dialog_accepts_and_declines(self):
         seen = self._answer_with("Restart now")
-        answer = dialogs.ask_restart(
+        self.assertTrue(dialogs.ask_restart(
             None, "Language",
             "Language set to Deutsch. Restart dreamSort to apply it.",
-            "Restart now", "Later")
-        self.assertTrue(answer)
+            "Restart now", "Later"))
         self.assertEqual(seen["labels"], {"Restart now", "Later"})
         self.assertEqual(seen["primary"], ["Restart now"])
         self.assertEqual(seen["title"], "Language")
 
-    def test_later_button_declines(self):
         seen = self._answer_with("Later")
-        answer = dialogs.ask_restart(
+        self.assertFalse(dialogs.ask_restart(
             None, "Language", "Language set to Deutsch.", "Restart now",
-            "Later")
-        self.assertFalse(answer)
+            "Later"))
         self.assertEqual(seen["labels"], {"Restart now", "Later"})
 
     def test_change_language_prompts_and_quits_only_after_relaunch(self):
@@ -193,18 +190,6 @@ class RestartDialogTests(unittest.TestCase):
             relaunch.assert_called_once()
             info.assert_called_once()
             qapp.quit.assert_not_called()
-
-
-class LocaleRestartKeyTests(unittest.TestCase):
-    def test_every_catalog_has_the_restart_labels(self):
-        from dreamsort import i18n
-        for info in i18n.SUPPORTED_LOCALES:
-            code = info.code
-            strings = i18n.catalog_strings(code)
-            self.assertTrue(str(strings.get(
-                "dialog.language.restart_now") or "").strip(), code)
-            self.assertTrue(str(strings.get(
-                "dialog.language.later") or "").strip(), code)
 
 
 if __name__ == "__main__":

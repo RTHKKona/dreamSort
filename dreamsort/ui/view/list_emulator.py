@@ -380,8 +380,12 @@ class ViewEmulatorListMixin:
             return False
         state = self._folder_state()
         if state["folders"]:
-            return self._apply_flat_order(container, new_ids)
-        return container.reorder_to(new_ids)
+            changed = self._apply_flat_order(container, new_ids)
+        else:
+            changed = container.reorder_to(new_ids)
+        if changed and getattr(self, "raw_widget", None) is not None:
+            self._sync_raw_widget_order(container.order_ids())
+        return changed
 
     def _load_numbers(self):
         # numbers only for loadable mods

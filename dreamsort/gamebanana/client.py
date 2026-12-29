@@ -12,6 +12,7 @@ import urllib.request
 
 from .urls import page_url, tool_page_url
 from .. import app_logging
+from ..constants import VERSION
 from ..network import https_context
 
 API_BASE = "https://gamebanana.com/apiv11/Mod/%s/ProfilePage"
@@ -26,7 +27,7 @@ ALLOWED_IMAGE_TYPES = {
 }
 MHGU_GAME_ID = "17088"
 SEARCH_PAGE_SIZE = 50
-USER_AGENT = "dreamSort/7.2 (mod manager; https://gamebanana.com/tools/20124)"
+USER_AGENT = "dreamSort/%s (mod manager; https://gamebanana.com/tools/20124)" % VERSION.lstrip("v")
 JITTER = (0.8, 1.5)
 
 

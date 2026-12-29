@@ -78,7 +78,7 @@ class ForgeRecompInstallTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(
                 destination, "exefs", "subsdk9")))
 
-    def test_install_check_warns_and_allows_on_confirm(self):
+    def test_install_check_respects_confirmation(self):
         result = {"forge": ["forge-v2.0.0.zip"], "scripts": [], "trimmed": [],
                   "packs": [], "pack_errors": []}
         context = {"items": [], "gb_meta": {}, "target_dir": "",
@@ -96,9 +96,6 @@ class ForgeRecompInstallTests(unittest.TestCase):
         view._build_install_jobs.assert_called_once_with(context)
         view._cancel_install.assert_not_called()
 
-    def test_install_check_cancels_when_warning_declined(self):
-        result = {"forge": ["forge-v2.0.0.zip"], "scripts": [], "trimmed": [],
-                  "packs": [], "pack_errors": []}
         context = {"items": [], "gb_meta": {}, "target_dir": "",
                    "groups_per_item": []}
         view = SimpleNamespace(

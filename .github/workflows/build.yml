@@ -38,11 +38,11 @@ env:
   # case-insensitive: "prerelease" -> GitHub Pre-release, skipped by the
   # in-app updater; "release candidate" / "release" / "rc" -> normal release,
   # becomes Latest and is offered by the updater.
-  RELEASE_CHANNEL: prerelease
+  RELEASE_CHANNEL: release
   # Manual version override for the next bump: while this value is newer than
   # the current version (e.g. "v7.5.0") it is used instead of the automatic
   # patch bump; once the version catches up it is ignored.
-  VERSION_OVERRIDE: "v7.5.0"
+  VERSION_OVERRIDE: ""
 
 jobs:
   # main only: advance VERSION (patch = 0.0.1) and tag it before anything is
@@ -242,6 +242,7 @@ jobs:
           --name dreamSort --icon "icon.ico"
           --add-data "icon.ico;." --add-data "icon.png;."
           --add-data "dreamsort/locales;dreamsort/locales"
+          --add-data "dreamsort/themes;dreamsort/themes"
           --add-data "build/qt_translations;qt_translations"
           dreamSort.py
 
@@ -252,6 +253,7 @@ jobs:
           --name dreamSort
           --add-data "icon.ico:." --add-data "icon.png:."
           --add-data "dreamsort/locales:dreamsort/locales"
+          --add-data "dreamsort/themes:dreamsort/themes"
           --add-data "build/qt_translations:qt_translations"
           dreamSort.py
 
@@ -279,6 +281,7 @@ jobs:
             --osx-bundle-identifier com.rthkkona.dreamsort \
             --add-data "icon.ico:." --add-data "icon.png:." \
             --add-data "dreamsort/locales:dreamsort/locales" \
+            --add-data "dreamsort/themes:dreamsort/themes" \
             --add-data "build/qt_translations:qt_translations" \
             dreamSort.py
 

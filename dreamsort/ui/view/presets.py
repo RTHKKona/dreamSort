@@ -76,6 +76,12 @@ class ViewPresetsMixin:
 
     def _preset_names(self, mod_id):
         names = [mod_id]
+        if self.mode != "recomp":
+            strip = getattr(self.emulator, "strip_prefix", None)
+            if callable(strip):
+                clean = strip(mod_id)
+                if clean and clean != mod_id:
+                    names.append(clean)
         raw = self._load_manifest_raw(mod_id)
         if isinstance(raw, dict):
             names.append(raw.get("id"))
@@ -93,6 +99,19 @@ class ViewPresetsMixin:
                     names.append(manifest.get("name"))
         return [str(name) for name in names if name]
 
+    def _preset_manifest_category(self, mod_id):
+        raw = self._load_manifest_raw(mod_id)
+        if isinstance(raw, dict) and raw.get("category"):
+            return str(raw.get("category"))
+        if self.mode == "recomp":
+            for entry in getattr(self.recomp, "plugins", None) or ():
+                if entry.get("mod") != mod_id:
+                    continue
+                manifest = entry.get("manifest")
+                if isinstance(manifest, dict) and manifest.get("category"):
+                    return str(manifest.get("category"))
+        return ""
+
     def _preset_identity(self, mod_id):
         record = self._mod_record(mod_id) or {}
         names = self._preset_names(mod_id)
@@ -104,6 +123,7 @@ class ViewPresetsMixin:
             # release folders are named forge-vX.Y.Z; the loader files are the proof
             names.append("forge")
         return {
+            "category": self._preset_manifest_category(mod_id),
             "gb_mod_id": str(record.get("gb_mod_id") or ""),
             "gb_category": str(record.get("gb_category") or ""),
             "gb_super_category": str(record.get("gb_super_category") or ""),

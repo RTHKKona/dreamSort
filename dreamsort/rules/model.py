@@ -40,6 +40,9 @@ class ModRules:
     authors: tuple = ()
     description: str = ""
     page_url: str = ""
+    github_url: str = ""
+    category: str = ""
+    targets: tuple = ()
     options: dict = field(default_factory=dict)
 
 

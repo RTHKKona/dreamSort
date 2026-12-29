@@ -495,6 +495,10 @@ def current_theme_name():
     return _theme_spec.name
 
 
+def is_default_theme_id(theme_id):
+    return theme_store.is_default_theme_id(theme_id)
+
+
 def font_size():
     return _theme_spec.font_size
 
@@ -746,9 +750,11 @@ def apply_theme(app, hc=False, theme_id=None):
     _theme_id = spec.id
     _high_contrast = bool(hc)
     _tokens = dict(DEFAULT_TOKENS)
-    _tokens.update(spec.colors)
     if _high_contrast:
+        # high contrast ignores custom colors, including tokens it leaves alone
         _tokens.update(HIGH_CONTRAST_TOKENS)
+    else:
+        _tokens.update(spec.colors)
     _backdrop_pixmap = None
     _backdrop_mode = spec.background_mode
     _backdrop_opacity = spec.background_opacity

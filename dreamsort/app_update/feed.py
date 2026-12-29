@@ -89,6 +89,10 @@ def _digest_hex(asset):
 
 def evaluate(release, current, skipped=""):
     # pure logic, no network
+    if not isinstance(release, dict):
+        return None
+    if release.get("prerelease") or release.get("draft"):
+        return None
     tag = str(release.get("tag") or "").strip()
     if not version.is_stable_tag(tag):
         return None

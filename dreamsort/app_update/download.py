@@ -74,6 +74,13 @@ def _resumable(update, part, expected_sha256):
     return jobs.matches(update.tag, update.url, expected_sha256)
 
 
+def _discard_part(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def download_asset(update, progress=None, cancel_event=None,
                    dest_dir=None, backend=None):
     expected_sha256 = _resolve_checksum(update)
@@ -90,7 +97,17 @@ def download_asset(update, progress=None, cancel_event=None,
         try:
             transfer.fetch(update.url, part, update.size, progress,
                            cancel_event, backend=backend, resume=use_resume)
-            verify_file(part, expected_sha256, update.size)
+            try:
+                verify_file(part, expected_sha256, update.size)
+            except UpdateVerificationError:
+                # a bad resumed part is retried once from scratch
+                _discard_part(part)
+                if use_resume:
+                    jobs.clear(update.tag)
+                    resume = False
+                    continue
+                jobs.clear(update.tag)
+                raise
             os.replace(part, dest)
             jobs.clear(update.tag)
             return dest

@@ -81,7 +81,16 @@ def _apply_windows(target, payload):
     if os.path.exists(old):
         os.remove(old)
     os.replace(target, old)
-    os.replace(payload, target)
+    try:
+        os.replace(payload, target)
+    except BaseException:
+        # never leave the user without a launcher if the swap fails
+        try:
+            if not os.path.exists(target):
+                os.replace(old, target)
+        except OSError:
+            _log("could not restore old exe after failed swap")
+        raise
     subprocess.Popen([target], close_fds=True,
                      creationflags=0x00000008)  # detached
     # the helper itself still runs from old; the GUI sweeps it next launch
@@ -109,7 +118,15 @@ def _apply_macos(target, payload):
     if os.path.exists(old):
         shutil.rmtree(old, ignore_errors=True)
     os.replace(app_bundle, old)
-    shutil.move(new_app, os.path.dirname(app_bundle))
+    try:
+        shutil.move(new_app, os.path.dirname(app_bundle))
+    except BaseException:
+        try:
+            if not os.path.exists(app_bundle):
+                os.replace(old, app_bundle)
+        except OSError:
+            _log("could not restore old app after failed swap")
+        raise
     subprocess.Popen(["open", app_bundle], close_fds=True)
     shutil.rmtree(old, ignore_errors=True)
     shutil.rmtree(staging, ignore_errors=True)

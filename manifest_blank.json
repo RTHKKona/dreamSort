@@ -1,11 +1,14 @@
 {
-  "manifest_version": 3,
+  "manifest_version": 4,
   "id": "",
   "version": "",
   "name": "",
   "authors": [],
   "description": "",
   "gamebananalink": "",
+  "github_link": "",
+  "category": "",
+  "targets": [],
   "requires": {},
   "conflicts": {},
   "load": {

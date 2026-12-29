@@ -291,8 +291,8 @@ class RecompAnalyzer:
                 ordered.append(s)
         return ordered, off, True, ours
 
-    def _write_load_order(self, enabled_raw, disabled_raw, progress_queue):
-        # Write mods/load_order.txt.
+    def _write_load_order(self, entries, progress_queue):
+        # Write mods/load_order.txt; entries are (raw_name, enabled).
         try:
             lines = [
                 self.LOAD_ORDER_MARK
@@ -302,8 +302,8 @@ class RecompAnalyzer:
                 "# A folder added later, that is neither listed nor marked "
                 "off, loads after the listed ones.",
             ]
-            lines += enabled_raw
-            lines += [f"# off: {name}" for name in disabled_raw]
+            lines += [name if on else f"# off: {name}"
+                      for name, on in entries]
             atomic_write_text(self.load_order_path,
                               "\n".join(lines) + "\n", newline=None)
         except Exception as e:
@@ -311,9 +311,11 @@ class RecompAnalyzer:
                                 "message": "Could not write mods/load_order.txt.\n\n"
                                            f"{e}"})
             return False
+        enabled_count = sum(1 for _name, on in entries if on)
+        disabled_count = len(entries) - enabled_count
         progress_queue.put({"type": "status",
-                            "text": f"load_order.txt: {len(enabled_raw)} on, "
-                                    f"{len(disabled_raw)} off."})
+                            "text": f"load_order.txt: {enabled_count} on, "
+                                    f"{disabled_count} off."})
         return True
 
     # engine modules
@@ -937,15 +939,17 @@ class RecompAnalyzer:
                                 "message": f"Cannot list mods/: {e}"})
             return
 
-        enabled_raw, disabled_raw = [], []
+        entries = []
+        listed_cleans = set()
         for raw_name in ordered_mod_names:
             clean = self._strip_number_prefix(raw_name)
+            if clean in listed_cleans:
+                continue
+            listed_cleans.add(clean)
             raw = raw_by_clean.get(clean, raw_name)
             on = mod_enabled_map.get(raw_name, mod_enabled_map.get(clean, True))
-            (enabled_raw if on else disabled_raw).append(raw)
+            entries.append((raw, bool(on)))
         # on-disk mods the UI never listed ride at the tail, sorted
-        listed_cleans = {self._strip_number_prefix(e)
-                         for e in enabled_raw + disabled_raw}
         remaining = []
         for raw in raw_by_clean:
             clean = self._strip_number_prefix(raw)
@@ -957,8 +961,8 @@ class RecompAnalyzer:
             default_on = bool(info.get("enabled", True)) if info else True
             on = mod_enabled_map.get(clean,
                                      mod_enabled_map.get(raw, default_on))
-            (enabled_raw if on else disabled_raw).append(raw)
-        if not self._write_load_order(enabled_raw, disabled_raw, progress_queue):
+            entries.append((raw, bool(on)))
+        if not self._write_load_order(entries, progress_queue):
             return
 
         # refresh state

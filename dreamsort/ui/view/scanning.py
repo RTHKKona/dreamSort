@@ -258,6 +258,8 @@ class ViewScanMixin:
                 if data is not None:
                     data["order"] = index
             self.populate_recomp_list(view_state)
+            self._sync_raw_widget_order(
+                self.recomp_mods_section.body.order_ids())
         if self.view_mode == "tree":
             self.populate_recomp_tree()
         status = i18n.t(

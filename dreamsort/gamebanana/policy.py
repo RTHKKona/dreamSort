@@ -4,6 +4,7 @@ import json
 import os
 import re
 
+from .. import mod_presets
 from ..helpers.archive import archive_kind, rar_backend
 from ..manifest_files import is_manifest_name
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
@@ -176,6 +177,12 @@ def generated_manifest_metadata(profile, group, file_id=""):
     description = strip_marker(str(profile.get("description") or "")).strip()
     if description:
         metadata["description"] = description
+    category = mod_presets.category_from_gamebanana(
+        profile.get("category"), profile.get("super_category"))
+    if category:
+        metadata["category"] = category
+    if mode_for_profile(profile) == "recomp":
+        metadata["targets"] = ["recomp"]
     return metadata
 
 

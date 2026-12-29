@@ -8,9 +8,9 @@
 // Ids are lowercase author/mod-name with exactly one slash. Comments like
 // these are allowed by dreamSort; a stricter JSON tool may reject them.
 {
-  // Always 3 for this format. dreamSort still reads 1 and 2, and warns only
-  // if the number is newer than it understands.
-  "manifest_version": 3,
+  // Always 4 for this format. dreamSort still reads 1, 2 and 3, and warns
+  // only if the number is newer than it understands.
+  "manifest_version": 4,
 
   // Required identity. Other mods use this exact string in requires/conflicts.
   // Never change it between versions or links to this mod break.
@@ -24,6 +24,16 @@
   "authors": ["Your Name"],
   "description": "What this mod changes, in one or two sentences.",
   "gamebananalink": "https://gamebanana.com/mods/000000",
+  "github_link": "https://github.com/your-name/your-mod",
+
+  // Optional preset sorting bucket. One key:
+  // frameworks, ui, qol, gameplay, quests, weapons, monsters, follower,
+  // textures, skins, music, bugfixes.
+  "category": "gameplay",
+
+  // Optional targets this mod supports. Omit to allow every target.
+  // "game" = CFW Switch + Ryujinx + Eden, "recomp" = Morerokk's Recomp.
+  "targets": ["game", "recomp"],
 
   // Dependencies: another mod's id -> version constraint.
   // Constraints: >=1.0  >1.0  <=1.0  <1.0  ==1.0  !=1.0  or  *

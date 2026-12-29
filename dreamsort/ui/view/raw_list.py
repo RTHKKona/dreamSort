@@ -30,7 +30,30 @@ class ViewRawListMixin:
         known = set(current)
         head = [mod_id for mod_id in ordered_ids if mod_id in known]
         head_set = set(head)
-        wanted = head + [mod_id for mod_id in current if mod_id not in head_set]
+        tail = [mod_id for mod_id in current if mod_id not in head_set]
+        wanted = head + tail
+        if self.mode == "recomp":
+            # keep '# off:' rows in their existing raw positions
+            disabled = {mod_id for mod_id in current
+                        if not self._is_mod_enabled(mod_id)}
+            if disabled:
+                enabled_order = [mod_id for mod_id in head
+                                 if mod_id not in disabled]
+                placed = set(enabled_order)
+                enabled_order += [mod_id for mod_id in current
+                                  if mod_id not in disabled
+                                  and mod_id not in placed]
+                filled = []
+                index = 0
+                for mod_id in current:
+                    if mod_id in disabled:
+                        filled.append(mod_id)
+                    elif index < len(enabled_order):
+                        filled.append(enabled_order[index])
+                        index += 1
+                    else:
+                        filled.append(mod_id)
+                wanted = filled + [mod_id for mod_id in enabled_order[index:]]
         if wanted != current:
             widget.reorder_to(wanted)
 
@@ -139,7 +162,8 @@ class ViewRawListMixin:
     def _raw_emulator_specs(self):
         analyzer = self.emulator
         labels = getattr(analyzer, "mod_labels", {}) or {}
-        primary = set(self.mod_rows)
+        primary = {mod_id for mod_id, row in self.mod_rows.items()
+                   if getattr(row, "checkbox", None) is not None}
         specs = []
         seen = set()
         for mod_name in getattr(analyzer, "load_order", []) or []:

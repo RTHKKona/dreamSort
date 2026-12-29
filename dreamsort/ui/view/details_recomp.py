@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
 )
 from ...gamebanana.links import read_record
 from ...helpers.files import open_in_file_explorer
-from ..details_panel import ACTION, LocationRow, SheetRow, middle_ellipsis, page_link
+from ..details_panel import (
+    ACTION, LocationRow, SheetRow, middle_ellipsis, page_links
+)
 from ...constants import Colors
 from ..ini_editor import IniEditorDialog, plugin_ini_names, save_dir as plugin_save_dir
 from ...storage import atomic_write_text
@@ -85,6 +87,10 @@ class ViewRecompDetailsMixin:
         page = str((raw or {}).get("page_url")
                    or (rule.page_url if rule is not None else "")
                    or (record or {}).get("page_url") or "").strip()
+        github = str((raw or {}).get("github_url")
+                     or (getattr(rule, "github_url", "")
+                         if rule is not None else "")
+                     or "").strip()
         description = str((raw or {}).get("description")
                           or (rule.description if rule is not None else "")
                           or "").strip()
@@ -97,13 +103,15 @@ class ViewRecompDetailsMixin:
             authors = authors or ", ".join(rule.authors)
         if authors:
             byline.append("by " + authors)
-        link = page_link(page) if page else None
-        if link:
-            byline.append(link)
+        byline.extend(page_links((page, github)))
         source = github_records.source(record)
         if source:
             repo = "%s/%s" % (source["owner"], source["repo"])
-            byline.append(("GitHub: " + repo, "https://github.com/" + repo))
+            repo_link = "https://github.com/" + repo
+            known = {item[1].rstrip("/").casefold()
+                     for item in byline if isinstance(item, tuple)}
+            if repo_link.casefold() not in known:
+                byline.append(("GitHub: " + repo, repo_link))
             if source.get("tag"):
                 byline.append("Release: " + source["tag"])
 
@@ -129,7 +137,8 @@ class ViewRecompDetailsMixin:
                             "change differently."}))
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
-            self._dep_fields("Requires", requires_rows, "None")
+            self._manifest_option_fields(raw, rule)
+            + self._dep_fields("Requires", requires_rows, "None")
             + self._conflict_fields(conflict_rows, clean_name)
             + order + [("Load order", self._load_order_text(rule), {})])
         if not data.get("orderable", True):
@@ -392,16 +401,15 @@ class ViewRecompDetailsMixin:
         mod_folder = self.recomp.get_current_mod_path(entry["mod"]) or ""
         record = read_record(mod_folder) if mod_folder else None
         page = str(raw.get("page_url") or "").strip()
+        github = str(raw.get("github_url") or "").strip()
         record_page = str((record or {}).get("page_url") or "")
         byline = []
         authors = ", ".join(str(a) for a in (raw.get("authors") or []))
         if authors:
             byline.append("by " + authors)
         # the install record's page only matters when it differs
-        for url in (page, record_page if record_page != page else ""):
-            link = page_link(url) if url else None
-            if link:
-                byline.append(link)
+        byline.extend(page_links(
+            (page, github, record_page if record_page != page else "")))
 
         self.details.sheet()
         self.details.sheet_header(
@@ -422,7 +430,8 @@ class ViewRecompDetailsMixin:
 
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
-            self._dep_fields("Requires", requires_rows, "None")
+            self._manifest_option_fields(raw, rule)
+            + self._dep_fields("Requires", requires_rows, "None")
             + self._conflict_fields(conflict_rows, str(entry.get("mod") or name))
             + [("Load order", self._load_order_text(rule), {})])
 

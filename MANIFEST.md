@@ -5,13 +5,16 @@ How dreamSort reads mod manifests. Start from `manifest_blank.txt` or `manifest_
 A manifest sits at the romfs folder's depth (`/modName/manifest.txt` beside `/modName/romfs/...`). A plugin picks up the manifest at or above its `.nro`.
 
 ```
-manifest_version=3
+manifest_version=4
 id=author/mod-name
 version=1.0.0
 name=My Mod
 authors=Author
 description=lorem ipsum
 GameBanana Page=link.com
+GitHub Link=https://github.com/author/mod
+category=gameplay
+targets=game+recomp
 requires=author/library>=1.3
 conflicts=author/other-mod
 load_after=
@@ -19,6 +22,9 @@ load_before=
 ```
 
 * `id` is the canonical lowercase `author/mod-name` and must not change between versions; capitals are lowercased on read.
+* `gamebananalink` and `github_link` are optional page links; details shows clickable GameBanana and GitHub links. Accepted spellings include `GameBanana Page`, `github_url`, and `GitHub Page`.
+* `category` is an optional preset-folder hint, one of `frameworks`, `ui`, `qol`, `gameplay`, `quests`, `weapons`, `monsters`, `follower`, `textures`, `skins`, `music`, `bugfixes` (display names such as `Frameworks/Libraries` are accepted). Unknown values warn and are ignored. A user's manual folder placement wins, and curated known-mod rules beat the manifest, so authors cannot override established load-priority exceptions.
+* `targets` is the optional list of content families the mod supports: `game` (CFW Switch, Ryujinx and Eden) and/or `recomp` (Morerokk's port). Omit it to allow every target; unknown target names warn and fail open. The details sheet shows the declared targets, and **Apply Changes** warns when an enabled mod targets another mode without blocking it.
 * JSON manifests may contain `//` and `/* */` comments; they are stripped before parsing, so `manifest_template.json` can be copied as-is.
 * A missing comma between two members is repaired and logged with the line (at most 16 per file). A missing colon, a trailing comma or any other JSON mistake still rejects the file as invalid.
 * `requires` / `conflicts` take an `id` plus a constraint (`>=`, `>`, `<=`, `<`, `==`, `!=`, `*`). A bare version is a floor; an unknown installed version only warns.
@@ -54,11 +60,12 @@ conflicts=author/other-mod
 
 | `manifest_version` | Meaning |
 | --- | --- |
-| 3 | Current. Adds per-requirement `targets` (`game` / `recomp`); new manifests should write this. |
+| 4 | Current. Adds optional `category` and mod-level `targets`; new manifests should write this. |
+| 3 | Legacy. Adds per-requirement `targets` (`game` / `recomp`); still read unchanged. |
 | 2 | Legacy flat layout; read unchanged. |
 | 1 | Original layout; read unchanged. |
 
-A missing number is read as version 1. Versions 1 and 2 keep working exactly as before; object-form requirements in a v1/v2 file are still parsed, with a warning that they are a v3 feature. A number above 3 warns but still parses every field it shares, so newer files do not disappear.
+A missing number is read as version 1. Versions 1, 2 and 3 keep working exactly as before; object-form requirements in a v1/v2 file are still parsed with a warning that they are a v3 feature, and `category` or mod-level `targets` in a pre-v4 file are parsed with a warning that they are v4 fields. A number above 4 warns but still parses every field it shares, so newer files do not disappear.
 
 The old three-key text manifest still works and only feeds the details panel:
 
@@ -68,4 +75,4 @@ version="v3.0"
 author(s)="Handburger"
 ```
 
-Key spelling is forgiving (`mod_name`/`name`, `author(s)`/`authors`, `GameBanana Page`/`gamebanana_link`); quotes are optional and a UTF-8 BOM is ignored. A generic `.json` counts only when it has `manifest_version` or `id`.
+Key spelling is forgiving (`mod_name`/`name`, `author(s)`/`authors`, `GameBanana Page`/`gamebanana_link`, `GitHub Page`/`github_link`); quotes are optional and a UTF-8 BOM is ignored. A generic `.json` counts only when it has `manifest_version` or `id`.

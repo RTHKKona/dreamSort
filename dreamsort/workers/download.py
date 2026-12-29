@@ -11,6 +11,7 @@ import urllib.request
 from PySide6.QtCore import Signal
 
 from .. import app_logging
+from ..constants import VERSION
 from ..errors import ErrorCode
 from ..github.portable import build_portable
 from ..network import https_context
@@ -153,7 +154,7 @@ class DownloadWorker(Worker):
             if self._cancel:
                 return "cancel", ""
             start = os.path.getsize(partial) if os.path.exists(partial) else 0
-            headers = {"User-Agent": "dreamSort/7.2"}
+            headers = {"User-Agent": "dreamSort/%s" % VERSION.lstrip("v")}
             if start:
                 headers["Range"] = "bytes=%d-" % start
                 if state.get("etag"):

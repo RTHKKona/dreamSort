@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 
 DEFAULT_FONT_SIZE = 9.0
@@ -10,6 +11,10 @@ DEFAULT_MONO_FAMILY = "Consolas"
 DEFAULT_OVERLAY = 0.55
 MIN_FONT_SIZE = 5.0
 MAX_FONT_SIZE = 24.0
+DEFAULT_THEME_NAME = "dreamSort Dark Theme"
+DEFAULT_THEME_FILENAME = "dreamSort_darkTheme.json"
+DEFAULT_THEME_RESOURCE = os.path.join(
+    "dreamsort", "themes", "dreamSort_darkTheme.json")
 BACKGROUND_MODES = ("cover", "contain", "stretch", "tile", "center")
 
 DEFAULT_TOKENS = {
@@ -251,6 +256,7 @@ def help_text():
         "How to use a theme:",
         "  View -> Theme lists every valid theme. Pick one to apply it immediately;",
         "  Reload Themes rereads files after editing without restarting.",
+        "  The stock theme ships as dreamSort_darkTheme.json beside this guide.",
         "  High Contrast temporarily ignores custom colours and the background image.",
         "",
         "What is editable in theme.json:",
@@ -356,8 +362,41 @@ class ThemeSpec:
     background_overlay: float = DEFAULT_OVERLAY
 
 
+def _bundled_theme_path():
+    # default dark theme shipped inside the package/bundle
+    base = getattr(sys, "_MEIPASS", "")
+    if base:
+        candidate = os.path.join(base, DEFAULT_THEME_RESOURCE)
+        if os.path.isfile(candidate):
+            return candidate
+    package_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(package_root, "themes", "dreamSort_darkTheme.json")
+
+
 def default_spec():
-    return ThemeSpec()
+    path = _bundled_theme_path()
+    if os.path.isfile(path):
+        try:
+            spec = _load_file(path, "")
+            spec.id = ""
+            return spec
+        except ThemeError as exc:
+            _log_warning("Could not read bundled default theme: %s", exc)
+    return ThemeSpec(
+        name=DEFAULT_THEME_NAME,
+        colors={key: value for key, value in DEFAULT_TOKENS.items()
+                if key in COLOR_TOKENS},
+    )
+
+
+def is_default_theme_id(theme_id):
+    value = str(theme_id or "").strip()
+    if not value:
+        return True
+    try:
+        return _normalise_id(value).casefold() == DEFAULT_THEME_FILENAME.casefold()
+    except ThemeError:
+        return False
 
 
 def _log_warning(message, *args):
@@ -384,8 +423,26 @@ def themes_dir(create=False):
     return root
 
 
+def _provision_default_theme(root):
+    target = os.path.join(root, DEFAULT_THEME_FILENAME)
+    if os.path.exists(target):
+        return
+    source = _bundled_theme_path()
+    if not os.path.isfile(source):
+        return
+    try:
+        with open(source, "rb") as handle:
+            payload = handle.read()
+        with open(target, "wb") as handle:
+            handle.write(payload)
+    except OSError as exc:
+        _log_warning("Could not write default theme %s: %s", target, exc)
+
+
 def ensure_dir():
-    return themes_dir(create=True)
+    root = themes_dir(create=True)
+    _provision_default_theme(root)
+    return root
 
 
 def _normalise_id(theme_id):
@@ -564,14 +621,13 @@ def _load_file(path, rel_id):
 
 def discover():
     root = themes_dir()
-    if not os.path.isdir(root):
-        return []
     entries = []
-    try:
-        names = sorted(os.listdir(root), key=str.casefold)
-    except OSError as exc:
-        _log_warning("Could not read themes folder %s: %s", root, exc)
-        return []
+    names = []
+    if os.path.isdir(root):
+        try:
+            names = sorted(os.listdir(root), key=str.casefold)
+        except OSError as exc:
+            _log_warning("Could not read themes folder %s: %s", root, exc)
     for name in names:
         path = os.path.join(root, name)
         if os.path.isfile(path) and name.lower().endswith(".json"):
@@ -590,6 +646,20 @@ def discover():
             _log_warning("Skipping theme %s: %s", rel_id, exc)
             continue
         entries.append(ThemeEntry(id=rel_id, name=spec.name, path=path))
+    if not any(entry.id.casefold() == DEFAULT_THEME_FILENAME.casefold()
+               for entry in entries):
+        bundled = _bundled_theme_path()
+        if os.path.isfile(bundled):
+            try:
+                spec = _load_file(bundled, DEFAULT_THEME_FILENAME)
+            except ThemeError as exc:
+                _log_warning("Skipping bundled default theme: %s", exc)
+            else:
+                entries.insert(0, ThemeEntry(
+                    id=DEFAULT_THEME_FILENAME, name=spec.name, path=bundled))
+    entries.sort(key=lambda entry: (
+        entry.id.casefold() != DEFAULT_THEME_FILENAME.casefold(),
+        entry.name.casefold(), entry.id.casefold()))
     return entries
 
 
@@ -599,5 +669,9 @@ def load_theme(theme_id):
     rel_id = _normalise_id(theme_id)
     path = _resolve_path(rel_id)
     if not os.path.isfile(path):
+        if rel_id.casefold() == DEFAULT_THEME_FILENAME.casefold():
+            bundled = _bundled_theme_path()
+            if os.path.isfile(bundled):
+                return _load_file(bundled, DEFAULT_THEME_FILENAME)
         raise ThemeError("Theme not found: %s" % theme_id)
     return _load_file(path, rel_id)

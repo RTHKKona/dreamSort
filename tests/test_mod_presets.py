@@ -25,7 +25,7 @@ def row_labels(state, flat_ids):
 
 
 class PresetClassifyTests(unittest.TestCase):
-    def test_known_mods_by_id_name_and_plugin(self):
+    def test_known_mods_and_framework_order(self):
         self.assertEqual(mod_presets.classify({"gb_mod_id": "732712"}),
                          "frameworks")
         self.assertEqual(mod_presets.classify({"names": ["KatLib"]}),
@@ -47,7 +47,6 @@ class PresetClassifyTests(unittest.TestCase):
         self.assertEqual(mod_presets.classify({"names": ["mhgu-sdk.nro"]}),
                          "frameworks")
 
-    def test_framework_members_have_fixed_rank(self):
         rank = mod_presets.member_rank
         # the view adds a literal "forge" name for release folders with loader files
         self.assertEqual(
@@ -61,25 +60,36 @@ class PresetClassifyTests(unittest.TestCase):
             rank("frameworks", {"names": ["Partial Arc Support"]}))
         self.assertIsNone(rank("ui", {"names": ["KatLib"]}))
 
-    def test_forge_alias_is_exact_only(self):
+    def test_classification_precedence(self):
         # plugin mods mention Forge in their name; that must not bin them as Forge
         self.assertIsNone(mod_presets.classify(
             {"names": ["High FPS helper (Forge plugin)"]}))
-
-    def test_exact_name_wins_over_substring(self):
         self.assertEqual(
             mod_presets.classify(
                 {"names": ["Modern Weapon trees/Armor Trees/Wishlist"]}),
             "ui")
         self.assertIsNone(mod_presets.classify({"names": ["Wishlist"]}))
-
-    def test_known_mod_beats_gamebanana_category(self):
         self.assertEqual(
             mod_presets.classify({"gb_mod_id": "737929",
                                   "gb_category": "Overhaul"}),
             "ui")
+        self.assertEqual(
+            mod_presets.classify({"category": "music",
+                                  "gb_category": "UI"}),
+            "music")
+        self.assertEqual(
+            mod_presets.classify({"category": "Frameworks/Libraries"}),
+            "frameworks")
+        self.assertEqual(
+            mod_presets.classify({"category": "music",
+                                  "names": ["Guard Cancelling"]}),
+            "gameplay")
+        self.assertEqual(
+            mod_presets.classify({"category": "music",
+                                  "gb_mod_id": "732712"}),
+            "frameworks")
 
-    def test_gamebanana_categories_map_to_folders(self):
+    def test_gamebanana_category_mapping(self):
         self.assertEqual(mod_presets.classify({"gb_category": "UI"}), "ui")
         self.assertEqual(mod_presets.classify({"gb_super_category": "Plugins"}),
                          "qol")
@@ -95,8 +105,6 @@ class PresetClassifyTests(unittest.TestCase):
                          "textures")
         self.assertIsNone(mod_presets.classify({"gb_category": "MHXX-Recomp"}))
         self.assertIsNone(mod_presets.classify({"names": ["Brand New Mod"]}))
-
-    def test_weapon_mods_are_split_from_gameplay(self):
         self.assertEqual(mod_presets.classify({"gb_mod_id": "752694"}),
                          "weapons")
         self.assertEqual(mod_presets.classify({"gb_mod_id": "736027"}),
@@ -217,7 +225,7 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(state["assign"]["Loose"], custom_id)
         self.assertEqual(new_ids, ["Loose", "KatLib", "Mystery", "BetterBox"])
 
-    def test_legacy_libraries_folder_is_adopted_and_renamed(self):
+    def test_legacy_framework_folders_are_adopted_and_renamed(self):
         state = mod_folders.new_state()
         folder_id = mod_folders.create_folder(state, "Libraries", None,
                                               ["KatLib"])
@@ -228,6 +236,16 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(folder["preset"], "frameworks")
         self.assertEqual(folder["slot"], 0)
         self.assertEqual(state["assign"]["KatLib"], folder_id)
+
+        state = mod_folders.new_state()
+        folder_id = mod_folders.create_folder(state, "Frameworks", None,
+                                              ["KatLib"])
+        folder = mod_folders.find_folder(state, folder_id)
+        folder["preset"] = "frameworks"
+        folder["slot"] = 0
+        ids = mod_presets.ensure_preset(state)
+        self.assertEqual(ids["frameworks"], folder_id)
+        self.assertEqual(folder["name"], "Frameworks/Libraries")
 
     def test_adopts_nested_preset_folder_and_reparents_it(self):
         state = mod_folders.new_state()
@@ -279,17 +297,6 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(new_ids, ["Mystery", "KatLib"])
         labels = row_labels(state, new_ids)
         self.assertEqual(labels[:2], ["Mystery", "Libraries"])
-
-    def test_legacy_frameworks_folder_is_renamed(self):
-        state = mod_folders.new_state()
-        folder_id = mod_folders.create_folder(state, "Frameworks", None,
-                                              ["KatLib"])
-        folder = mod_folders.find_folder(state, folder_id)
-        folder["preset"] = "frameworks"
-        folder["slot"] = 0
-        ids = mod_presets.ensure_preset(state)
-        self.assertEqual(ids["frameworks"], folder_id)
-        self.assertEqual(folder["name"], "Frameworks/Libraries")
 
     def test_empty_preset_folders_hold_their_slots(self):
         state = mod_folders.new_state()
@@ -448,9 +455,13 @@ class PresetViewTests(unittest.TestCase):
         names = ["Forge", "Guard Cancelling",
                  "360\u00b0 Backroll (Post-Attack Evade Redirection)",
                  "Switch Axe Overhaul", "7-Star Hub Quest Replacements",
-                 "Monster Weakness Icons"]
+                 "Monster Weakness Icons", "Custom HUD"]
         for name in names:
             os.makedirs(os.path.join(mods, name))
+        with open(os.path.join(mods, "Custom HUD", "manifest.json"), "w",
+                  encoding="utf-8") as handle:
+            json.dump({"manifest_version": 4, "id": "tester/custom-hud",
+                       "name": "Custom HUD", "category": "ui"}, handle)
         view, _tmp, _mods = self._make_view("ryujinx", mods=mods)
         view.emulator = SimpleNamespace(
             load_order=list(names), special_cheats_folder_name="",
@@ -471,9 +482,11 @@ class PresetViewTests(unittest.TestCase):
                          folders["quests"])
         self.assertEqual(state["assign"]["Monster Weakness Icons"],
                          folders["ui"])
+        self.assertEqual(state["assign"]["Custom HUD"], folders["ui"])
         body = view.mod_section.body
         self.assertEqual(body.order_ids(), [
-            "Forge", "Monster Weakness Icons", "Guard Cancelling",
+            "Forge", "Monster Weakness Icons", "Custom HUD",
+            "Guard Cancelling",
             "360\u00b0 Backroll (Post-Attack Evade Redirection)",
             "7-Star Hub Quest Replacements", "Switch Axe Overhaul"])
         items = {item.folder_id: item
@@ -512,14 +525,8 @@ class PresetViewTests(unittest.TestCase):
 
     def test_preset_sort_and_category_refresh_offscreen(self):
         tmp = tempfile.mkdtemp()
-        cfg = os.path.join(tmp, "config.json")
-        with open(cfg, "w", encoding="utf-8") as handle:
-            json.dump({"logging_enabled": False}, handle)
-        old_path = config.config_path
-        config.config_path = lambda: cfg
-        view = DreamSortView("recomp")
-        view.run_scan = lambda: None
         mods = os.path.join(tmp, "mods")
+        view, _tmp, _mods = self._make_view("recomp", mods=mods)
         records = {
             "KatLib": {"gb_mod_id": "732712"},
             "Skin1": {"gb_mod_id": "900001"},
@@ -545,8 +552,6 @@ class PresetViewTests(unittest.TestCase):
             get_current_mod_path=lambda mod_id: os.path.join(mods, mod_id),
             plugins=[], patches=[], cheats={}, modules={},
             engine_modules_path="", mods_path=mods)
-        view._recomp_recolor_all = lambda: None
-        view._renumber_mod_rows = lambda: None
 
         class FakeClient:
             def fetch_profile(self, mod_id):
@@ -609,11 +614,6 @@ class PresetViewTests(unittest.TestCase):
         finally:
             presets_view.GameBananaClient = old_client
             presets_view.run_in_thread = old_thread
-            config.config_path = old_path
-            view.shutdown(1000)
-            view.hide()
-            view.deleteLater()
-            self.app.processEvents()
 
     def test_existing_load_order_survives_first_preset_provision(self):
         root = tempfile.mkdtemp()

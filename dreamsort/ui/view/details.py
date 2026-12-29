@@ -10,14 +10,14 @@ from ..conflict_groups import ConflictRow, plan_conflicts
 from ...helpers.files import format_size, open_in_file_explorer
 from ..details_panel import (
     ACTION, ChipCell, ClickLabel, ConflictGroupCell, LocationRow, SheetRow,
-    middle_ellipsis, page_link, wrap_path_text
+    middle_ellipsis, page_links, wrap_path_text
 )
 from ...constants import Colors
 from ...redact import redact_path
 from ..mod_row import CheckMark
 from ...rules import sniffer as rules_sniffer, store as rules_store
 from .common import dep_mark, dep_note
-from ... import i18n
+from ... import i18n, mod_presets
 from .. import dialogs, scale as ui_scale
 
 
@@ -62,6 +62,9 @@ class ViewDetailsMixin:
             page = page or rule.page_url
         record = read_record(path) if path else None
         page = page or ((record or {}).get("page_url") or "")
+        github = (raw.get("github_url") or "") if raw else ""
+        if rule is not None:
+            github = github or getattr(rule, "github_url", "")
         description = (raw.get("description") or "") if raw else ""
         if rule is not None:
             description = description or rule.description
@@ -74,8 +77,7 @@ class ViewDetailsMixin:
                   ("Copy path", lambda: self._copy_mod_path(path)),
                   None,
                   ("Uninstall", lambda: self._delete_mod(mod_name))])
-        link = page_link(page) if page else None
-        self.details.sheet_byline([link] if link else [])
+        self.details.sheet_byline(page_links((page, github)))
         if mod_id:
             self.details.sheet_text(mod_id, mono=True, colour=Colors.TEXT_MUTED)
         if description:
@@ -84,7 +86,8 @@ class ViewDetailsMixin:
         requires_rows, conflict_rows, _counts = self._rule_status_rows(rule, raw)
         self.details.sheet_group("Dependencies")
         self.details.sheet_fields(
-            self._order_fields(mod_name, rule)
+            self._manifest_option_fields(raw, rule)
+            + self._order_fields(mod_name, rule)
             + self._dep_fields("Requires", requires_rows, "None")
             + self._conflict_fields(conflict_rows, mod_name))
 
@@ -150,6 +153,26 @@ class ViewDetailsMixin:
                 "Ryujinx loads these from this mod's cheats/ folder even "
                 "when the mod itself is disabled.",
                 top=2, colour=Colors.TEXT_MUTED, wrap=True)
+
+    def _manifest_option_fields(self, raw, rule):
+        # v4 metadata: declared preset bucket and supported content targets
+        fields = []
+        category = str((raw or {}).get("category")
+                       or (rule.category if rule is not None else "") or "")
+        if category:
+            fields.append(("Category",
+                           mod_presets.PRESET_NAMES.get(category, category), {}))
+        targets = tuple((raw or {}).get("targets")
+                        or (rule.targets if rule is not None else ()) or ())
+        if targets:
+            text = ", ".join(targets)
+            target = rules_store.target_for_mode(self.mode)
+            if target and not rules_store.applies(targets, self.mode):
+                fields.append(("Targets", text + " (not this mode)",
+                               {"color": Colors.DRAG_HIGHLIGHT}))
+            else:
+                fields.append(("Targets", text, {}))
+        return fields
 
     def _order_fields(self, mod_name, rule):
         # the gutter number, then the rule's own ordering

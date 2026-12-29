@@ -1,6 +1,7 @@
 # app-scoped gb glue
 
 import os
+import shutil
 import tempfile
 
 from PySide6.QtCore import QObject, Signal
@@ -403,6 +404,8 @@ class GameBananaService(QObject):
         if entry is not None:
             entry["worker"] = None
             entry["status"] = "canceled"
+            if entry.get("dest"):
+                self._discard_archive(entry["dest"])
             self._fail_batch(entry)
         if self._active_entry is entry:
             self._active_entry = None
@@ -537,8 +540,10 @@ class GameBananaService(QObject):
             return
         self._batches.pop(batch_id)
         for item in self._queue:
-            if ((item.get("context") or {}).get("batch_id") == batch_id
-                    and item["status"] in ("queued", "waiting", "ready")):
+            if (item.get("context") or {}).get("batch_id") == batch_id \
+                    and item["status"] in ("queued", "waiting", "ready"):
+                if item["status"] == "ready" and item.get("dest"):
+                    self._discard_archive(item["dest"])
                 item["status"] = "canceled"
 
     def cancel_download(self, entry_id):
@@ -571,7 +576,34 @@ class GameBananaService(QObject):
         entry = self._entry_by_id(entry_id)
         if entry is not None:
             entry["status"] = "installed"
+            self._cleanup_install_temp(entry_id)
             self.queue_changed.emit()
+
+    def _cleanup_install_temp(self, entry_id):
+        # update downloads live in private update-* folders; drop them once used
+        entry = self._entry_by_id(entry_id)
+        if entry is None:
+            return
+        context = entry.get("context") or {}
+        batch_id = context.get("batch_id")
+        if batch_id is not None:
+            siblings = [item for item in self._queue
+                        if (item.get("context") or {}).get("batch_id")
+                        == batch_id]
+            if any(item["status"] not in ("installed", "canceled", "error")
+                   for item in siblings):
+                return
+            batch_dir = context.get("batch_dir") or ""
+            root = os.path.dirname(batch_dir)
+            if (os.path.basename(root).startswith("update-")
+                    and os.path.dirname(root)):
+                shutil.rmtree(root, ignore_errors=True)
+            return
+        if not context.get("update_mod_id"):
+            return
+        dest_dir = os.path.dirname(entry.get("dest") or "")
+        if os.path.basename(dest_dir).startswith("update-"):
+            shutil.rmtree(dest_dir, ignore_errors=True)
 
     def clear_finished(self):
         self._queue = [item for item in self._queue

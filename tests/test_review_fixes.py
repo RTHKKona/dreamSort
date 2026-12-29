@@ -17,24 +17,18 @@ from dreamsort.storage import cache as shared_cache
 
 
 class FormatSizeTests(unittest.TestCase):
-    def test_thresholds_and_rounding(self):
+    def test_format_size_variants(self):
         self.assertEqual(helpers.format_size(512), "512.0 B")
         self.assertEqual(helpers.format_size(1536), "1.5 KB")
         self.assertEqual(helpers.format_size(5 * 1024 * 1024), "5.0 MB")
         self.assertEqual(helpers.format_size(3 * 1024 ** 3), "3.0 GB")
-
-    def test_whole_bytes_matches_update_dialog_style(self):
         self.assertEqual(helpers.format_size(512, whole_bytes=True), "512 B")
         self.assertEqual(helpers.format_size(1024, whole_bytes=True), "1.0 KB")
         self.assertEqual(helpers.format_size(0, zero="0 B", whole_bytes=True),
                          "0 B")
-
-    def test_zero_value_is_caller_specific(self):
         self.assertEqual(helpers.format_size(0), "")
         self.assertEqual(helpers.format_size(0, zero="0 B"), "0 B")
         self.assertEqual(helpers.format_size(-5, zero="0.0 B"), "0.0 B")
-
-    def test_bad_input_returns_zero_label(self):
         self.assertEqual(helpers.format_size(None, zero="n/a"), "n/a")
         self.assertEqual(helpers.format_size("bogus", zero="n/a"), "n/a")
         self.assertEqual(helpers.format_size("2048"), "2.0 KB")
@@ -106,48 +100,35 @@ class RarExtractTests(unittest.TestCase):
             archive._extract_rar("fake.rar", dest, **kwargs)
         return dest
 
-    def test_prefix_selection_strips_prefix(self):
+    @staticmethod
+    def _landed(dest):
+        return sorted(
+            os.path.relpath(os.path.join(root, name), dest).replace("\\", "/")
+            for root, _dirs, names in os.walk(dest) for name in names)
+
+    def test_member_selection_paths(self):
         dest = self._run_fake_rar({
             "pack/romfs/a.bin": b"A",
             "pack/romfs/sub/b.bin": b"B",
             "pack/readme.txt": b"R",
             "other/c.bin": b"C",
         }, member_prefix="pack/romfs")
-        landed = sorted(
-            os.path.relpath(os.path.join(root, name), dest).replace("\\", "/")
-            for root, _dirs, names in os.walk(dest) for name in names)
-        self.assertEqual(landed, ["a.bin", "sub/b.bin"])
+        self.assertEqual(self._landed(dest), ["a.bin", "sub/b.bin"])
 
-    def test_explicit_member_paths_keep_archive_paths(self):
-        # same as zip: no prefix means the archive path is kept as written
-        dest = self._run_fake_rar({
-            "pack/a.bin": b"A",
-            "pack/b.bin": b"B",
-        }, member_paths=["pack/b.bin"])
-        landed = sorted(
-            os.path.relpath(os.path.join(root, name), dest).replace("\\", "/")
-            for root, _dirs, names in os.walk(dest) for name in names)
-        self.assertEqual(landed, ["pack/b.bin"])
+        files = {"pack/a.bin": b"A", "pack/b.bin": b"B"}
+        dest = self._run_fake_rar(files, member_paths=["pack/b.bin"])
+        self.assertEqual(self._landed(dest), ["pack/b.bin"])
+        dest = self._run_fake_rar(files, member_prefix="pack",
+                                  member_paths=["pack/b.bin"])
+        self.assertEqual(self._landed(dest), ["b.bin"])
 
-    def test_explicit_member_paths_strip_prefix(self):
-        dest = self._run_fake_rar({
-            "pack/a.bin": b"A",
-            "pack/b.bin": b"B",
-        }, member_prefix="pack", member_paths=["pack/b.bin"])
-        landed = sorted(
-            os.path.relpath(os.path.join(root, name), dest).replace("\\", "/")
-            for root, _dirs, names in os.walk(dest) for name in names)
-        self.assertEqual(landed, ["b.bin"])
-
-    def test_executable_is_blocked(self):
+    def test_safety_refusals_and_failures(self):
         with self.assertRaises(archive.ArchiveSafetyError):
             self._run_fake_rar({"pack/evil.exe": b"MZ"})
-
-    def test_empty_selection_is_an_error(self):
         with self.assertRaises(archive.ArchiveSafetyError):
-            self._run_fake_rar({"other/x.bin": b"x"}, member_prefix="pack/romfs")
+            self._run_fake_rar({"other/x.bin": b"x"},
+                               member_prefix="pack/romfs")
 
-    def test_failed_extractor_raises(self):
         def fail(cmd, **_kw):
             return subprocess.CompletedProcess(cmd, 2, "", "bad")
 
@@ -194,14 +175,13 @@ class SharedCacheTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_root_key_is_stable_and_case_insensitive(self):
+    def test_root_key_and_cache_paths(self):
         a = shared_cache.root_key("C:/Games/romfs")
         b = shared_cache.root_key("c:\\games\\romfs")
         self.assertEqual(a, b)
         self.assertEqual(len(a), 12)
         self.assertNotEqual(a, shared_cache.root_key("C:/Games/other"))
 
-    def test_paths_live_under_update_cache(self):
         gb = gb_cache.cache_path("eden", "root")
         gh = gh_cache.cache_path("eden", "root")
         base = os.path.join(self.tmp, "update_cache")

@@ -3,7 +3,9 @@
 import re
 from dataclasses import replace
 
-from .manifest import split_targets
+from .manifest import (
+    KNOWN_TARGETS, TARGET_ALIASES, normalize_targets, split_targets
+)
 from .model import ModRules
 from .sniffer import hides
 
@@ -30,23 +32,10 @@ PARTIAL_ARC_ALIASES = ("morerokk/partial-archives",
 PARTIAL_ARC_FAMILY = (PARTIAL_ARC_SUPPORT,) + PARTIAL_ARC_ALIASES
 BUILTIN_PROVIDES = {"recomp": ("forge", "partial-archives",
                                "partial-arc-support")}
-KNOWN_TARGETS = ("game", "recomp")
-TARGET_ALIASES = {
-    "game": "game",
-    "switch": "game",
-    "cfw": "game",
-    "nx": "game",
-    "ryujinx": "game",
-    "eden": "game",
-    "emulator": "game",
-    "recomp": "recomp",
-    "recompiled": "recomp",
-    "recompilation": "recomp",
-}
 
 
 def _normalized_targets(values):
-    return tuple(TARGET_ALIASES.get(t, t) for t in values)
+    return normalize_targets(values)
 
 
 def target_for_mode(mode):
@@ -115,6 +104,9 @@ def rules_from_manifest(manifest, mode=None):
         authors=tuple(manifest.get("authors") or ()),
         description=manifest.get("description") or "",
         page_url=manifest.get("page_url") or "",
+        github_url=manifest.get("github_url") or "",
+        category=manifest.get("category") or "",
+        targets=tuple(manifest.get("targets") or ()),
         options=manifest.get("options") or {},
     )
 

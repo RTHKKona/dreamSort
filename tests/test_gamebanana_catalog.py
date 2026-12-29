@@ -393,6 +393,16 @@ class GameBananaCatalogTests(unittest.TestCase):
         self.assertEqual(metadata["version"], "2.0")
         self.assertEqual(metadata["page_url"],
                          "https://gamebanana.com/mods/746222")
+        self.assertEqual(metadata["manifest_version"], 4)
+        metadata = generated_manifest_metadata({
+            "mod_id": "746223",
+            "name": "Recomp Plugin",
+            "category": "Recomp Plugins",
+            "super_category": "Mods",
+            "page_url": "https://gamebanana.com/mods/746223",
+        }, {"id": "mod:recomp-plugin", "name": "recomp-plugin"})
+        self.assertEqual(metadata["category"], "qol")
+        self.assertEqual(metadata["targets"], ["recomp"])
         metadata = generated_manifest_metadata({
             "mod_id": "746222",
             "name": "WIP Mod",

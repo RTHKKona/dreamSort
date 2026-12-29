@@ -53,6 +53,8 @@ uv pip install -r requirements.txt pyinstaller
 
 `dreamSort.py` is the entry point; the application itself lives in `dreamsort/`.
 
+Frozen builds must bundle the JSON theme data too (`--add-data "dreamsort/themes;dreamsort/themes"` on Windows, `:` on macOS/Linux). The build workflow includes it.
+
 ```bash
 pyinstaller --onefile --windowed --noconfirm --icon="icon.ico" --add-data="icon.ico:." --add-data="icon.png:." dreamSort.py
 ```

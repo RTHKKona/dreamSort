@@ -12,9 +12,25 @@ MANIFEST_NAMES = list(READ_ORDER)
 _GENERIC_JSON = {"mod.json", "info.json", "plugin.json"}
 MAX_BYTES = 64 * 1024
 
-# v1/v2 are the flat layouts; v3 adds per-requirement "targets"
-CURRENT_MANIFEST_VERSION = 3
+# v1/v2 are the flat layouts; v3 adds requirement targets; v4 adds
+# category and mod-level targets
+CURRENT_MANIFEST_VERSION = 4
 LEGACY_MANIFEST_VERSIONS = (1, 2)
+TARGETS_MANIFEST_VERSION = 3
+CATEGORY_MANIFEST_VERSION = 4
+KNOWN_TARGETS = ("game", "recomp")
+TARGET_ALIASES = {
+    "game": "game",
+    "switch": "game",
+    "cfw": "game",
+    "nx": "game",
+    "ryujinx": "game",
+    "eden": "game",
+    "emulator": "game",
+    "recomp": "recomp",
+    "recompiled": "recomp",
+    "recompilation": "recomp",
+}
 
 _KEY_ALIASES = {
     "manifestversion": "manifest_version",
@@ -28,12 +44,18 @@ _KEY_ALIASES = {
     "author": "authors",
     "description": "description",
     "summary": "description",
+    "category": "category",
+    "targets": "targets",
     "gamebananapage": "page_url",
     "gamebananalink": "page_url",
     "gamebananaurl": "page_url",
     "pageurl": "page_url",
     "url": "page_url",
     "link": "page_url",
+    "githublink": "github_url",
+    "githuburl": "github_url",
+    "githubpage": "github_url",
+    "githubrepo": "github_url",
     "requires": "requires",
     "conflicts": "conflicts",
     "load": "load",
@@ -73,11 +95,25 @@ def _strip_quotes(value):
 
 
 def _target_list(value):
-    # "game, recomp" or ["game"] -> ("game", "recomp")
+    # "game, recomp" / "game+recomp" / ["game"] -> ("game", "recomp")
     if isinstance(value, str):
-        value = value.split(",")
-    return tuple(str(item).strip().lower() for item in (value or ())
-                 if str(item).strip())
+        raw = [value]
+    elif isinstance(value, (list, tuple, set)):
+        raw = list(value)
+    else:
+        raw = []
+    out = []
+    for item in raw:
+        if isinstance(item, (dict, list, tuple, set)):
+            continue
+        out.extend(part.strip().lower() for part in re.split(r"[,+]", str(item))
+                   if part.strip())
+    return tuple(out)
+
+
+def normalize_targets(values):
+    # aliases collapse to game/recomp; unknown names stay visible for warnings
+    return tuple(TARGET_ALIASES.get(name, name) for name in values)
 
 
 def split_targets(text):
@@ -210,7 +246,27 @@ def _normalize(data, filename):
             and (_has_structured(requires) or _has_structured(conflicts))):
         warnings.append(
             "object requirements need manifest_version %d; parsed anyway"
-            % CURRENT_MANIFEST_VERSION)
+            % TARGETS_MANIFEST_VERSION)
+
+    raw_category = str(mapped.get("category") or "").strip()
+    category = ""
+    if raw_category:
+        from ..mod_presets import normalize_category
+        category = normalize_category(raw_category) or ""
+        if not category:
+            warnings.append("unknown category %r; ignored" % raw_category)
+
+    targets = normalize_targets(_target_list(mapped.get("targets")))
+    unknown_targets = [name for name in targets if name not in KNOWN_TARGETS]
+    if unknown_targets:
+        warnings.append("unknown target%s: %s" % (
+            "" if len(unknown_targets) == 1 else "s",
+            ", ".join(unknown_targets)))
+    if (manifest_version < CATEGORY_MANIFEST_VERSION
+            and (raw_category or targets)):
+        warnings.append(
+            "category and targets need manifest_version %d; parsed anyway"
+            % CATEGORY_MANIFEST_VERSION)
 
     load = mapped.get("load") if isinstance(mapped.get("load"), dict) else {}
     after = _str_list(load.get("after", mapped.get("load_after")))
@@ -228,6 +284,9 @@ def _normalize(data, filename):
         "authors": tuple(authors or []),
         "description": str(mapped.get("description") or "").strip(),
         "page_url": str(mapped.get("page_url") or "").strip(),
+        "github_url": str(mapped.get("github_url") or "").strip(),
+        "category": category,
+        "targets": targets,
         "requires": requires,
         "conflicts": conflicts,
         "load_after": tuple(after),

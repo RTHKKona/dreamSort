@@ -235,6 +235,28 @@ def normalize(text):
     return "".join(ch for ch in str(text or "").casefold() if ch.isalnum())
 
 
+def normalize_category(value):
+    # manifest category: preset key or display name -> preset key
+    token = normalize(value)
+    if not token:
+        return None
+    for key, name in PRESET_FOLDERS:
+        if token in (normalize(key), normalize(name)):
+            return key
+    return None
+
+
+def category_from_gamebanana(category, super_category=""):
+    for raw in (category, super_category):
+        token = normalize(raw)
+        if not token:
+            continue
+        for name, key in CATEGORY_FOLDERS.items():
+            if normalize(name) == token:
+                return key
+    return None
+
+
 def _index_known():
     by_gb = {}
     aliases = []
@@ -268,7 +290,7 @@ _MEMBER_TOKENS = _member_tokens()
 
 
 def classify(identity):
-    # identity: gb_mod_id, gb_category, gb_super_category and candidate names
+    # identity: category, gb_mod_id, gb_category, gb_super_category and names
     gb_id = str((identity or {}).get("gb_mod_id") or "")
     if gb_id in _BY_GB_ID:
         return _BY_GB_ID[gb_id]
@@ -283,12 +305,12 @@ def classify(identity):
             continue
         if any(token in name for name in names):
             return key
-    for field in ("gb_category", "gb_super_category"):
-        raw = str((identity or {}).get(field) or "").strip().casefold()
-        key = CATEGORY_FOLDERS.get(raw)
-        if key:
-            return key
-    return None
+    category = normalize_category((identity or {}).get("category"))
+    if category:
+        return category
+    return category_from_gamebanana(
+        (identity or {}).get("gb_category"),
+        (identity or {}).get("gb_super_category"))
 
 
 def member_rank(key, identity):
