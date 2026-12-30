@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import py7zr
@@ -125,6 +126,24 @@ class ReleaseOptionsTests(unittest.TestCase):
         self.assertEqual(headers[0], "LINUX (THIS PC)")
         self.assertEqual(headers[1:], ["WINDOWS"])
 
+    def test_app_options_preselect_this_architecture(self):
+        release = _release([
+            "dreamSort-8.1.0-arm64.AppImage", "dreamSort-8.1.0-arm64.exe",
+            "dreamSort-8.1.0-x86_64.AppImage", "dreamSort-8.1.0-x86_64.exe",
+            "SHA256SUMS", "SHA256SUMS-8.1.0"])
+        for system, machine, wanted in (
+                ("windows", "AMD64", "dreamSort-8.1.0-x86_64.exe"),
+                ("windows", "ARM64", "dreamSort-8.1.0-arm64.exe"),
+                ("linux", "x86_64", "dreamSort-8.1.0-x86_64.AppImage"),
+                ("linux", "aarch64", "dreamSort-8.1.0-arm64.AppImage")):
+            with self.subTest(system=system, machine=machine), \
+                    patch("platform.machine", return_value=machine):
+                rows = catalog.release_options(release, {"kind": "app"}, system)
+                self.assertEqual([row["source_name"] for row in rows
+                                  if row.get("checked")], [wanted])
+                self.assertEqual(
+                    len([row for row in rows if row["role"] == "save"]), 4)
+
 
 class ClientTests(unittest.TestCase):
     def test_parse_release_and_cached_listing(self):
@@ -158,16 +177,19 @@ class PortableArchiveTests(unittest.TestCase):
 
     @unittest.skipIf(py7zr is None, "py7zr missing")
     def test_linux_portable_archive(self):
-        source = os.path.join(self.tmp.name, "dreamSort-v7.4.9-linux-x64")
-        with open(source, "wb") as handle:
-            handle.write(b"\x7fELF")
-        out = os.path.join(self.tmp.name, "portable.7z")
-        build_portable(source, os.path.basename(source), out)
-        with py7zr.SevenZipFile(out, "r") as archive:
-            infos = {info.filename: info for info in archive.list()}
-        self.assertIn("dreamSort-v7.4.9-linux-x64", infos)
-        for folder in PORTABLE_DIRS:
-            self.assertTrue(infos[folder].is_directory)
+        for name in ("dreamSort-v7.4.9-linux-x64",
+                     "dreamSort-8.1.0-x86_64.AppImage"):
+            with self.subTest(name=name):
+                source = os.path.join(self.tmp.name, name)
+                with open(source, "wb") as handle:
+                    handle.write(b"\x7fELF")
+                out = os.path.join(self.tmp.name, "portable.7z")
+                build_portable(source, name, out)
+                with py7zr.SevenZipFile(out, "r") as archive:
+                    infos = {info.filename: info for info in archive.list()}
+                self.assertIn(name, infos)
+                for folder in PORTABLE_DIRS:
+                    self.assertTrue(infos[folder].is_directory)
 
     @unittest.skipIf(py7zr is None, "py7zr missing")
     def test_7z_portable_holds_exe_and_empty_folders(self):
@@ -184,6 +206,21 @@ class PortableArchiveTests(unittest.TestCase):
 
 
 class AppRootTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "AppImages are Linux only")
+    def test_appimage_is_the_app_executable(self):
+        import sys
+        from dreamsort import storage
+        mount = os.path.realpath(tempfile.gettempdir()) + "/.mount_dreamS"
+        env = {"APPDIR": mount, "APPIMAGE": "/Apps/dreamSort.AppImage"}
+        with patch.object(sys, "frozen", True, create=True), \
+                patch.dict(os.environ, env):
+            with patch.object(sys, "executable", mount + "/dreamSort"):
+                self.assertEqual(storage.app_executable(), env["APPIMAGE"])
+                self.assertEqual(storage.app_root(), "/Apps")
+            # started by another AppImage: its APPIMAGE is not ours
+            with patch.object(sys, "executable", "/Other/dreamSort"):
+                self.assertEqual(storage.app_executable(), "/Other/dreamSort")
+
     def test_frozen_app_root(self):
         import sys
         from unittest.mock import patch

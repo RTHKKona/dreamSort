@@ -3,6 +3,8 @@
 import os
 import sys
 
+from ..storage import app_executable
+
 PROTOCOL = "drmsrt"
 
 
@@ -15,7 +17,7 @@ def _source_root():
 def _launch_targets():
     # (program, script) the handler runs; script is empty for the frozen exe
     if getattr(sys, "frozen", False):
-        return os.path.abspath(sys.executable), ""
+        return app_executable(), ""
     exe = sys.executable
     if os.name == "nt" and exe.lower().endswith("python.exe"):
         exe = exe[:-len("python.exe")] + "pythonw.exe"

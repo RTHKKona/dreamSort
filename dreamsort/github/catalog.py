@@ -1,6 +1,7 @@
 # github sources, asset roles and portable bundle names
 
 import os
+import platform
 import re
 import sys
 
@@ -115,7 +116,7 @@ def portable_name(name):
     # portable archive name and option label for an app release file
     raw = str(name or "").strip()
     low = raw.lower()
-    if low.endswith("-linux-x64"):
+    if low.endswith(("-linux-x64", ".appimage")):
         return raw + "-portable.7z", "Portable folder (.7z)"
     if low.endswith(".exe"):
         return raw[:-4] + "-portable.7z", "Portable folder (.7z)"
@@ -139,6 +140,19 @@ def current_platform():
     return ""
 
 
+def arch_of(name):
+    low = _low(name)
+    if "arm64" in low or "aarch64" in low:
+        return "arm64"
+    if any(token in low for token in ("x86_64", "x64", "amd64")):
+        return "x64"
+    return ""
+
+
+def current_arch():
+    return arch_of(platform.machine())
+
+
 PLATFORM_TITLES = {
     "windows": "WINDOWS",
     "linux": "LINUX",
@@ -149,7 +163,7 @@ def raw_app_label(name):
     low = _low(name)
     if low.endswith(".exe"):
         return "Release executable (.exe)"
-    if low.endswith("-linux-x64"):
+    if low.endswith(("-linux-x64", ".appimage")):
         return "Release executable (Linux)"
     if low.endswith((".tar.gz", ".tgz")):
         return "Release archive (.tar.gz)"
@@ -161,12 +175,7 @@ def raw_app_label(name):
 def installer_label(name):
     low = _low(name)
     ext = os.path.splitext(low)[1]
-    if "arm64" in low or "aarch64" in low:
-        arch = "arm64"
-    elif any(token in low for token in ("x86_64", "x64", "amd64")):
-        arch = "x64"
-    else:
-        arch = ""
+    arch = arch_of(name)
     if ext == ".appimage":
         system = "Linux"
     elif ext in (".exe", ".msi"):
@@ -212,6 +221,8 @@ def release_options(release, source, platform=None):
             if key == platform:
                 title += " (THIS PC)"
             rows.append({"role": "header", "title": title})
+            # the first portable row is preselected: make it one that runs here
+            items.sort(key=lambda asset: arch_of(asset["name"]) != current_arch())
             for asset in items:
                 bundle, label = portable_name(asset["name"])
                 if bundle:

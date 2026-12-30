@@ -5,13 +5,14 @@ import shutil
 import subprocess
 import sys
 
+from ..storage import app_executable
 from . import jobs, settings
 
 DETACHED_PROCESS = 0x00000008
 
 
 def target_path():
-    path = os.path.abspath(sys.executable)
+    path = app_executable()
     if os.path.islink(path):
         return os.path.realpath(path)
     return path

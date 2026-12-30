@@ -19,7 +19,7 @@ Prebuilt binaries:
 - [GitHub Actions builds](https://github.com/RTHKKona/dreamSort/actions/workflows/build.yml) — Windows, Linux
 - [GameBanana](https://gamebanana.com/tools/20124) — Windows only
 
-Builds: Windows x64, Linux x64.
+Builds: Windows (`.exe`) and Linux (`.AppImage`), each for x86_64 and ARM64. The ARM64 AppImage needs glibc 2.39 (Ubuntu 24.04 or newer).
 
 ## macOS (unsupported)
 

@@ -1,14 +1,17 @@
 # release feed: latest stable dreamSort release and its platform asset
 
+import platform
 import sys
 from dataclasses import dataclass
 
+from ..github.catalog import current_arch
 from ..github.client import GitHubClient
 from . import version
 
 OWNER = "RTHKKona"
 REPO = "dreamSort"
-CHECKSUMS_NAME = "SHA256SUMS.txt"
+CHECKSUMS_NAME = "SHA256SUMS"
+ARCH_NAMES = {"x64": "x86_64", "arm64": "arm64"}
 
 
 @dataclass
@@ -28,17 +31,14 @@ class UpdateInfo:
 
 
 def platform_key():
-    if sys.platform == "win32":
-        return "windows-x64"
-    if sys.platform.startswith("linux"):
-        return "linux-x64"
-    raise version.VersionError("No builds for this platform: %s" % sys.platform)
-
-
-def _wanted_extension():
-    if platform_key() == "windows-x64":
-        return ".exe"
-    return ""
+    # how the name of this platform's release file ends
+    arch = ARCH_NAMES.get(current_arch())
+    if arch and sys.platform == "win32":
+        return "-%s.exe" % arch
+    if arch and sys.platform.startswith("linux"):
+        return "-%s.AppImage" % arch
+    raise version.VersionError("No builds for this platform: %s %s"
+                               % (sys.platform, platform.machine()))
 
 
 def find_asset(assets, name):
@@ -57,18 +57,8 @@ def _download_url(asset):
 
 def pick_asset(assets):
     key = platform_key()
-    extension = _wanted_extension()
     for asset in assets or []:
-        name = str(asset.get("name") or "")
-        low = name.lower()
-        if key not in low:
-            continue
-        if key == "linux-x64":
-            # DE-style raw ELF: the only Linux app asset with no suffix
-            if low.endswith(key):
-                return asset
-            continue
-        if low.endswith(extension):
+        if str(asset.get("name") or "").endswith(key):
             return asset
     return None
 

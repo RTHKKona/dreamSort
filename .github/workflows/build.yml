@@ -9,8 +9,10 @@
 # patch bumps); "[version: X.Y.Z]" in the commit message does the same for one
 # push, and "[skip version]" skips both the bump and the release.
 # Tag v*: builds are attached to that tag's release.
-# Every platform also ships a portable 7z next to its normal artifact
-# (dreamSort-<version>-<platform>-portable.7z), attached to the same release.
+# Release files, for x86_64 and arm64:
+#   dreamSort-<version>-<arch>.exe
+#   dreamSort-<version>-<arch>.AppImage
+#   SHA256SUMS and SHA256SUMS-<version> (the same list twice)
 name: Build
 on:
   push:
@@ -133,13 +135,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: dreamsort-windows-x64
-            suffix: windows-x64
+          - name: dreamsort-windows-x86_64
+            arch: x86_64
             os: windows-latest
-          - name: dreamsort-linux-x64
-            suffix: linux-x64
+          - name: dreamsort-windows-arm64
+            arch: arm64
+            os: windows-11-arm
+          # runtime_sha256: the AppImage runtime pinned in "Package (Linux)"
+          - name: dreamsort-linux-x86_64
+            arch: x86_64
             # ubuntu-22.04 (older glibc) so the binary runs on more distros
             os: ubuntu-22.04
+            runtime: runtime-x86_64
+            runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          - name: dreamsort-linux-arm64
+            arch: arm64
+            # PySide6's ARM64 wheels need glibc 2.39
+            os: ubuntu-24.04-arm
+            runtime: runtime-aarch64
+            runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -171,7 +185,7 @@ jobs:
             libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
             libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
-            libxcb-xkb1 xvfb
+            libxcb-xkb1 xvfb squashfs-tools
 
       - name: Install dependencies
         run: |
@@ -193,7 +207,7 @@ jobs:
       - name: Read version
         id: version
         shell: bash
-        run: echo "value=$(python -c 'from dreamsort.constants import VERSION; print(VERSION)')" >> "$GITHUB_OUTPUT"
+        run: echo "value=$(python -c 'from dreamsort.constants import VERSION; print(VERSION.lstrip("vV"))')" >> "$GITHUB_OUTPUT"
 
       - name: Check version matches the tag
         if: env.RELEASE_TAG != ''
@@ -244,10 +258,12 @@ jobs:
           --add-data "build/qt_translations;qt_translations"
           dreamSort.py
 
+      # a folder build: the AppImage is the single file, and --onefile inside it
+      # would unpack everything to /tmp on each launch
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: >
-          pyinstaller --onefile --windowed --noconfirm --clean
+          pyinstaller --onedir --windowed --noconfirm --clean
           --name dreamSort
           --add-data "icon.ico:." --add-data "icon.png:."
           --add-data "dreamsort/locales:dreamsort/locales"
@@ -279,11 +295,45 @@ jobs:
           Stop-Process -Id $proc.Id -Force
           "stayed alive after launch and protocol handler registered"
 
-      - name: Smoke test (Linux)
+      - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
+          runtime="$RUNNER_TEMP/appimage-runtime"
+          curl -fsSL -o "$runtime" \
+            "https://github.com/AppImage/type2-runtime/releases/download/20251108/${{ matrix.runtime }}"
+          echo "${{ matrix.runtime_sha256 }}  $runtime" | sha256sum -c -
+
+          appdir=dist/dreamSort
+          ln -s dreamSort "$appdir/AppRun"
+          cp icon.png "$appdir/dreamsort.png"
+          ln -s dreamsort.png "$appdir/.DirIcon"
+          cat > "$appdir/dreamsort.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=dreamSort
+          Exec=dreamSort %u
+          Icon=dreamsort
+          Categories=Utility;
+          MimeType=x-scheme-handler/drmsrt;
+          EOF
+
+          # an AppImage is the runtime followed by a squashfs of the folder
+          squashfs="$RUNNER_TEMP/dreamSort.squashfs"
+          mksquashfs "$appdir" "$squashfs" -root-owned -noappend \
+            -comp zstd -Xcompression-level 19 -b 1M -quiet -no-progress
+          out="dist/dreamSort-${{ steps.version.outputs.value }}-${{ matrix.arch }}.AppImage"
+          cat "$runtime" "$squashfs" > "$out"
+          chmod +x "$out"
+          echo "out_file=$out" >> "$GITHUB_ENV"
+
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          # no FUSE on the runners: the AppImage unpacks itself instead
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
           set -ux
-          # the plugin lives inside the onefile bundle, so a missing system
+          # the plugin lives inside the AppImage, so a missing system
           # library only surfaces as Qt's generic "could not load xcb"; load the
           # libraries it dlopens by hand so the real error gets printed
           python - <<'PY'
@@ -296,7 +346,7 @@ jobs:
               except OSError as exc:
                   print("preflight: %s -> %s" % (name, exc))
           PY
-          xvfb-run -a ./dist/dreamSort > /tmp/dreamsort.log 2>&1 &
+          xvfb-run -a "./$out_file" > /tmp/dreamsort.log 2>&1 &
           pid=$!
           sleep 12
           if kill -0 $pid 2>/dev/null; then
@@ -305,62 +355,29 @@ jobs:
             echo "--- app output ---"
             cat /tmp/dreamsort.log
             echo "--- plugin load detail ---"
-            QT_DEBUG_PLUGINS=1 xvfb-run -a ./dist/dreamSort \
+            QT_DEBUG_PLUGINS=1 xvfb-run -a "./$out_file" \
               > /tmp/dreamsort-debug.log 2>&1 || true
             cat /tmp/dreamsort-debug.log
             echo "--- system libraries ---"
             ldconfig -p | grep -E "xcb-cursor|xcb-icccm|xkbcommon" || true
             echo "--- bundled libraries ---"
-            python -m PyInstaller.utils.cliutils.archive_viewer -l dist/dreamSort \
-              | grep -E "xcb-cursor|xcb-icccm" || true
+            find dist/dreamSort | grep -E "xcb-cursor|xcb-icccm" || true
             exit 1
           fi
-          # xdg handler for the drmsrt scheme
+          # xdg handler for the drmsrt scheme, on the AppImage and not on the
+          # temporary folder it runs from
           desktop="$HOME/.local/share/applications/dreamsort.desktop"
           test -f "$desktop"
           grep -q "x-scheme-handler/drmsrt" "$desktop"
+          grep -qF "Exec=\"$PWD/$out_file\"" "$desktop"
           pkill -f dist/dreamSort || true
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
-        id: pkg_win
         run: |
-          $v = "${{ steps.version.outputs.value }}"
-          $base = "dreamSort-$v-${{ matrix.suffix }}"
-          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
-          if (-not (Test-Path -LiteralPath $sevenZip)) { throw "7-Zip missing: $sevenZip" }
-          # archive holds the bare exe name, so extraction is drop-in portable
-          Push-Location dist
-          try {
-            $archive = Join-Path (Get-Location).Path "${base}-portable.7z"
-            & $sevenZip a -t7z -mx=9 -bso0 -bsp0 $archive "dreamSort.exe"
-            if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
-          } finally { Pop-Location }
-          Move-Item -LiteralPath "dist\dreamSort.exe" -Destination "dist\${base}.exe"
-          "out_file=dist/${base}.exe`nportable_file=dist/${base}-portable.7z" |
-            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
-        id: pkg_linux
-        run: |
-          v="${{ steps.version.outputs.value }}"
-          base="dreamSort-$v-${{ matrix.suffix }}"
-          if ! command -v 7z >/dev/null 2>&1; then
-            sudo apt-get install -y --no-install-recommends p7zip-full
-          fi
-          chmod +x dist/dreamSort
-          # stage dir keeps the archived member a bare "dreamSort"
-          out="$(pwd)/dist/${base}-portable.7z"
-          stage="$(mktemp -d)"
-          cp dist/dreamSort "$stage/dreamSort"
-          ( cd "$stage" && 7z a -t7z -mx=9 -bso0 -bsp0 "$out" dreamSort )
-          rm -rf "$stage"
-          mv dist/dreamSort "dist/$base"
-          {
-            echo "out_file=dist/$base"
-            echo "portable_file=dist/$base-portable.7z"
-          } >> "$GITHUB_ENV"
+          $out = "dist/dreamSort-${{ steps.version.outputs.value }}-${{ matrix.arch }}.exe"
+          Move-Item -LiteralPath "dist\dreamSort.exe" -Destination $out
+          "out_file=$out" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -370,14 +387,6 @@ jobs:
           retention-days: 14
           # exact file instead of glob
           path: ${{ env.out_file }}
-
-      - name: Upload portable artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.name }}-portable
-          if-no-files-found: error
-          retention-days: 14
-          path: ${{ env.portable_file }}
 
   release:
     name: Attach builds to the release
@@ -446,10 +455,36 @@ jobs:
           path: release
           merge-multiple: true
 
-      - name: Write SHA256SUMS
+      # The updater up to v8.0.6 only knows the old file names (windows-x64.exe,
+      # linux-x64) and only looks at the latest release. So the first stable
+      # release whose updater knows the new names still goes out under the old
+      # ones. Once it is out, only the two SHA256SUMS lines are needed here.
+      - name: Name the files and write SHA256SUMS
         shell: bash
         working-directory: release
-        run: sha256sum * > SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${RELEASE_NAME#v}"
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq 'map(.tagName | select(. != env.RELEASE_TAG)) | first // ""')
+          updater=""
+          if [ -n "$previous" ]; then
+            updater=$(gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$GH_REPO/contents/dreamsort/app_update/feed.py?ref=$previous")
+          fi
+          if grep -q AppImage <<<"$updater"; then
+            sha256sum dreamSort-* > "SHA256SUMS-$version"
+            cp "SHA256SUMS-$version" SHA256SUMS
+          else
+            echo "old names: the updater in ${previous:-no earlier release} does not know the new ones"
+            mv "dreamSort-$version-x86_64.exe" "dreamSort-v$version-windows-x64.exe"
+            mv "dreamSort-$version-x86_64.AppImage" "dreamSort-v$version-linux-x64"
+            # there was no ARM64 build under the old names
+            rm dreamSort-*-arm64.*
+            sha256sum dreamSort-* > SHA256SUMS.txt
+          fi
 
       - name: Resolve release channel
         shell: bash
