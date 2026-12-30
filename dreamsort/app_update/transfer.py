@@ -1,10 +1,8 @@
 # backend selection: bits on windows, curl elsewhere, urllib last
 
-import importlib
 import os
 
 ORDER = ("bits", "curl", "urllib")
-MODULES = {"bits": "bits", "curl": "curl", "urllib": "urllib_backend"}
 ENV = "DREAMSORT_UPDATE_BACKEND"
 
 
@@ -40,7 +38,10 @@ def fetch(url, part, total=0, progress=None, cancel_event=None,
           backend=None, resume=False):
     last = None
     for name in candidates(backend):
-        module = _load(name)
+        try:
+            module = _load(name)
+        except ImportError:
+            continue
         if not module.available():
             continue
         try:
@@ -60,4 +61,12 @@ def fetch(url, part, total=0, progress=None, cancel_event=None,
 
 
 def _load(name):
-    return importlib.import_module("." + MODULES.get(name, name), __package__)
+    # static imports so PyInstaller bundles every backend
+    if name == "bits":
+        from . import bits
+        return bits
+    if name == "curl":
+        from . import curl
+        return curl
+    from . import urllib_backend
+    return urllib_backend

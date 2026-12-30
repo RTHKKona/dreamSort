@@ -188,6 +188,52 @@ _REPOS = {
             },
         ],
     },
+    "justanoldmodder/mhgu-custom-quest-generator": {
+        "owner": "JustAnOldModder",
+        "repo": "MHGU-Custom-Quest-Generator",
+        "releases": [
+            {
+                "tag": "v1.8-bootleg",
+                "name": "Custom Quest 1.8 (Bootleg Demo)",
+                "published_at": "2026-12-29T22:45:57Z",
+                "prerelease": False,
+                "body": (
+                    "# Custom Quest 1.8 (Offline Bootleg Demo)\n\n"
+                    "Bootleg quest generator release for QA.\n\n"
+                    "- Added three imaginary quests with no monsters\n"
+                    "- Plugin build for the bootleg preview\n"
+                ),
+                "assets": [
+                    {"name": "Custom_Quest_1.8.zip", "kind": "mod",
+                     "plugin": True, "filler": 120000},
+                    {"name": "Custom_Quest_1.8_Linux.zip", "kind": "mod",
+                     "plugin": True},
+                    {"name": "Custom_Quest_1.8_Linux_ARM64.zip", "kind": "mod",
+                     "plugin": True},
+                    {"name": "Custom_Quest_1.8_macOS.zip", "kind": "mod",
+                     "plugin": True},
+                    {"name": "MD5SUMS.txt", "kind": "sums"},
+                ],
+            },
+            {
+                "tag": "v1.7-bootleg",
+                "name": "Custom Quest 1.7 (Bootleg Demo)",
+                "published_at": "2026-12-28T22:42:00Z",
+                "prerelease": False,
+                "body": (
+                    "# Custom Quest 1.7 (Offline Bootleg Demo)\n\n"
+                    "Older bootleg release kept for history.\n"
+                ),
+                "assets": [
+                    {"name": "Custom_Quest_1.7.zip", "kind": "mod",
+                     "plugin": True},
+                    {"name": "Custom_Quest_1.7_Linux.zip", "kind": "mod",
+                     "plugin": True},
+                    {"name": "MD5SUMS.txt", "kind": "sums"},
+                ],
+            },
+        ],
+    },
 }
 
 

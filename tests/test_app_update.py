@@ -7,12 +7,55 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from dreamsort.app_update import download, feed, helper, settings, swap
+from dreamsort.app_update import download, feed, helper, settings, swap, transfer
 from dreamsort.app_update import version as version_mod
 
 # keep every updater write inside a throwaway root, never next to an install
 _ROOT = os.environ.setdefault("DREAMSORT_UPDATE_ROOT", tempfile.mkdtemp())
 atexit.register(shutil.rmtree, _ROOT, True)
+
+
+class TransferTests(unittest.TestCase):
+    def test_load_returns_real_backends(self):
+        self.assertEqual(transfer._load("bits").__name__,
+                         "dreamsort.app_update.bits")
+        self.assertEqual(transfer._load("curl").__name__,
+                         "dreamsort.app_update.curl")
+        self.assertEqual(transfer._load("urllib").__name__,
+                         "dreamsort.app_update.urllib_backend")
+
+    def test_fetch_skips_missing_backend_module(self):
+        seen = []
+
+        class FakeBackend:
+            @staticmethod
+            def available():
+                return True
+
+            @staticmethod
+            def download(url, part, total=0, progress=None,
+                         cancel_event=None, resume=False):
+                seen.append(url)
+                return part
+
+        def load(name):
+            if name == "bits":
+                raise ImportError("No module named 'dreamsort.app_update.bits'")
+            return FakeBackend
+
+        with patch.object(transfer, "_load", side_effect=load), \
+                patch.object(transfer, "candidates",
+                             return_value=["bits", "urllib"]):
+            result = transfer.fetch("https://example/a", "part.bin")
+        self.assertEqual(result, "part.bin")
+        self.assertEqual(seen, ["https://example/a"])
+
+    def test_fetch_fails_cleanly_when_no_backend_loads(self):
+        with patch.object(transfer, "_load", side_effect=ImportError("x")), \
+                patch.object(transfer, "candidates",
+                             return_value=["bits", "curl", "urllib"]):
+            with self.assertRaises(transfer.TransferError):
+                transfer.fetch("https://example/a", "part.bin")
 
 
 class VersionTests(unittest.TestCase):

@@ -21,6 +21,11 @@ from ... import i18n, update_overview
 from .. import dialogs
 
 
+def _manifest_for(view, mod_id):
+    loader = getattr(view, "_load_manifest_raw", None)
+    return loader(mod_id) if callable(loader) else None
+
+
 class ViewLinksMixin:
     def _open_gb_page(self, mod_id):
         record = self._mod_record(mod_id)
@@ -64,7 +69,8 @@ class ViewLinksMixin:
                           self, i18n.t("error.title.link_failed"), str(exc)))
 
     def _check_update(self, mod_id):
-        record = self._mod_record(mod_id)
+        record = github_records.with_manifest(
+            self._mod_record(mod_id), _manifest_for(self, mod_id))
         has_gb = bool(record and record.get("gb_mod_id"))
         has_gh = bool(github_records.source(record))
         if not has_gb and not has_gh:
@@ -185,7 +191,9 @@ class ViewLinksMixin:
             self.run_scan()
 
     def _check_github_update(self, mod_id):
-        source = github_records.source(self._mod_record(mod_id))
+        record = github_records.with_manifest(
+            self._mod_record(mod_id), _manifest_for(self, mod_id))
+        source = github_records.source(record)
         if not source:
             dialogs.info(self, "GitHub",
                          "This mod has no GitHub release linked yet.")
@@ -291,11 +299,13 @@ class ViewLinksMixin:
         return gamebanana_records(folders)
 
     def _github_records(self):
-        # rows that carry a github release source
+        # rows that carry a github release source, including manifest links
         records = {}
         for mod_id in list(self.mod_rows):
             folder = self._mod_folder(mod_id)
             record = read_record(folder) if folder else None
+            record = github_records.with_manifest(
+                record, _manifest_for(self, mod_id))
             if github_records.source(record):
                 records[mod_id] = record
         return records

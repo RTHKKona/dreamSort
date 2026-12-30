@@ -29,6 +29,13 @@ BUILTIN_SOURCES = (
         "kind": "mod",
         "builtin": True,
     },
+    {
+        "owner": "JustAnOldModder",
+        "repo": "MHGU-Custom-Quest-Generator",
+        "name": "MHGU Custom Quest Generator",
+        "kind": "mod",
+        "builtin": True,
+    },
 )
 
 ARCHIVE_EXTS = (".zip", ".7z", ".rar")

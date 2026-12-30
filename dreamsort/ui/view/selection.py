@@ -371,7 +371,11 @@ class ViewSelectionMixin:
         menu.addAction(i18n.t("menu.check_update"),
                        lambda: self._check_update(mod_id))
 
-        gh_source = github_records.source(record)
+        sidecar_gh = github_records.source(record)
+        loader = getattr(self, "_load_manifest_raw", None)
+        manifest = loader(mod_id) if callable(loader) else None
+        gh_source = github_records.source(github_records.with_manifest(
+            record, manifest))
         if gh_source:
             service = getattr(self.window(), "github", None)
             state = service.item(mod_id) if service is not None else None
@@ -383,8 +387,9 @@ class ViewSelectionMixin:
                                    lambda: webbrowser.open(state["page_url"]))
             menu.addAction(i18n.t("menu.check_github_update"),
                            lambda: self._check_github_update(mod_id))
-            menu.addAction(i18n.t("menu.remove_github_link"),
-                           lambda: self._unlink_github(mod_id))
+            if sidecar_gh:
+                menu.addAction(i18n.t("menu.remove_github_link"),
+                               lambda: self._unlink_github(mod_id))
         else:
             menu.addAction(i18n.t("menu.link_github"),
                            lambda: self._link_github(mod_id))

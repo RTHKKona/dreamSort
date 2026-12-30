@@ -3,6 +3,7 @@
 import time
 
 from ..gamebanana.links import read_record, update_record, write_record
+from .urls import parse_repo
 
 
 def source(record):
@@ -10,6 +11,33 @@ def source(record):
     if not github.get("owner") or not github.get("repo"):
         return None
     return github
+
+
+def manifest_source(manifest):
+    # repo declared by a mod manifest, version as the installed tag
+    manifest = manifest or {}
+    parsed = parse_repo(manifest.get("github_url"))
+    if not parsed:
+        return None
+    tag = str(manifest.get("version") or parsed.get("tag") or "").strip()
+    return {"owner": parsed["owner"], "repo": parsed["repo"],
+            "tag": tag, "asset": ""}
+
+
+def with_manifest(record, manifest=None):
+    # sidecar link wins; otherwise fall back to the manifest GitHub link
+    data = dict(record or {})
+    github = source(data)
+    if github:
+        if not github.get("tag"):
+            tag = str((manifest or {}).get("version") or "").strip()
+            if tag:
+                data["github"] = dict(github, tag=tag)
+        return data
+    manifest_github = manifest_source(manifest)
+    if manifest_github:
+        data["github"] = manifest_github
+    return data
 
 
 def link(mod_dir, owner, repo, tag="", asset=""):

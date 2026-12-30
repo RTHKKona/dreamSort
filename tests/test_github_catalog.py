@@ -8,10 +8,13 @@ try:
 except ImportError:
     py7zr = None
 
-from dreamsort.github import catalog
+from dreamsort.github import catalog, records as github_records
 from dreamsort.github.client import GitHubClient, parse_release
+from dreamsort.github.plan import build as build_plan
 from dreamsort.github.portable import PORTABLE_DIRS, build_portable
-from dreamsort.github.updates import pick_asset
+from dreamsort.github.updates import CURRENT, NONE, UPDATE, pick_asset
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DE_ASSETS = [
     "manifest.json",
@@ -248,7 +251,12 @@ class ForgeSourceTests(unittest.TestCase):
             [(source["owner"], source["repo"])
              for source in catalog.BUILTIN_SOURCES],
             [("Fexty12573", "forge"), ("RTHKKona", "dreamSort"),
-             ("Scrimas", "MHGU-Definitive-Edition")])
+             ("Scrimas", "MHGU-Definitive-Edition"),
+             ("JustAnOldModder", "MHGU-Custom-Quest-Generator")])
+        custom_quest = catalog.BUILTIN_SOURCES[-1]
+        self.assertEqual(custom_quest["name"], "MHGU Custom Quest Generator")
+        self.assertEqual(custom_quest["kind"], "mod")
+        self.assertTrue(custom_quest["builtin"])
 
         release = _release(["forge-v2.0.0.zip"], tag="v2.0.0")
         rows = catalog.release_options(release, source, platform="windows")
@@ -262,6 +270,90 @@ class ForgeSourceTests(unittest.TestCase):
                          catalog.asset_family("forge-v1.5.1.zip"))
         picked = catalog.pick_install_asset(release, "forge-v1.5.1.zip")
         self.assertEqual(picked["name"], "forge-v2.0.0.zip")
+
+
+class GithubManifestUpdateTests(unittest.TestCase):
+    MANIFEST = {
+        "github_url": "https://github.com/JustAnOldModder/MHGU-Custom-Quest-Generator",
+        "version": "1.6",
+    }
+
+    def test_manifest_link_supplies_source_and_installed_tag(self):
+        record = github_records.with_manifest({}, self.MANIFEST)
+        source = github_records.source(record)
+        self.assertEqual(source["owner"], "JustAnOldModder")
+        self.assertEqual(source["repo"], "MHGU-Custom-Quest-Generator")
+        self.assertEqual(source["tag"], "1.6")
+        self.assertEqual(github_records.source({}), None)
+        self.assertEqual(github_records.with_manifest(None, None), {})
+
+    def test_sidecar_link_wins_and_missing_tag_falls_back_to_manifest(self):
+        manifest = {
+            "github_url": "https://github.com/JustAnOldModder/MHGU-Custom-Quest-Generator",
+            "version": "1.6",
+        }
+        sidecar = {"github": {"owner": "Other", "repo": "Mod", "tag": "v2.0",
+                              "asset": "Mod-2.0.zip"}}
+        resolved = github_records.with_manifest(sidecar, manifest)
+        self.assertEqual(github_records.source(resolved)["owner"], "Other")
+        self.assertEqual(github_records.source(resolved)["tag"], "v2.0")
+
+        untagged = {"github": {"owner": "Other", "repo": "Mod", "tag": "",
+                               "asset": "Mod-1.0.zip"}}
+        resolved = github_records.with_manifest(untagged, manifest)
+        self.assertEqual(github_records.source(resolved)["tag"], "1.6")
+
+    def test_newer_release_marks_manifest_linked_mod_for_update(self):
+        record = github_records.with_manifest({}, self.MANIFEST)
+        release = _release(["Custom_Quest_1.8.zip"], tag="v1.8")
+        plan = build_plan(
+            {"Custom Quest": record},
+            {"justanoldmodder/mhgu-custom-quest-generator": {
+                "release": release, "fetched_at": 1000}},
+            {}, now=1000)
+        item = plan["items"]["Custom Quest"]
+        self.assertEqual(item["status"], UPDATE)
+        self.assertEqual(item["tag"], "v1.8")
+        self.assertEqual(item["installed_tag"], "1.6")
+        self.assertEqual(item["asset"]["name"], "Custom_Quest_1.8.zip")
+        self.assertEqual(plan["summary"]["updates"], 1)
+
+        same = build_plan(
+            {"Custom Quest": record},
+            {"justanoldmodder/mhgu-custom-quest-generator": {
+                "release": _release(["Custom_Quest_1.6.zip"], tag="v1.6"),
+                "fetched_at": 1000}},
+            {}, now=1000)
+        self.assertEqual(same["items"]["Custom Quest"]["status"], CURRENT)
+
+        no_version = github_records.with_manifest({}, {
+            "github_url": self.MANIFEST["github_url"]})
+        unknown = build_plan(
+            {"Custom Quest": no_version},
+            {"justanoldmodder/mhgu-custom-quest-generator": {
+                "release": release, "fetched_at": 1000}},
+            {}, now=1000)
+        self.assertEqual(unknown["items"]["Custom Quest"]["status"], NONE)
+
+    def test_updater_records_include_manifest_linked_mods(self):
+        from dreamsort.ui.view.links import ViewLinksMixin
+
+        manifest = self.MANIFEST
+
+        class FakeView:
+            mod_rows = ["Custom Quest"]
+
+            def _mod_folder(self, _mod_id):
+                return os.path.join(ROOT, "tests")
+
+            def _load_manifest_raw(self, _mod_id):
+                return manifest
+
+        found = ViewLinksMixin._github_records(FakeView())
+        self.assertIn("Custom Quest", found)
+        source = github_records.source(found["Custom Quest"])
+        self.assertEqual(source["repo"], "MHGU-Custom-Quest-Generator")
+        self.assertEqual(source["tag"], "1.6")
 
 
 class GithubInstallGroupTests(unittest.TestCase):
