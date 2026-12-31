@@ -1,6 +1,6 @@
 # colors
 
-VERSION = "v8.1.1"
+VERSION = "v8.1.2"
 
 # old constant names resolve against the active theme tokens
 _COLOR_TOKENS = {
