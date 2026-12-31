@@ -1,4 +1,4 @@
-# tests for v8.2.0 github updater parity, installer awareness, tools, gif and icons
+# tests for GitHub updater parity, installer awareness, tools, gif and icons
 
 import json
 import os

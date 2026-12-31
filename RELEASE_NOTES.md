@@ -1,4 +1,6 @@
-- Manual folder moves now stay put after Apply and reload, with no lost folder memberships for disabled members, empty folders, or re-nested preset folders.
-- Renamed the Download Center left source button to **Mod Sites** with hover text **GameBanana, GitHub**, localized in all 9 catalogs.
-- Added the GitHub MHGU mod list to the Download Center Mods side alongside GameBanana (PR #14).
-- Preset sorting now puts unclassified mods and custom root folders last instead of at the front.
+- GitHub mod updates now match GameBanana updater features: same-tag rebuild detection via asset digest or ID changes, a release archive picker for multi-asset updates, Ignore/Unignore on GitHub update rows, and updates for Recomp engine module mods and linked mods outside the main list.
+- Added installer-managed release awareness for MHGU Definitive Edition (DE): DE releases are checked separately from the mod load order, with an Updates dialog notice, an optional new-version prompt, a Get installer action, and Run installer / Show file in folder actions on downloaded installers.
+- Download Center's GitHub tab now serves PC tools and installer-managed releases: Custom Quest Generator archives install into More > Tools with PC-matching assets preselected, and DE preselects its `.exe` installer instead of raw archives (installing raw archives asks for confirmation first).
+- Added animated GIF theme backgrounds (`background.image` pointing to a `.gif`), respecting background mode, opacity and overlay; High Contrast disables GIF playback.
+- Added a GitHub login status icon in the top-right menu bar corner showing signed-in versus anonymous state; clicking it opens the GitHub account dialog.
+- Added an icon to the Cheats button on the top action bar, including narrow-window icon-only mode.
