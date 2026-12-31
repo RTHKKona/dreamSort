@@ -225,10 +225,10 @@ class RawListTests(unittest.TestCase):
         view.populate_mod_list()
         self.app.processEvents()
         body = view.mod_section.body
-        ordered = ["Mystery", "Forge", "Monster Weakness Icons",
-                   "Guard Cancelling",
+        ordered = ["Forge", "Monster Weakness Icons", "Guard Cancelling",
                    "360\u00b0 Backroll (Post-Attack Evade Redirection)",
-                   "7-Star Hub Quest Replacements", "Switch Axe Overhaul"]
+                   "7-Star Hub Quest Replacements", "Switch Axe Overhaul",
+                   "Mystery"]
         self.assertEqual(body.order_ids(), ordered)
         self.assertEqual(view.raw_widget.order_ids(), ordered)
 

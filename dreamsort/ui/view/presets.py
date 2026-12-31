@@ -78,8 +78,22 @@ class ViewPresetsMixin:
         before = mod_folders.clean_state(state)
         had_presets = any(folder.get("preset")
                           for folder in state["folders"])
+        saved_parents = {folder["id"]: folder.get("parent")
+                         for folder in state["folders"]
+                         if folder.get("preset")}
         keep_order = had_presets or self._has_existing_raw_order()
         preset_ids = mod_presets.ensure_preset(state)
+        if saved_parents:
+            # keep manual preset nesting on load; explicit sorts reset it
+            by_id = {folder["id"]: folder for folder in state["folders"]}
+            for folder_id, parent_id in saved_parents.items():
+                if folder_id in by_id:
+                    by_id[folder_id]["parent"] = parent_id
+            parents = {folder["id"]: folder["parent"]
+                       for folder in mod_folders.clean_state(state)["folders"]}
+            for folder_id, parent_id in parents.items():
+                if folder_id in by_id:
+                    by_id[folder_id]["parent"] = parent_id
         ids = list(flat_ids or ())
         if ids:
             self._rekey_folder_assignments(state, ids)
@@ -192,7 +206,7 @@ class ViewPresetsMixin:
             message = "No mods matched the preset folders"
         extra = []
         if summary["unclassified"]:
-            extra.append("%d unclassified kept at top"
+            extra.append("%d unclassified kept at end"
                          % summary["unclassified"])
         if summary["removed_folders"]:
             extra.append("%d emptied folder%s removed" % (

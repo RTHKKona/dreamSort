@@ -1,5 +1,4 @@
-- Fixed truncated GitHub and GameBanana responses raising raw read errors; GitHub requests retry once before reporting a network failure.
-- Fixed the startup update-check timer surviving a closed window and aborting on Linux.
-- Fixed opening folders, files, and web links from the Linux AppImage by restoring the host library path for system openers and logging opener failures.
-- Fixed Auto-Sort crashing when warnings include details.
-- Made `manifest_dreamsort.json` the preferred manifest filename while keeping legacy manifest names supported.
+- Manual folder moves now stay put after Apply and reload, with no lost folder memberships for disabled members, empty folders, or re-nested preset folders.
+- Renamed the Download Center left source button to **Mod Sites** with hover text **GameBanana, GitHub**, localized in all 9 catalogs.
+- Added the GitHub MHGU mod list to the Download Center Mods side alongside GameBanana (PR #14).
+- Preset sorting now puts unclassified mods and custom root folders last instead of at the front.

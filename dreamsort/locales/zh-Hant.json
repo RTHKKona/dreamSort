@@ -562,6 +562,8 @@
     "dl.gb.search.all": "搜尋 MHGU 模組",
     "dl.gb.source.tip": "來源",
     "dl.gb.source.all": "全部來源",
+    "dl.mod_sites": "Mod 站點",
+    "dl.mod_sites.tip": "GameBanana, GitHub",
     "dl.gb.category.tip": "分類",
     "dl.gb.category.all": "全部分類",
     "dl.gb.sort.tip": "排序方式",

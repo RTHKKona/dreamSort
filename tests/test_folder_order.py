@@ -55,11 +55,12 @@ class StandardOrderTests(unittest.TestCase):
                     "Weapon1", "KatLib", "Quest1"]
         out = mod_presets.standard_flat_order(state, original,
                                               later_wins=True)
-        self.assertEqual(out, ["CustomMod", "KatLib", "GP1", "Quest1",
-                               "Weapon1", "Monster1", "Skin1", "Skin2"])
+        self.assertEqual(out, ["KatLib", "GP1", "Quest1", "Weapon1",
+                               "Monster1", "Skin1", "Skin2", "CustomMod"])
         rows = [row["folder"]["name"] for row in
                 mod_folders.flatten(state, out) if row["kind"] == "folder"]
-        self.assertEqual(rows[:3], ["Custom", "Frameworks/Libraries", "UI"])
+        self.assertEqual(rows[:2], ["Frameworks/Libraries", "UI"])
+        self.assertEqual(rows[-1], "Custom")
         self.assertLess(rows.index("Joke/Funny"), rows.index("Music"))
 
     def test_ryujinx_mirrored_at_every_level(self):
@@ -72,7 +73,8 @@ class StandardOrderTests(unittest.TestCase):
         top = [row["folder"]["name"] for row in
                mod_folders.flatten(state, out, reverse_slots=True)
                if row["kind"] == "folder"]
-        self.assertEqual(top[0], "Bugfixes")
+        self.assertEqual(top[0], "Custom")
+        self.assertEqual(top[1], "Bugfixes")
         gameplay_children = top[
             top.index("Gameplay") + 1:top.index("Gameplay") + 4]
         self.assertEqual(gameplay_children,
@@ -84,8 +86,8 @@ class StandardOrderTests(unittest.TestCase):
         self.assertLess(ids.index("Monster1"), ids.index("GP1"))
         self.assertLess(ids.index("Weapon1"), ids.index("GP1"))
         self.assertLess(ids.index("Quest1"), ids.index("GP1"))
-        # custom block renders at the bottom in mirrored order
-        self.assertEqual(ids[-1], "CustomMod")
+        # custom block loads last in P, so it renders at the top on Ryujinx
+        self.assertEqual(ids[0], "CustomMod")
 
     def test_renamed_preset_keeps_name_and_slot(self):
         state = self._state()
@@ -170,7 +172,7 @@ class RestoreHandlerTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertTrue(view.unapplied)
         self.assertEqual(view.saved, 1)
-        self.assertEqual(view.flat, ["Loose", "KatLib", "Skin2", "Skin1"])
+        self.assertEqual(view.flat, ["KatLib", "Skin2", "Skin1", "Loose"])
 
     def test_ryujinx_restore_emits_mirrored(self):
         state = StandardOrderTests()._state()

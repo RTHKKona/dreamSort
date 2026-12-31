@@ -381,7 +381,7 @@ def ensure_preset(state):
 
 
 def order_preset_blocks(state, flat_ids, rank_fn=None):
-    # sort existing preset folder blocks by priority; loose mods stay up top
+    # sort existing preset folder blocks by priority; loose mods load last
     folder_ids = ensure_preset(state)
     by_id = {folder["id"]: folder for folder in state["folders"]}
 
@@ -416,15 +416,18 @@ def order_preset_blocks(state, flat_ids, rank_fn=None):
             order.sort(key=lambda item: (item[0] is None,
                                          item[0] or 0, item[1]))
             blocks[key] = [mod_id for _rank, _index, mod_id in order]
-    new_ids = list(outside)
+    new_ids = []
     for key in FLAT_PRESET_KEYS:
         new_ids.extend(blocks[key])
+    new_ids.extend(outside)
     return new_ids
 
 
 def standard_flat_order(state, flat_ids, later_wins=True):
     # canonical preset blocks preserving current order inside each block
     ensure_preset(state)
+    for folder in state["folders"]:
+        folder.pop("anchor", None)
     by_id = {folder["id"]: folder for folder in state["folders"]}
 
     def mod_key(mod_id):
@@ -448,27 +451,29 @@ def standard_flat_order(state, flat_ids, later_wins=True):
         else:
             blocks[key].append(mod_id)
     if later_wins:
-        result = list(outside)
+        result = []
         for key in FLAT_PRESET_KEYS:
             result.extend(blocks[key])
+        result.extend(outside)
         return result
     # Ryujinx screen is reverse(P) at every container level
     top = [key for key, _name in PRESET_FOLDERS
            if not PRESET_PARENTS.get(key)]
-    result = []
+    result = list(outside)
     for key in reversed(top):
         children = [child for child in FLAT_PRESET_KEYS
                     if PRESET_PARENTS.get(child) == key]
         for child in reversed(children):
             result.extend(blocks[child])
         result.extend(blocks[key])
-    result.extend(outside)
     return result
 
 
 def apply_preset(state, flat_ids, classify_fn, rank_fn=None, prune_custom=True):
-    # fold classified mods into preset blocks; unknown mods stay in front
+    # fold classified mods into preset blocks; unknown mods stay in back
     folder_ids = ensure_preset(state)
+    for folder in state["folders"]:
+        folder.pop("anchor", None)
     assign = state["assign"]
     subtrees = {key: mod_folders.subtree_folder_ids(state, folder_id)
                 for key, folder_id in folder_ids.items()}
@@ -507,9 +512,10 @@ def apply_preset(state, flat_ids, classify_fn, rank_fn=None, prune_custom=True):
                                                          folder_id):
                 mod_folders.delete_folder(state, folder_id)
                 removed += 1
-    new_ids = list(outside)
+    new_ids = []
     for key in FLAT_PRESET_KEYS:
         new_ids.extend(blocks[key])
+    new_ids.extend(outside)
     summary = {
         "placed": sum(len(block) for block in blocks.values()),
         "unclassified": len(outside),

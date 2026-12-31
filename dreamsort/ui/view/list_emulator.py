@@ -669,8 +669,9 @@ class ViewEmulatorListMixin:
         if new_ids is None:
             self._status("That folder cannot be moved there.")
             return
+        mod_folders.place_sibling(state, new_ids, folder_id, None)
         after = mod_folders.order_ids(state, new_ids)
-        changed = after != flat_ids
+        changed = True
         self._save_folder_state(state)
         self._render_folder_tree(container, after)
         message = "Folder moved to top level."
@@ -885,6 +886,7 @@ class ViewEmulatorListMixin:
 
     def _drop_folder_target(self, folder_id, target, container, state,
                             flat_ids):
+        before_state = mod_folders.clean_state(state)
         folder = mod_folders.find_folder(state, folder_id)
         if folder is None:
             return
@@ -947,8 +949,17 @@ class ViewEmulatorListMixin:
         if new_ids is None:
             self._status("That folder cannot be moved there.")
             return
+        new_parent = folder["parent"]
+        if target.target_type == "folder" and target.kind == "before":
+            mod_folders.place_sibling(state, new_ids, folder_id, new_parent,
+                                      before_id=target.target_id)
+        elif target.target_type == "folder" and target.kind == "after":
+            mod_folders.place_sibling(state, new_ids, folder_id, new_parent,
+                                      after_id=target.target_id)
+        else:
+            mod_folders.place_sibling(state, new_ids, folder_id, new_parent)
         after = mod_folders.order_ids(state, new_ids)
-        if after == flat_ids:
+        if after == flat_ids and mod_folders.clean_state(state) == before_state:
             return
         root = self._reorder_container()
         self._save_folder_state(state)
@@ -962,6 +973,7 @@ class ViewEmulatorListMixin:
             return
         state = self._folder_state()
         flat_ids = root.order_ids()
+        before_state = mod_folders.clean_state(state)
         if into_folder_id:
             new_ids = mod_folders.move_folder(state, flat_ids, folder_id,
                                               into_folder_id)
@@ -991,8 +1003,12 @@ class ViewEmulatorListMixin:
         if new_ids is None:
             self._status("That folder cannot be moved there.")
             return
+        mod_folders.place_sibling(state, new_ids, folder_id,
+                                  mod_folders.find_folder(
+                                      state, folder_id)["parent"])
         after = mod_folders.order_ids(state, new_ids)
-        changed = after != flat_ids
+        changed = (after != flat_ids
+                   or mod_folders.clean_state(state) != before_state)
         self._save_folder_state(state)
         self._render_folder_tree(root, after)
         message = "Folder moved."

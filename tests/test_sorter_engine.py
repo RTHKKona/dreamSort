@@ -48,8 +48,21 @@ class FolderLayerTests(unittest.TestCase):
                          next(f["id"] for f in state["folders"]
                               if f.get("preset") == "skins"))
         self.assertNotIn("Mystery", state["assign"])
-        self.assertEqual(plan.screen_order[0], "Mystery")
+        self.assertEqual(plan.screen_order[-1], "Mystery")
         again = build_plan(snap(plan.screen_order, folders=state,
+                                identities=identities))
+        self.assertTrue(again.is_empty(), again.warnings + again.folders)
+
+    def test_moves_unclassified_to_end_when_presets_are_filled(self):
+        state = mod_folders.new_state()
+        keys = mod_presets.ensure_preset(state)
+        state["assign"]["Skin"] = keys["skins"]
+        identities = {"Skin": {"gb_category": "Skins"}, "Mystery": {}}
+        plan = build_plan(snap(["Mystery", "Skin"], folders=state,
+                               identities=identities))
+        self.assertFalse(plan.is_empty())
+        self.assertEqual(plan.screen_order, ["Skin", "Mystery"])
+        again = build_plan(snap(plan.screen_order, folders=plan.folder_state,
                                 identities=identities))
         self.assertTrue(again.is_empty(), again.warnings + again.folders)
 

@@ -562,6 +562,8 @@
     "dl.gb.search.all": "MHGU 모드 검색",
     "dl.gb.source.tip": "출처",
     "dl.gb.source.all": "모든 출처",
+    "dl.mod_sites": "모드 사이트",
+    "dl.mod_sites.tip": "GameBanana, GitHub",
     "dl.gb.category.tip": "카테고리",
     "dl.gb.category.all": "모든 카테고리",
     "dl.gb.sort.tip": "정렬 기준",

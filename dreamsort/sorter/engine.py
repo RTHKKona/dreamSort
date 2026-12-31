@@ -382,6 +382,8 @@ class _Builder:
 
     def prepare_folders(self):
         self.folder_ids = mod_presets.ensure_preset(self.state)
+        for folder in self.state["folders"]:
+            folder.pop("anchor", None)
         for mod_id in self.mods:
             if mod_id in self.blocked:
                 continue
@@ -883,6 +885,8 @@ class _Builder:
                 return (0, 0, 0 if rank is not None else 1,
                         self.priority.get(mod_id, 0), rank or 0,
                         current, idx, mod_id)
+            if container_id is None:
+                return (2, 0, 0, 0, 0, current, idx, mod_id)
             return (0, 0, 0, 0, 0, current, idx, mod_id)
         child = mod_folders.find_folder(self.state, entry[1])
         child_preset = child.get("preset") if child is not None else None
@@ -890,7 +894,7 @@ class _Builder:
             if child_preset in _PRESET_KEYS:
                 return (1, _SLOT.get(child_preset, 99), 0, 0, 0, 0, idx,
                         child["id"])
-            return (0, 0, 0, 0, 0, current, idx, child["id"])
+            return (2, 0, 0, 0, 0, current, idx, child["id"])
         if parent_preset in _PRESET_KEYS:
             if child_preset in _PRESET_KEYS:
                 return (1, _SLOT.get(child_preset, 99), 0, 0, 0, 0, idx,

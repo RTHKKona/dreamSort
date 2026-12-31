@@ -3033,7 +3033,8 @@ class DownloadCenterDialog(QDialog):
         ui_scale.set_spacing(header, 8)
         self.source_group = QButtonGroup(self)
         self.source_group.setExclusive(True)
-        self.gb_btn = QPushButton("GameBanana", self)
+        self.gb_btn = QPushButton(i18n.t("dl.mod_sites"), self)
+        self.gb_btn.setToolTip(i18n.t("dl.mod_sites.tip"))
         self.gh_btn = QPushButton("GitHub", self)
         for index, button in enumerate((self.gb_btn, self.gh_btn)):
             button.setObjectName("segBtn")

@@ -19,7 +19,7 @@ class ViewRawListMixin:
         return [row.mod_id for row in widget.row_widgets()
                 if getattr(row, "checkbox", None) is not None]
 
-    def _sync_raw_widget_order(self, ordered_ids):
+    def _sync_raw_widget_order(self, ordered_ids, keep_disabled_slots=False):
         widget = getattr(self, "raw_widget", None)
         if widget is None or not ordered_ids:
             return
@@ -30,9 +30,10 @@ class ViewRawListMixin:
         head = [mod_id for mod_id in ordered_ids if mod_id in known]
         head_set = set(head)
         tail = [mod_id for mod_id in current if mod_id not in head_set]
+        # rows keep their own enabled state, so sync their order directly
         wanted = head + tail
-        if self.mode == "recomp":
-            # keep '# off:' rows in their existing raw positions
+        if keep_disabled_slots and self.mode == "recomp":
+            # keep '# off:' rows in their existing raw positions on load
             disabled = {mod_id for mod_id in current
                         if not self._is_mod_enabled(mod_id)}
             if disabled:

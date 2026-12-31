@@ -228,6 +228,8 @@ class DownloadCenterCardsTest(unittest.TestCase):
         old = ui_scale.current_percent()
         dialog = self.open_dialog("cards3")
         try:
+            self.assertEqual(dialog.gb_btn.text(), "Mod Sites")
+            self.assertEqual(dialog.gb_btn.toolTip(), "GameBanana, GitHub")
             buttons = [dialog.gb_btn, dialog.gh_btn,
                        dialog.gb_pane.kind_buttons["mods"],
                        dialog.gb_pane.kind_buttons["tools"]]

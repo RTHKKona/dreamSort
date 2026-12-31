@@ -572,6 +572,8 @@
     "dl.gb.search.all": "Rechercher des mods MHGU",
     "dl.gb.source.tip": "Source",
     "dl.gb.source.all": "Toutes les sources",
+    "dl.mod_sites": "Sites de mods",
+    "dl.mod_sites.tip": "GameBanana, GitHub",
     "dl.gb.category.tip": "Catégorie",
     "dl.gb.category.all": "Toutes les catégories",
     "dl.gb.sort.tip": "Trier par",

@@ -562,6 +562,8 @@
     "dl.gb.search.all": "MHGU のモッドを検索",
     "dl.gb.source.tip": "配布元",
     "dl.gb.source.all": "すべての配布元",
+    "dl.mod_sites": "モッドサイト",
+    "dl.mod_sites.tip": "GameBanana, GitHub",
     "dl.gb.category.tip": "カテゴリ",
     "dl.gb.category.all": "すべてのカテゴリ",
     "dl.gb.sort.tip": "並び替え",

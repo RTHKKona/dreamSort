@@ -227,7 +227,7 @@ class PresetApplyTests(unittest.TestCase):
             self.assertEqual(by_key[child]["parent"],
                              by_key["gameplay"]["id"])
         self.assertEqual(new_ids,
-                         ["Loose", "Mystery", "KatLib", "BetterBox", "Skin1"])
+                         ["KatLib", "BetterBox", "Skin1", "Loose", "Mystery"])
         self.assertEqual(summary["placed"], 3)
         self.assertEqual(summary["unclassified"], 2)
         self.assertEqual(summary["counts"]["frameworks"], 1)
@@ -235,10 +235,10 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["skins"], 1)
         self.assertEqual(
             row_labels(state, new_ids),
-            ["Loose", "Mystery", "Frameworks/Libraries", "KatLib", "UI",
-             "QoL", "BetterBox", "Gameplay", "Quests", "Weapons", "Monsters",
-             "Follower", "Textures", "Skins", "Skin1", "Joke/Funny", "Music",
-             "Bugfixes"])
+            ["Frameworks/Libraries", "KatLib", "UI", "QoL", "BetterBox",
+             "Gameplay", "Quests", "Weapons", "Monsters", "Follower",
+             "Textures", "Skins", "Skin1", "Joke/Funny", "Music", "Bugfixes",
+             "Loose", "Mystery"])
         # saved state survives the config round trip
         restored = mod_folders.clean_state(json.loads(json.dumps(state)))
         self.assertEqual(row_labels(restored, new_ids),
@@ -273,7 +273,7 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(summary["removed_folders"], 1)
         self.assertEqual(state["assign"]["Mystery"], ui_id)
         self.assertEqual(state["assign"]["Loose"], custom_id)
-        self.assertEqual(new_ids, ["Loose", "KatLib", "Mystery", "BetterBox"])
+        self.assertEqual(new_ids, ["KatLib", "Mystery", "BetterBox", "Loose"])
 
     def test_legacy_framework_folders_are_adopted_and_renamed(self):
         state = mod_folders.new_state()
@@ -330,9 +330,8 @@ class PresetApplyTests(unittest.TestCase):
             state, flat,
             lambda name, key: mod_presets.member_rank(
                 key, {"names": [name]}))
-        self.assertEqual(new_ids, ["Loose", "CustomMod", "KatLib",
-                                   "Purple-lib", "UiMod", "PlayMod",
-                                   "QuestMod"])
+        self.assertEqual(new_ids, ["KatLib", "Purple-lib", "UiMod", "PlayMod",
+                                   "QuestMod", "Loose", "CustomMod"])
         self.assertEqual(state["assign"]["CustomMod"], custom_id)
 
     def test_renamed_preset_folder_keeps_its_slot(self):
@@ -344,9 +343,10 @@ class PresetApplyTests(unittest.TestCase):
             state, ["KatLib", "Mystery"],
             lambda name: self.classify_names({"names": [name]}))
         self.assertEqual(state["assign"]["KatLib"], ids["frameworks"])
-        self.assertEqual(new_ids, ["Mystery", "KatLib"])
+        self.assertEqual(new_ids, ["KatLib", "Mystery"])
         labels = row_labels(state, new_ids)
-        self.assertEqual(labels[:2], ["Mystery", "Libraries"])
+        self.assertEqual(labels[:2], ["Libraries", "KatLib"])
+        self.assertEqual(labels[-1], "Mystery")
 
     def test_empty_preset_folders_hold_their_slots(self):
         state = mod_folders.new_state()
@@ -360,12 +360,12 @@ class PresetApplyTests(unittest.TestCase):
         new_ids, _summary = mod_presets.apply_preset(
             state, ["A", "B"],
             lambda name: "ui" if name == "A" else None)
-        self.assertEqual(new_ids, ["B", "A"])
+        self.assertEqual(new_ids, ["A", "B"])
         self.assertEqual(
             row_labels(state, new_ids),
-            ["B", "Frameworks/Libraries", "UI", "A", "QoL", "Gameplay",
+            ["Frameworks/Libraries", "UI", "A", "QoL", "Gameplay",
              "Quests", "Weapons", "Monsters", "Follower", "Textures", "Skins",
-             "Joke/Funny", "Music", "Bugfixes"])
+             "Joke/Funny", "Music", "Bugfixes", "B"])
 
     def test_frameworks_block_keeps_fixed_member_order(self):
         state = mod_folders.new_state()
@@ -496,7 +496,7 @@ class PresetViewTests(unittest.TestCase):
         self.assertEqual(state["assign"]["KatLib"], "l1")
         body = view.recomp_mods_section.body
         self.assertEqual(body.order_ids(),
-                         ["Loose", "KatLib", "Purple-lib", "Mystery"])
+                         ["KatLib", "Purple-lib", "Mystery", "Loose"])
         self.assertTrue(view._unapplied)
 
     def test_populate_auto_fills_presets_and_folder_toggles_subtree(self):
@@ -637,8 +637,8 @@ class PresetViewTests(unittest.TestCase):
                              by_preset["gameplay"]["id"])
             body = view.recomp_mods_section.body
             self.assertEqual(body.order_ids(),
-                             ["Loose", "Skin1", "Mystery", "forge-v2.0.0",
-                              "KatLib"])
+                             ["forge-v2.0.0", "KatLib", "Loose", "Skin1",
+                              "Mystery"])
             self.assertTrue(view._unapplied)
             self.assertIn("Sorted 2 mods", view.status_label.text())
 
@@ -657,8 +657,8 @@ class PresetViewTests(unittest.TestCase):
             self.assertEqual(state["assign"].get("forge-v2.0.0"),
                              folders["Frameworks/Libraries"])
             self.assertEqual(body.order_ids(),
-                             ["Loose", "Skin1", "Mystery", "forge-v2.0.0",
-                              "KatLib"])
+                             ["forge-v2.0.0", "KatLib", "Loose", "Skin1",
+                              "Mystery"])
             self.assertIn("categories refreshed",
                           view.status_label.text())
         finally:

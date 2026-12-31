@@ -63,6 +63,9 @@ def clean_state(raw):
         slot = item.get("slot")
         if isinstance(slot, int) and not isinstance(slot, bool) and slot >= 0:
             folder["slot"] = slot
+        if "anchor" in item:
+            anchor = item["anchor"]
+            folder["anchor"] = str(anchor) if anchor else None
         folders.append(folder)
     parents = _normalize_parents(folders)
     for folder in folders:
@@ -179,7 +182,33 @@ def flatten(state, flat_ids, visible=False, reverse_slots=False):
             slotted.setdefault(folder["parent"], []).append(
                 (rank, subtree_hits(folder["id"])))
 
+    def anchor_place(folder):
+        # manually placed empty folders sit between neighbor sibling blocks
+        if "anchor" not in folder:
+            return None
+        sibs = children.get(folder["parent"], ())
+        rank = next((i for i, item in enumerate(sibs)
+                     if item["id"] == folder["id"]), 0)
+        earlier = [max(subtree_hits(item["id"]))
+                   for item in sibs[:rank] if subtree_hits(item["id"])]
+        later = [min(subtree_hits(item["id"]))
+                 for item in sibs[rank + 1:] if subtree_hits(item["id"])]
+        if earlier:
+            return max(earlier) + 0.5
+        if later:
+            return min(later) - 0.5
+        if folder["parent"] is not None:
+            direct_mods = [pos[mod_id]
+                           for mod_id in direct.get(folder["parent"], ())
+                           if mod_id in pos]
+            if direct_mods:
+                return max(direct_mods) + 0.5
+        return -0.5
+
     def slot_place(folder):
+        anchored = anchor_place(folder)
+        if anchored is not None:
+            return anchored
         if "slot" not in folder:
             return None
         slot = folder["slot"]
@@ -377,6 +406,53 @@ def move_folder(state, flat_ids, folder_id, new_parent=None,
                           anchor_after, prev_id)
     folder["parent"] = new_parent
     return remaining[:index] + block + remaining[index:]
+
+
+def place_sibling(state, flat_ids, folder_id, new_parent, before_id=None,
+                  after_id=None):
+    # record manual sibling order in state["folders"] so reload keeps it
+    folder = find_folder(state, folder_id)
+    if folder is None:
+        return
+    folder["parent"] = new_parent
+    current_ids = [row["folder"]["id"]
+                   for row in flatten(state, flat_ids)
+                   if row["kind"] == "folder"
+                   and row["folder"]["parent"] == new_parent]
+    sibs = [item for item in state["folders"]
+            if item["parent"] == new_parent and item["id"] != folder_id]
+    sibs.sort(key=lambda item: (
+        current_ids.index(item["id"]) if item["id"] in current_ids
+        else len(current_ids)))
+    sib_ids = [item["id"] for item in sibs]
+    if before_id in sib_ids:
+        index = sib_ids.index(before_id)
+    elif after_id in sib_ids:
+        index = sib_ids.index(after_id) + 1
+    else:
+        pos = {mod_id: i for i, mod_id in enumerate(flat_ids)}
+        members = subtree_mod_ids(state, flat_ids, folder_id)
+        start = min((pos[m] for m in members if m in pos), default=None)
+        if start is None:
+            index = len(sibs)
+        else:
+            index = 0
+            for item in sibs:
+                other_members = subtree_mod_ids(state, flat_ids, item["id"])
+                other = min((pos[m] for m in other_members if m in pos),
+                            default=None)
+                if other is None or other < start:
+                    index += 1
+    order = list(sibs)
+    order.insert(index, folder)
+    prev_id = None
+    for item in order:
+        item["anchor"] = prev_id
+        prev_id = item["id"]
+    slots = [i for i, item in enumerate(state["folders"])
+             if item["parent"] == new_parent]
+    for slot_index, item in zip(slots, order):
+        state["folders"][slot_index] = item
 
 
 def project_flat_order(state, ids):

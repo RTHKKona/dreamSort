@@ -201,9 +201,7 @@ class ViewRecompListMixin:
 
         self._populate_raw_list()
         if ordered_ids is not None:
-            # keep raw widget aligned with the current main order while
-            # preserving '# off:' rows in their existing raw positions
-            self._sync_raw_widget_order(ordered_ids)
+            self._sync_raw_widget_order(ordered_ids, keep_disabled_slots=True)
         self._recomp_recolor_all()
         self._renumber_mod_rows()
         self._restore_list_view_state(view_state)
@@ -336,9 +334,6 @@ class ViewRecompListMixin:
         return self.recomp_mods_section.body.order_ids()
 
     def _recomp_load_order_ids(self):
-        raw_ids = self._raw_order_ids()
-        if raw_ids:
-            return raw_ids
         return self._recomp_order_ids()
 
     def _recomp_enabled(self, mod_id):
