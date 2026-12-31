@@ -84,6 +84,7 @@ class ViewShellMixin:
         for button, text in ((self.import_mods_btn, i18n.t("shell.import")),
                              (self.gamebanana_btn, i18n.t("shell.download")),
                              (self.refresh_btn, i18n.t("shell.refresh")),
+                             (self.cheat_btn, i18n.t("shell.cheats")),
                              (self.more_btn, i18n.t("shell.more"))):
             button.setText(text if wide else "")
 
@@ -200,7 +201,8 @@ class ViewShellMixin:
         self.cheat_menu.setToolTipsVisible(True)
         self.cheat_menu.aboutToShow.connect(self._fill_cheat_menu)
         self.cheat_btn = PopupButton(t("shell.cheats"), self.cheat_menu, bar)
-        self.cheat_btn.setText(t("shell.cheats.dropdown"))
+        self.cheat_btn.setText(t("shell.cheats"))
+        set_icon(self.cheat_btn, "cheats")
         self.cheat_btn.setToolTip(t("shell.cheats.tooltip"))
         actions.addWidget(self.cheat_btn)
 

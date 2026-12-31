@@ -24,6 +24,8 @@ SYMBOLS = {
     "download": "Download button and download menu actions",
     "refresh": "Refresh button",
     "auto-sort": "Auto-Sort button",
+    "cheats": "Cheats toolbar button",
+    "github": "GitHub status icon in the top-right menu bar corner",
     "more": "More button",
     "check": "Apply Changes check mark and status marks",
     "play": "Launch button",

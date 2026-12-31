@@ -41,7 +41,7 @@ def with_manifest(record, manifest=None):
     return data
 
 
-def link(mod_dir, owner, repo, tag="", asset=""):
+def link(mod_dir, owner, repo, tag="", asset="", asset_id=0, sha256=""):
     # adds the source and keeps whatever gamebanana fields are there
     record = read_record(mod_dir) or {}
     record["github"] = {
@@ -49,6 +49,8 @@ def link(mod_dir, owner, repo, tag="", asset=""):
         "repo": repo,
         "tag": tag or "",
         "asset": asset or "",
+        "asset_id": int(asset_id or 0),
+        "sha256": str(sha256 or "").lower(),
         "linked_at": int(time.time()),
     }
     write_record(mod_dir, record)

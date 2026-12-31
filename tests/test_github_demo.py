@@ -35,7 +35,7 @@ from dreamsort.ui import main_window as mw
 
 RELEASE_KEYS = {"owner", "repo", "tag", "name", "body", "published_at",
                 "html_url", "prerelease", "draft", "assets", "zipball"}
-ASSET_KEYS = {"name", "url", "size", "digest"}
+ASSET_KEYS = {"id", "name", "url", "size", "digest"}
 
 
 class QuietGBClient:
@@ -145,7 +145,11 @@ class GitHubDemoDataTests(unittest.TestCase):
         install = [row for row in rows if row["role"] == "install"]
         self.assertEqual([row["filename"] for row in install],
                          ["Zip-MHGU-Definitive-Edition-6.0.1-all-in-one.zip"])
-        self.assertTrue(install[0]["checked"])
+        self.assertFalse(install[0]["checked"])
+        checked = [row for row in rows if row.get("checked")]
+        self.assertEqual(len(checked), 1)
+        self.assertEqual(checked[0]["role"], "save")
+        self.assertTrue(checked[0]["filename"].endswith(".exe"))
 
     def test_archives_install_and_repack_as_portable(self):
         folder = tempfile.mkdtemp()

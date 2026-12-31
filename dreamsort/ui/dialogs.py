@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from .. import i18n
 from .. import update_overview
 from ..constants import Colors, VERSION
-from ..helpers.files import open_in_file_explorer
+from ..helpers.files import format_size, open_external_url, open_in_file_explorer
 from ..redact import redact_path
 from . import icons
 
@@ -73,6 +73,40 @@ def ask_restart(parent, title, text, restart_label="Restart now",
     row.addWidget(later_btn)
     layout.addLayout(row)
     return dialog.exec() == QDialog.Accepted
+
+
+def de_archive_choice(parent, name):
+    # "installer" (recommended), "archive", or "cancel"
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(i18n.t("dialog.updates.de_archive_title"))
+    dialog.setModal(True)
+    ui_scale.set_limits(dialog, min_w=460)
+    layout = QVBoxLayout(dialog)
+    ui_scale.set_margins(layout, 18, 16, 18, 14)
+    ui_scale.set_spacing(layout, 12)
+    label = QLabel(i18n.t("dialog.updates.de_archive_body", name=name), dialog)
+    label.setWordWrap(True)
+    layout.addWidget(label)
+    row = QHBoxLayout()
+    row.addStretch(1)
+    result = {"value": "cancel"}
+    installer_btn = QPushButton(i18n.t("dialog.updates.get_installer"), dialog)
+    installer_btn.setObjectName("primaryBtn")
+    installer_btn.setDefault(True)
+    installer_btn.clicked.connect(lambda: (result.update(value="installer"),
+                                           dialog.accept()))
+    archive_btn = QPushButton(i18n.t("dialog.updates.install_archive_anyway"),
+                              dialog)
+    archive_btn.clicked.connect(lambda: (result.update(value="archive"),
+                                         dialog.accept()))
+    cancel_btn = QPushButton(i18n.t("dialog.common.cancel"), dialog)
+    cancel_btn.clicked.connect(dialog.reject)
+    row.addWidget(installer_btn)
+    row.addWidget(archive_btn)
+    row.addWidget(cancel_btn)
+    layout.addLayout(row)
+    dialog.exec()
+    return result["value"]
 
 
 def pick_directory(parent, title, start=""):
@@ -536,9 +570,17 @@ class UpdatesDialog(QDialog):
                 self._rows.append(
                     self._gh_row(group["item"], group["folder_ids"]))
         self._decorate_rows()
-        self._shown = sorted(self._rows,
-                             key=lambda row: (ORDER.get(row["status"], 9),
-                                              (row["name"] or "").lower()))
+        installer_rows = [
+            self._installer_row(item)
+            for item in sorted((getattr(self.github, "installer_items", None) or {}).values(),
+                               key=lambda it: (it.get("status") != "update_available",
+                                               (it.get("name") or "").lower()))
+            if item.get("status") != "not_installed"
+        ]
+        self._shown = installer_rows + sorted(
+            self._rows,
+            key=lambda row: (ORDER.get(row["status"], 9),
+                             (row["name"] or "").lower()))
         self.list.clear()
         for index, row in enumerate(self._shown):
             entry = QListWidgetItem(self.list)
@@ -567,6 +609,27 @@ class UpdatesDialog(QDialog):
             if extras:
                 row["detail"] += "  \u00b7  " + "  \u00b7  ".join(extras)
 
+    @staticmethod
+    def _installer_row(item):
+        tag = item.get("tag") or "?"
+        installed = item.get("installed_tag") or "?"
+        status = item.get("status") or "unknown"
+        if status == "update_available":
+            detail = ("release %s is out, installed %s; run its installer "
+                      "to update (not in Update all)" % (tag, installed))
+        elif status == "up_to_date":
+            detail = "installer version %s matches release %s" % (
+                installed, tag)
+        else:
+            detail = item.get("error") or "last release check failed"
+        return {"source": "installer", "folder_id": item.get("folder_id") or "",
+                "folder_ids": [], "page_id": "", "status": status,
+                "name": item.get("name") or "Installer",
+                "detail": detail, "file_id": "", "options": [],
+                "asset": item.get("asset"), "page_url": item.get("page_url") or "",
+                "actionable": bool((item.get("asset") or {}).get("url")),
+                "ignored": False}
+
     def _row_widget(self, row):
         widget = QWidget(self.list)
         layout = QHBoxLayout(widget)
@@ -591,11 +654,28 @@ class UpdatesDialog(QDialog):
         name.setStyleSheet("font-weight: bold;")
         detail = QLabel("%s  ·  %s" % (
             row["detail"], "GameBanana" if row["source"] == "gamebanana"
-            else "GitHub"), widget)
+            else ("GitHub installer" if row["source"] == "installer"
+                  else "GitHub")), widget)
         detail.setStyleSheet("color: %s;" % Colors.TEXT_MUTED)
         text.addWidget(name)
         text.addWidget(detail)
         layout.addLayout(text, 1)
+        if row["source"] == "installer":
+            if row["actionable"]:
+                label = i18n.t("dialog.updates.get_installer")
+                button = QPushButton(label, widget)
+                button.setAccessibleName("%s %s" % (label, row["name"]))
+                button.clicked.connect(lambda _checked=False, r=row:
+                                       self._on_update_clicked(r))
+                layout.addWidget(button)
+            if row.get("page_url"):
+                page_btn = QPushButton(
+                    i18n.t("dialog.updates.release_page"), widget)
+                page_btn.clicked.connect(
+                    lambda _checked=False, u=row["page_url"]:
+                    open_external_url(u))
+                layout.addWidget(page_btn)
+            return widget
         if row["actionable"]:
             label = (i18n.t("dialog.updates.choose_files") if row["options"]
                      else i18n.t("dialog.updates.redownload")
@@ -606,8 +686,9 @@ class UpdatesDialog(QDialog):
             button.clicked.connect(lambda _checked=False, r=row:
                                    self._on_update_clicked(r))
             layout.addWidget(button)
-        if (row["source"] == "gamebanana"
-                and status == "update_available" and row["file_id"]):
+        if (row["source"] in ("gamebanana", "github")
+                and status == "update_available"
+                and (row["source"] == "github" or row["file_id"])):
             button = QPushButton(i18n.t("dialog.updates.ignore"), widget)
             button.setAccessibleName(
                 i18n.t("dialog.updates.ignore.accessible", name=row["name"]))
@@ -615,7 +696,7 @@ class UpdatesDialog(QDialog):
             button.clicked.connect(lambda _checked=False, r=row:
                                    self._on_ignore(r))
             layout.addWidget(button)
-        if row["source"] == "gamebanana" and row.get("ignored"):
+        if row["source"] in ("gamebanana", "github") and row.get("ignored"):
             button = QPushButton(i18n.t("dialog.updates.unignore"), widget)
             button.setAccessibleName(
                 i18n.t("dialog.updates.unignore.accessible", name=row["name"]))
@@ -677,6 +758,15 @@ class UpdatesDialog(QDialog):
                                              "" if failed == 1 else "s")
         errors = [text for text in (getattr(self.updater, "error", ""),
                                     getattr(self.github, "error", "")) if text]
+        installer_count = sum(
+            1 for row in self._shown
+            if row["source"] == "installer"
+            and row["status"] == "update_available")
+        if installer_count:
+            head += ("\n%d installer-managed update%s available; "
+                     "use Get installer (not Update all)." % (
+                         installer_count,
+                         "" if installer_count == 1 else "s"))
         return head + ("  (%s)" % "; ".join(errors) if errors else "")
 
     @staticmethod
@@ -707,17 +797,19 @@ class UpdatesDialog(QDialog):
     def _gh_row(item, folder_ids=None):
         status = item.get("status") or ""
         asset = item.get("asset") or {}
+        options = item.get("options") or []
         folder_id = item.get("folder_id") or (
             folder_ids[0] if folder_ids else None)
         targets = list(folder_ids) if folder_ids else (
             [folder_id] if folder_id else [])
         return {"source": "github", "folder_id": folder_id,
-                "folder_ids": targets,
+                "folder_ids": targets, "page_id": item.get("repo") or "",
                 "status": status, "name": item.get("name") or
                 item.get("repo") or folder_id or "",
-                "detail": _gh_detail(item), "file_id": "", "options": [],
-                "actionable": status == "update_available"
-                              and bool(asset.get("url"))}
+                "detail": _gh_detail(item), "file_id": "", "options": options,
+                "actionable": status in ("update_available", "needs_choice")
+                              and bool(options or asset.get("url")),
+                "ignored": bool(item.get("ignored"))}
 
     def _on_check(self):
         if self._check is not None:
@@ -727,13 +819,28 @@ class UpdatesDialog(QDialog):
     def _requests_for_row(self, row):
         if not row or not row.get("actionable"):
             return []
+        if row.get("source") == "installer":
+            return [("installer", row["folder_id"], "")]
         if row.get("redownload") and not confirm(
                 self, i18n.t("dialog.updates.redownload_title"),
                 i18n.t("dialog.updates.redownload_body")):
             return []
         file_id = row.get("file_id") or ""
         options = row.get("options") or []
-        if options:
+        if options and row.get("source") == "github":
+            labels = ["%s (%s)" % (opt.get("name") or "",
+                                   format_size(opt.get("size") or 0))
+                      for opt in options]
+            choice, ok = QInputDialog.getItem(
+                self, i18n.t("dialog.updates.select_files_title",
+                             name=row["name"]),
+                i18n.t("dialog.updates.choose_asset_label"),
+                labels, 0, False)
+            if not ok or not choice:
+                return []
+            index = labels.index(choice)
+            file_id = str(options[index].get("name") or "")
+        elif options:
             from .gamebanana_catalog import GameBananaFilesDialog
             picker = GameBananaFilesDialog(options, self)
             picker.setWindowTitle(i18n.t("dialog.updates.select_files_title",
@@ -757,6 +864,7 @@ class UpdatesDialog(QDialog):
 
     def _update_all_rows(self):
         rows = [row for row in self._shown if row["actionable"]
+                and row["source"] != "installer"
                 and row["status"] in
                 ("update_available", "installed_gone", "needs_choice")]
         rows.sort(key=lambda row: row["source"] != "gamebanana")
@@ -774,11 +882,21 @@ class UpdatesDialog(QDialog):
             self.accept()
 
     def _on_ignore(self, row):
-        if row and self.updater.ignore(row.get("folder_id")):
+        if not row:
+            return
+        if row.get("source") == "github" and self.github is not None:
+            if self.github.ignore(row.get("folder_id")):
+                self.refresh()
+        elif self.updater.ignore(row.get("folder_id")):
             self.refresh()
 
     def _on_unignore(self, row):
-        if row and self.updater.unignore(row.get("page_id")):
+        if not row:
+            return
+        if row.get("source") == "github" and self.github is not None:
+            if self.github.unignore(row.get("page_id")):
+                self.refresh()
+        elif self.updater.unignore(row.get("page_id")):
             self.refresh()
 
     def _on_replace_toggled(self, on):
@@ -836,13 +954,16 @@ def _gh_detail(item):
     if status == "update_available":
         return "release %s, was %s" % (item.get("tag") or "?",
                                        item.get("installed_tag") or "?")
+    if status == "needs_choice":
+        return "release %s offers %d matching archives; pick one" % (
+            item.get("tag") or "?", len(item.get("options") or []))
     if status == "no_asset":
         return "release %s has no installable archive" % (
             item.get("tag") or "?")
     if status == "unknown":
         return item.get("error") or "last check failed"
     if status == "up_to_date":
-        return "up to date"
+        return "ignored (release skipped)" if item.get("ignored") else "up to date"
     return "not linked"
 
 

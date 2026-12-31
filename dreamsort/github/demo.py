@@ -560,7 +560,11 @@ class DemoGitHubClient(DemoServerMixin, GitHubClient):
                                                    asset_spec)
                 payload[id(asset_spec)] = (asset_id, data)
             asset_id, data = payload[id(asset_spec)]
+            numeric_id = int.from_bytes(
+                hashlib.sha256(asset_id.encode("utf-8")).digest()[:4],
+                "big") or 1
             assets.append({
+                "id": numeric_id,
                 "name": asset_spec["name"],
                 "browser_download_url": "%s/gh/%s" % (base_url, asset_id),
                 "size": len(data),

@@ -3,14 +3,14 @@
 import os
 import threading
 import time
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QRectF, Qt, QSize, QTimer
 from PySide6.QtGui import (
-    QAction, QActionGroup, QCursor, QGuiApplication, QIcon,
-    QKeySequence
+    QAction, QActionGroup, QColor, QCursor, QGuiApplication, QIcon,
+    QKeySequence, QPainter, QPixmap
 )
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QInputDialog, QMainWindow, QToolTip, QVBoxLayout,
-    QWidget
+    QApplication, QDialog, QHBoxLayout, QInputDialog, QMainWindow, QPushButton,
+    QToolTip, QVBoxLayout, QWidget
 )
 from ..gamebanana.packages import (
     ROOT_GROUP_NAME, groups_are_alternatives, inspect_package_groups
@@ -25,6 +25,8 @@ from .gamebanana_catalog import GameBananaFilesDialog, GameBananaPackageDialog
 from ..gamebanana.links import read_record
 from ..gamebanana.demo import demo_client, demo_enabled
 from ..github import records as github_records
+from ..github.catalog import installer_asset, is_installer_repo, sha256_of
+from ..github.client import GitHubClient
 from ..github.service import GitHubUpdates
 from ..storage.config import (
     language_preference, set_language_preference, set_ui_scale_preference
@@ -90,6 +92,8 @@ class MainWindow(QMainWindow):
         self.gb_service.archive_ready.connect(self._on_gb_archive)
         self.gb_service.failed.connect(self._on_gb_failed)
         self.gb_service.progress.connect(self._on_gb_progress)
+        self._announced_installers = set()
+        self.gb_service.queue_changed.connect(self._notify_ready_installers)
         self.update_prefs = config.get("update_prefs") or {}
         self.updater = Updater(self.gb_service.client, self.update_prefs,
                                self._save_update_prefs, self)
@@ -98,6 +102,7 @@ class MainWindow(QMainWindow):
         self.github = GitHubUpdates(config.get("github_token", ""),
                                     self.update_prefs,
                                     self._save_update_prefs, self)
+        self._de_notified_tags = set()
         self.github.statuses_ready.connect(self._on_updater_statuses)
         self.github.busy_changed.connect(self._on_updater_busy)
         self.github.failed.connect(self._on_github_failed)
@@ -114,6 +119,7 @@ class MainWindow(QMainWindow):
                           self.geometry().getRect())
 
         self._build_menus()
+        self._init_github_status_icon()
         app_logging.debug("MainWindow menus built")
         self._scale_filter = ui_scale.WheelScaleFilter(
             self._apply_ui_scale, self)
@@ -190,6 +196,66 @@ class MainWindow(QMainWindow):
             if os.path.exists(candidate):
                 self.setWindowIcon(QIcon(candidate))
                 return
+
+    def _init_github_status_icon(self):
+        holder = QWidget(self.menuBar())
+        holder.setObjectName("githubStatusCorner")
+        layout = QHBoxLayout(holder)
+        layout.setSpacing(0)
+        button = QPushButton(holder)
+        button.setObjectName("githubStatusBtn")
+        button.setFlat(True)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setStyleSheet(
+            "QPushButton { border: none; background: transparent; padding: 0px; }")
+        button.clicked.connect(
+            lambda _checked=False: self._open_github_account())
+        layout.addWidget(button, 0, Qt.AlignVCenter)
+        self.menuBar().setCornerWidget(holder, Qt.TopRightCorner)
+        self.github_status_btn = button
+        self._refresh_github_status_icon()
+
+    def _refresh_github_status_icon(self):
+        button = getattr(self, "github_status_btn", None)
+        if button is None:
+            return
+        values = theme_ui.tokens()
+        github = getattr(self, "github", None)
+        signed_in = bool(github is not None and github.token)
+        icon_px = ui_scale.px(16)
+        dpr = button.devicePixelRatioF() or 1.0
+        colour = values.get("text") if signed_in else values.get("textMuted")
+        base = icons.pixmap("github", colour or "#ffebcd", dpr, size=icon_px)
+        logical = icon_px
+        pix = QPixmap(base.size())
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(Qt.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.drawPixmap(0, 0, base)
+        dot_d = max(5.0, logical * 0.42)
+        ring = max(1.0, dot_d * 0.2)
+        cx, cy = logical - dot_d / 2.0 - 0.3, logical - dot_d / 2.0 - 0.3
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(values.get("menuBg") or values.get("window")))
+        painter.drawEllipse(QRectF(cx - dot_d / 2.0, cy - dot_d / 2.0,
+                                   dot_d, dot_d))
+        inner = dot_d - 2 * ring
+        painter.setBrush(QColor(values.get("success" if signed_in else "accent")))
+        painter.drawEllipse(QRectF(cx - inner / 2.0, cy - inner / 2.0,
+                                   inner, inner))
+        painter.end()
+        button.setIcon(QIcon(pix))
+        button.setIconSize(QSize(icon_px, icon_px))
+        button.setFixedSize(ui_scale.px(26), ui_scale.px(24))
+        holder = button.parentWidget()
+        lay = holder.layout() if holder is not None else None
+        if lay is not None:
+            lay.setContentsMargins(0, 0, ui_scale.px(8), 0)
+        tip = i18n.t("status.github.icon_signed_in" if signed_in
+                     else "status.github.icon_anonymous")
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
 
     def _build_menus(self):
         menu_bar = self.menuBar()
@@ -440,6 +506,7 @@ class MainWindow(QMainWindow):
                         if view is not None:
                             view.details.quiet = False
                 QTimer.singleShot(0, settle)
+            self._refresh_github_status_icon()
             text = i18n.t("status.ui_scale", percent=target)
             QToolTip.showText(QCursor.pos(), text, self)
 
@@ -448,6 +515,7 @@ class MainWindow(QMainWindow):
     def _toggle_high_contrast(self, checked):
         # live: no restart, and the choice is kept with the other settings
         apply_theme(QApplication.instance(), checked)
+        self._refresh_github_status_icon()
         if self.view is not None:
             self.view.high_contrast = bool(checked)
             self.view.save_config()
@@ -518,6 +586,7 @@ class MainWindow(QMainWindow):
 
     def _select_theme(self, theme_id):
         apply_theme(QApplication.instance(), high_contrast(), theme_id)
+        self._refresh_github_status_icon()
         if self.view is not None:
             self.view.theme = theme_ui.current_theme_id()
             self.view.save_config()
@@ -527,6 +596,7 @@ class MainWindow(QMainWindow):
     def _reload_themes(self):
         apply_theme(QApplication.instance(), high_contrast(),
                     theme_ui.current_theme_id())
+        self._refresh_github_status_icon()
         if self.view is not None:
             current = theme_ui.current_theme_id()
             if getattr(self.view, "theme", "") != current:
@@ -741,6 +811,16 @@ class MainWindow(QMainWindow):
         for request in requests or []:
             kind = request.get("kind")
             if kind == "install":
+                gh_info = (request.get("record") or {}).get("github") or {}
+                if is_installer_repo(gh_info.get("owner"), gh_info.get("repo")):
+                    choice = dialogs.de_archive_choice(
+                        self, request.get("label") or request.get("name") or "")
+                    if choice == "cancel":
+                        continue
+                    if choice == "installer":
+                        self._download_repo_installer(
+                            gh_info.get("owner"), gh_info.get("repo"))
+                        continue
                 ready = (self.view.recomp.mods_path
                          if self.view.mode == "recomp"
                          else self.view.emulator.mods_path)
@@ -756,6 +836,14 @@ class MainWindow(QMainWindow):
                     context={"hold": True, "catalog": True},
                     record=request.get("record"),
                     profile=request.get("profile"))
+            elif kind == "tool":
+                self.gb_service.install_archive(
+                    request.get("url") or "", request.get("name") or "",
+                    size=request.get("size") or 0,
+                    sha256=request.get("sha256") or "",
+                    context={"hold": True, "catalog": True, "kind": "tool"},
+                    record=request.get("record"),
+                    profile=request.get("profile"))
             elif kind == "portable":
                 self.gb_service.save_asset(
                     request.get("url") or "", request.get("name") or "",
@@ -765,12 +853,45 @@ class MainWindow(QMainWindow):
                     portable=request.get("portable") or "",
                     context={"hold": True})
             else:
+                name = request.get("name") or ""
+                save_context = {"hold": True}
+                if name.lower().endswith((".exe", ".msi")):
+                    save_context["installer"] = True
                 self.gb_service.save_asset(
-                    request.get("url") or "", request.get("name") or "",
+                    request.get("url") or "", name,
                     size=request.get("size") or 0,
                     sha256=request.get("sha256") or "",
                     label=request.get("label") or "",
-                    context={"hold": True})
+                    context=save_context)
+
+    def _download_repo_installer(self, owner, repo):
+        # fetch latest release in the background, then queue its installer exe
+        if not owner or not repo:
+            return
+        token = self.github.token if self.github is not None else ""
+
+        def fetch():
+            release, _meta = GitHubClient(token).latest_release(owner, repo)
+            return release
+
+        def done(release):
+            asset = installer_asset(release or {})
+            if not asset:
+                dialogs.warn(self, i18n.t("error.title.github"),
+                             i18n.t("dialog.updates.no_installer_asset"))
+                return
+            self.gb_service.save_asset(
+                asset["url"], asset.get("name") or "installer.exe",
+                size=int(asset.get("size") or 0),
+                sha256=sha256_of(asset), label="%s/%s" % (owner, repo),
+                context={"installer": True})
+            if self.view is not None:
+                self.view._status(i18n.t("status.github.installer_queued",
+                                         name="%s/%s" % (owner, repo)))
+
+        run_in_thread(self, fetch, on_done=done,
+                      on_error=lambda exc: dialogs.warn(
+                          self, i18n.t("error.title.github"), str(exc)))
 
     def _queue_gb_catalog_files(self, mod_id, file_ids):
         if self.view is None:
@@ -1218,6 +1339,32 @@ class MainWindow(QMainWindow):
         if payload.get("error"):
             self.view and self.view._status(
                 "Update check failed: %s" % payload["error"])
+        installer_items = (payload or {}).get("installer_items") or {}
+        fresh = [row for row in installer_items.values()
+                 if row.get("status") == "update_available"
+                 and row.get("tag")
+                 and row["tag"] not in self._de_notified_tags]
+        if fresh:
+            self._de_notified_tags.update(row["tag"] for row in fresh)
+            if self.isVisible():
+                QTimer.singleShot(
+                    500, lambda rows=fresh: self._warn_de_updates(rows))
+
+    def _warn_de_updates(self, rows):
+        # one prompt per new DE release; ignored while busy or modal is open
+        if self.view is None or not self.isVisible():
+            return
+        if (self.view._scanning or self.view.current_state == "working"
+                or QApplication.activeModalWidget() is not None):
+            QTimer.singleShot(1500, lambda: self._warn_de_updates(rows))
+            return
+        row = rows[0]
+        text = i18n.t("dialog.updates.de_notice_body",
+                      name=row.get("name") or "DE",
+                      tag=row.get("tag") or "?",
+                      installed=row.get("installed_tag") or "?")
+        if dialogs.confirm(self, i18n.t("dialog.updates.de_notice_title"), text):
+            self.view._update_from_list("installer", row["folder_id"])
 
     def _on_updater_busy(self, busy):
         if self.view is None:
@@ -1240,6 +1387,32 @@ class MainWindow(QMainWindow):
     def _on_gb_progress(self, message):
         if self.view is not None:
             self.view._status("Downloading %s..." % message.get("text", ""))
+
+    def _notify_ready_installers(self):
+        # one prompt per finished installer download; menu action stays available
+        ready = []
+        for entry in self.gb_service.entries():
+            if entry.get("status") != "ready" or entry["id"] in self._announced_installers:
+                continue
+            if not (entry.get("context") or {}).get("installer"):
+                continue
+            dest = str(entry.get("dest") or "")
+            if not os.path.isfile(dest) or not dest.lower().endswith((".exe", ".msi")):
+                continue
+            self._announced_installers.add(entry["id"])
+            ready.append(entry)
+        if not ready or not self.isVisible():
+            return
+        if QApplication.activeModalWidget() is not None:
+            for entry in ready:
+                self._announced_installers.discard(entry["id"])
+            QTimer.singleShot(2000, self._notify_ready_installers)
+            return
+        entry = ready[0]
+        if dialogs.confirm(self, i18n.t("dialog.updates.run_installer_title"),
+                           i18n.t("dialog.updates.run_installer_body",
+                                  name=entry.get("filename") or "")):
+            open_external_path(entry["dest"])
 
     def enqueue_protocol_url(self, url):
         self._pending_urls.append(url)
@@ -1283,13 +1456,18 @@ class MainWindow(QMainWindow):
         github = getattr(self, "github", None)
         if github is None:
             return False
+        refresh = getattr(self, "_refresh_github_status_icon", None)
         before = github.token
         dialog = GitHubAccountDialog(before, self)
         if dialog.exec() != QDialog.Accepted:
+            if callable(refresh):
+                refresh()
             return False
         token = str(dialog.token or "").strip()
         github.token = token
         self._save_update_prefs()
+        if callable(refresh):
+            refresh()
         if self.view is not None:
             if dialog.action == "signed_in":
                 key = "status.github.signed_in"

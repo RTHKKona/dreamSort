@@ -1,5 +1,6 @@
 # download queue panel
 
+import os
 import time
 
 from . import scale as ui_scale
@@ -12,7 +13,9 @@ from PySide6.QtWidgets import (
 )
 
 from .. import i18n
-from ..helpers.files import format_size
+from ..helpers.files import (
+    format_size, open_external_path, open_in_file_explorer,
+)
 
 SPEED_STALE = 1.5
 
@@ -208,6 +211,15 @@ class DownloadQueuePanel(QWidget):
         if entry["status"] != "downloading":
             menu.addAction(i18n.t("dl.queue.menu.remove"),
                            lambda: self.service.remove_download(entry["id"]))
+        if entry["status"] == "ready" and entry.get("dest"):
+            dest = entry["dest"]
+            low = str(dest).lower()
+            if (entry.get("context") or {}).get("installer") \
+                    or low.endswith((".exe", ".msi")):
+                menu.addAction(i18n.t("dl.queue.menu.run_installer"),
+                               lambda p=dest: open_external_path(p))
+            menu.addAction(i18n.t("dl.queue.menu.file_folder"),
+                           lambda p=dest: open_in_file_explorer(os.path.dirname(p)))
         menu.addAction(i18n.t("dl.queue.menu.open_folder"),
                        self.open_folder_requested.emit)
         menu.exec(self.list.viewport().mapToGlobal(pos))

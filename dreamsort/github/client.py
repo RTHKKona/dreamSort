@@ -173,7 +173,12 @@ def parse_release(raw, owner, repo):
         url = str(item.get("browser_download_url") or "").strip()
         if not url:
             continue
+        try:
+            asset_id = int(item.get("id") or 0)
+        except (TypeError, ValueError):
+            asset_id = 0
         assets.append({
+            "id": asset_id,
             "name": str(item.get("name") or "").strip(),
             "url": url,
             "size": int(item.get("size") or 0),

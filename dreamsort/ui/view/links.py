@@ -9,6 +9,8 @@ from ...gamebanana.links import (
 )
 from ...gamebanana.urls import page_url, parse_link
 from ...github.updates import pick_asset as pick_github_asset
+from ...github.catalog import is_installer_repo, sha256_of
+from ...rules.manifest import read_manifest
 from ...install.commit import recover_interrupted, sweep_dir
 from ...github.client import GitHubClient, GitHubError
 from ...helpers.files import is_process_running, open_external_url
@@ -173,7 +175,9 @@ class ViewLinksMixin:
                 return
             github_records.link(path, parsed["owner"], parsed["repo"],
                                 release.get("tag", ""),
-                                asset["name"])
+                                asset["name"],
+                                asset_id=asset.get("id") or 0,
+                                sha256=sha256_of(asset))
             self._status("Linked to %s/%s at %s."
                          % (parsed["owner"], parsed["repo"],
                             release.get("tag", "") or "the newest release"))
@@ -202,7 +206,7 @@ class ViewLinksMixin:
             force=True,
             only=("%s/%s" % (source["owner"], source["repo"])).lower())
 
-    def _update_from_github(self, mod_id):
+    def _update_from_github(self, mod_id, want_asset=""):
         # same download + install path as gamebanana, different record
         github = getattr(self.window(), "github", None)
         if github is None:
@@ -211,11 +215,18 @@ class ViewLinksMixin:
             title, message = game_running_warning(self.mode, "update")
             dialogs.warn(self, title, message)
             return
-        existing = self._mod_folder(mod_id)
+        update_id = str(mod_id)
+        module_update = update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX)
+        module_id = (update_id[len(ENGINE_MODULE_UPDATE_PREFIX):]
+                     if module_update else update_id)
+        existing = (self._module_folder(module_id)
+                    if (module_update or (self.mode == "recomp"
+                                          and module_id in self.recomp.modules))
+                    else self._mod_folder(module_id))
         if not existing or not os.path.isdir(existing):
             dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.mod_folder_missing"))
             return
-        plan = github.prepare_install(mod_id)
+        plan = github.prepare_install(mod_id, want_asset=want_asset)
         if not plan:
             dialogs.info(self, "GitHub",
                          "No GitHub release is pending for this mod.")
@@ -223,6 +234,7 @@ class ViewLinksMixin:
         plan["record"] = github_records.keep_gamebanana(existing,
                                                         plan["record"])
         plan["context"].update(
+            update_mod_id=update_id,
             update_dir=existing, update_mode=self.mode,
             update_root=self._updates_root(),
             always_replace=bool(
@@ -230,13 +242,34 @@ class ViewLinksMixin:
         service = getattr(self.window(), "gb_service", None)
         if service is None:
             return
-        self._status("Updating '%s' from GitHub..." % mod_id)
+        self._status("Updating '%s' from GitHub..." % module_id)
         service.install_archive(**plan)
+
+    def _update_installer(self, folder_id):
+        # download the repo's own installer; never unpack into load order
+        github = getattr(self.window(), "github", None)
+        item = github.installer_item(folder_id) if github is not None else None
+        asset = (item or {}).get("asset") or {}
+        service = getattr(self.window(), "gb_service", None)
+        if not asset.get("url") or service is None:
+            dialogs.info(self, i18n.t("error.title.github"),
+                         i18n.t("dialog.updates.no_installer_asset"))
+            return
+        service.save_asset(
+            asset["url"], asset.get("name") or "installer.exe",
+            size=int(asset.get("size") or 0), sha256=sha256_of(asset),
+            label="%s installer" % (item.get("name") or "DE"),
+            context={"installer": True})
+        self._status(i18n.t("status.github.installer_queued",
+                            name=item.get("name") or "DE"))
 
     def _update_from_list(self, source, folder_id, file_id="", queue_update=False):
         # the updates dialog reports the row it acted on
         if source == "github":
-            self._update_from_github(folder_id)
+            want = file_id if isinstance(file_id, str) else ""
+            self._update_from_github(folder_id, want_asset=want)
+        elif source == "installer":
+            self._update_installer(folder_id)
         else:
             self._update_mod(folder_id, file_id, queue_update)
 
@@ -274,7 +307,8 @@ class ViewLinksMixin:
             return
         busy = github.busy()
         started = github.check(self.mode, root, self._github_records(),
-                               force=force, only=only)
+                               force=force, only=only,
+                               installer_roots=self._installer_mod_roots())
         if force and not started:
             if busy:
                 self._status("A GitHub check is already running.")
@@ -298,16 +332,38 @@ class ViewLinksMixin:
                 folders[mod_id] = self._mod_folder(mod_id)
         return gamebanana_records(folders)
 
+    def _installer_mod_roots(self):
+        # scan both emulator and recomp mods folders for local DE installs
+        roots = [getattr(self.recomp, "mods_path", ""),
+                 getattr(self.emulator, "mods_path", "")]
+        return [root for root in roots if root]
+
     def _github_records(self):
         # rows that carry a github release source, including manifest links
+        # installer-managed repos (DE) update through their own installer
+        folders = {}
+        if getattr(self, "mode", "") == "recomp":
+            recomp = getattr(self, "recomp", None)
+            for mod_id in getattr(recomp, "mods", ()) or ():
+                folders[mod_id] = self._mod_folder(mod_id)
+            for mod_id in getattr(recomp, "modules", ()) or ():
+                folders[ENGINE_MODULE_UPDATE_PREFIX + mod_id] = (
+                    self._module_folder(mod_id))
+        for mod_id in (getattr(self, "_rows_by_id", None)
+                       or getattr(self, "mod_rows", ()) or ()):
+            folders.setdefault(mod_id, self._mod_folder(mod_id))
         records = {}
-        for mod_id in list(self.mod_rows):
-            folder = self._mod_folder(mod_id)
+        for mod_id, folder in folders.items():
             record = read_record(folder) if folder else None
-            record = github_records.with_manifest(
-                record, _manifest_for(self, mod_id))
-            if github_records.source(record):
-                records[mod_id] = record
+            manifest = _manifest_for(self, mod_id) or {}
+            if not manifest and folder and os.path.isdir(folder):
+                manifest = read_manifest(folder)[0] or {}
+            record = github_records.with_manifest(record, manifest)
+            source = github_records.source(record)
+            if not source or is_installer_repo(source.get("owner"),
+                                              source.get("repo")):
+                continue
+            records[mod_id] = record
         return records
 
     def _updates_root(self):
@@ -347,8 +403,13 @@ class ViewLinksMixin:
         else:
             self.updates_btn.setText(i18n.t("shell.check_updates"))
         linked = counts.get("linked", 0)
-        self.updates_btn.setToolTip(
-            i18n.t("shell.check_updates.linked", count=linked))
+        tip = i18n.t("shell.check_updates.linked", count=linked)
+        de_pending = sum(
+            1 for item in (getattr(github, "installer_items", None) or {}).values()
+            if item.get("status") == "update_available")
+        if de_pending:
+            tip += "\n" + i18n.t("shell.updates.installer_tip")
+        self.updates_btn.setToolTip(tip)
 
     def show_updates(self):
         updater = getattr(self.window(), "updater", None)

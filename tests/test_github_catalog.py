@@ -88,12 +88,16 @@ class ReleaseOptionsTests(unittest.TestCase):
              "repo": "MHGU-Definitive-Edition"},
             platform="windows")
         roles = [row["role"] for row in rows]
-        self.assertEqual(roles[0], "install")
+        self.assertEqual(roles[0], "save")
         self.assertTrue(rows[0]["checked"])
+        self.assertTrue(rows[0]["filename"].endswith("x86_64.exe"))
         installs = [row for row in rows if row["role"] == "install"]
         self.assertEqual(len(installs), 1)
+        self.assertFalse(installs[0]["checked"])
+        self.assertEqual(installs[0]["title"],
+                         "Manual archive (bypasses installer)")
         saves = [row for row in rows if row["role"] == "save"]
-        self.assertTrue(all(not row["checked"] for row in saves))
+        self.assertEqual(sum(1 for row in saves if row["checked"]), 1)
         self.assertTrue(all("Installer" in row["title"] for row in saves))
         muted = [row for row in rows if row["role"] == "muted"]
         self.assertEqual(len(muted), 2)
@@ -293,7 +297,7 @@ class ForgeSourceTests(unittest.TestCase):
              ("JustAnOldModder", "MHGU-Custom-Quest-Generator")])
         custom_quest = catalog.BUILTIN_SOURCES[-1]
         self.assertEqual(custom_quest["name"], "MHGU Custom Quest Generator")
-        self.assertEqual(custom_quest["kind"], "mod")
+        self.assertEqual(custom_quest["kind"], "tool")
         self.assertTrue(custom_quest["builtin"])
 
         release = _release(["forge-v2.0.0.zip"], tag="v2.0.0")

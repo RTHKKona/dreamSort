@@ -41,8 +41,11 @@ def _gb_kind(item):
 def _gh_kind(item):
     status = item.get("status")
     asset = item.get("asset") or {}
+    options = item.get("options") or []
     if status == GH_UPDATE and asset.get("url"):
         return "update"
+    if status == CHOICE and options:
+        return "choice"
     if status == NO_ASSET:
         return "no_asset"
     if status == GH_UNKNOWN and item.get("knowledge") == "failed":
@@ -63,7 +66,7 @@ def _pick(gb_item, gh_item):
     gb_kind, gh_kind = _gb_kind(gb_item), _gh_kind(gh_item)
     if gb_kind in UPDATE_KINDS:
         return "gamebanana", gb_item, gb_kind
-    if gh_kind == "update":
+    if gh_kind in UPDATE_KINDS:
         return "github", gh_item, gh_kind
     if gb_kind == "redownload":
         return "gamebanana", gb_item, gb_kind
@@ -147,8 +150,7 @@ def counts(gb_items, gh_items, merged=None):
         elif kind == "unknown":
             result["unknown"] += 1
         elif kind == "current":
-            if (row["source"] == "gamebanana"
-                    and row["item"].get("ignored")):
+            if row["item"].get("ignored"):
                 result["ignored"] += 1
             else:
                 result["current"] += 1
@@ -159,6 +161,8 @@ def _gh_badge(item):
     status = item.get("status")
     if status == GH_UPDATE:
         return ("update", "update")
+    if status == CHOICE and item.get("options"):
+        return ("choose", "update")
     if status == NO_ASSET:
         return ("no file", "muted")
     if status == GH_UNKNOWN and item.get("knowledge") == "failed":

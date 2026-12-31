@@ -6,13 +6,14 @@ import time
 from PySide6.QtCore import QObject, Signal
 
 from ..workers import run_in_thread
-from . import cache
+from . import cache, installer_watch
 from .catalog import sha256_of
 from .client import GitHubClient, GitHubError
-from .plan import badges, build
-from .updates import UPDATE
+from .plan import ERROR_TTL, badges, build
+from .updates import CHOICE, UPDATE
 
 COOLDOWN = 15 * 60           # after a rate limit, leave the api alone a while
+TTL = 24 * 60 * 60
 
 
 class GitHubUpdates(QObject):
@@ -28,6 +29,7 @@ class GitHubUpdates(QObject):
         self.prefs = prefs if isinstance(prefs, dict) else {}
         self._save_prefs = save_prefs
         self.items = {}
+        self.installer_items = {}
         self.summary = {"updates": 0, "current": 0, "linked": 0}
         self.error = ""
         self._mode = ""
@@ -38,6 +40,7 @@ class GitHubUpdates(QObject):
         self._busy = False
         self._pending = None
         self._cooldown = 0.0
+        self._installer_roots = []
 
     # prefs
 
@@ -48,6 +51,9 @@ class GitHubUpdates(QObject):
     def set_on_launch(self, on):
         # one switch covers both sources
         self.prefs["on_launch"] = bool(on)
+        self._save()
+
+    def _save(self):
         if self._save_prefs is not None:
             self._save_prefs()
 
@@ -56,19 +62,25 @@ class GitHubUpdates(QObject):
 
     # checks
 
-    def check(self, mode, root, records, force=False, only=None):
+    def check(self, mode, root, records, force=False, only=None,
+              installer_roots=None):
         # refresh what the cache cannot answer, then publish what we know
+        if installer_roots is not None:
+            self._installer_roots = list(installer_roots)
         if self._busy:
             self._pending = {"mode": mode, "root": root,
                              "records": dict(records or {}), "force": force,
-                             "only": only}
+                             "only": only, "installer_roots": None}
             return False
-        if not root or not records:
+        installer_pairs = self._installer_pairs()
+        if not root or (not records and not installer_pairs):
             self._pending = None
-            self._records, self.items = dict(records or {}), {}
+            self._mode, self._root = mode, root or self._root
+            self._records = dict(records or {})
+            self.items = {}
             self.summary = {"updates": 0, "current": 0, "linked": 0}
-            self.statuses_ready.emit({"items": {}, "summary": self.summary,
-                                      "error": ""})
+            self.installer_items = self._build_installer_items(installer_pairs)
+            self.statuses_ready.emit(self._payload())
             return False
         self._pending = None
         self._mode, self._root = mode, root
@@ -78,15 +90,55 @@ class GitHubUpdates(QObject):
         self._releases, self._checked_at = data["releases"], data["checked_at"]
         plan = self._publish()
         due = [str(only)] if only else plan["due"]
-        if not due:
+        installer_due = self._installer_due(installer_pairs, only)
+        fetch_due = list(dict.fromkeys(list(due) + installer_due))
+        if not fetch_due:
             return False
         if not force:
             if not self.on_launch():
                 return False
             if time.time() < self._cooldown:
                 return False
-        self._start(due)
+        self._start(fetch_due)
         return True
+
+    def _installer_pairs(self):
+        # only sources whose local install we can find get notices
+        pairs = []
+        if not self._installer_roots:
+            return pairs
+        for source in installer_watch.installer_sources():
+            local = installer_watch.local_installed(source, self._installer_roots)
+            if local.get("installed_version"):
+                pairs.append((source, local))
+        return pairs
+
+    def _installer_due(self, pairs, only):
+        now = time.time()
+        due = []
+        for source, _local in pairs:
+            key = "%s/%s" % (str(source["owner"]).lower(),
+                             str(source["repo"]).lower())
+            if only and str(only).lower() != key:
+                continue
+            entry = self._releases.get(key) or {}
+            ttl = ERROR_TTL if entry.get("error") else TTL
+            if not entry or now - int(entry.get("fetched_at") or 0) > ttl:
+                due.append(key)
+        return due
+
+    def _build_installer_items(self, pairs):
+        out = {}
+        for source, local in pairs:
+            key = "%s/%s" % (str(source["owner"]).lower(),
+                             str(source["repo"]).lower())
+            row = installer_watch.build_item(source, self._releases.get(key), local)
+            out[row["folder_id"]] = row
+        return out
+
+    def _payload(self):
+        return {"items": self.items, "summary": self.summary,
+                "installer_items": self.installer_items, "error": self.error}
 
     def _start(self, due):
         self._busy = True
@@ -119,8 +171,9 @@ class GitHubUpdates(QObject):
         cache.merge(self._releases, result, now)
         self._checked_at = int(now)
         self._releases = cache.prune(self._releases, self._checked_at)
-        cache.save(self._mode, self._root, {"checked_at": self._checked_at,
-                                            "releases": self._releases})
+        if self._mode and self._root:
+            cache.save(self._mode, self._root, {"checked_at": self._checked_at,
+                                                "releases": self._releases})
         if any(entry.get("error") == "rate" for entry in result.values()):
             self._cooldown = time.time() + COOLDOWN
         self.error = ""
@@ -141,9 +194,7 @@ class GitHubUpdates(QObject):
             self.check(**pending)
             return
         self.failed.emit(self.error)
-        self.statuses_ready.emit({"items": self.items,
-                                  "summary": self.summary,
-                                  "error": self.error})
+        self.statuses_ready.emit(self._payload())
 
     def _finish(self):
         self._busy = False
@@ -152,15 +203,39 @@ class GitHubUpdates(QObject):
     def _publish(self):
         plan = build(self._records, self._releases, self.prefs, time.time())
         self.items, self.summary = plan["items"], plan["summary"]
-        self.statuses_ready.emit({"items": self.items, "summary": self.summary,
-                                  "error": self.error})
+        self.installer_items = self._build_installer_items(
+            self._installer_pairs())
+        self.statuses_ready.emit(self._payload())
         return plan
 
     def republish(self):
         # after a link change, no network
         self._publish()
 
-    # ui helpers
+    # prefs and ui helpers
+
+    def ignore(self, folder_id):
+        # skip the release tag being offered, not the whole repo
+        item = self.items.get(folder_id) or {}
+        repo, tag = item.get("repo") or "", item.get("tag") or ""
+        if not repo or not tag or item.get("status") not in (UPDATE, CHOICE):
+            return False
+        ignored = self.prefs.setdefault("ignored", {})
+        ignored[repo] = {"ignored_tag": tag}
+        self._save()
+        self.republish()
+        return True
+
+    def unignore(self, page_id):
+        ignored = self.prefs.get("ignored") or {}
+        key = str(page_id or "").lower()
+        if key in ignored and isinstance(ignored[key], dict) \
+                and "ignored_tag" in ignored[key]:
+            ignored.pop(key)
+            self._save()
+            self.republish()
+            return True
+        return False
 
     def badges(self):
         return badges(self.items)
@@ -168,18 +243,30 @@ class GitHubUpdates(QObject):
     def item(self, folder_id):
         return self.items.get(folder_id)
 
-    def prepare_install(self, folder_id):
+    def installer_item(self, folder_id):
+        return self.installer_items.get(folder_id)
+
+    def prepare_install(self, folder_id, want_asset=""):
         # what the download queue needs to replace this install, or None
         item = self.items.get(folder_id)
-        if not item or item.get("status") != UPDATE:
+        if not item or item.get("status") not in (UPDATE, CHOICE):
             return None
-        release, asset = item.get("release") or {}, item.get("asset") or {}
+        release = item.get("release") or {}
+        asset = item.get("asset") or {}
+        if want_asset:
+            found = next((a for a in release.get("assets") or []
+                          if a.get("name") == want_asset), None)
+            if found is not None:
+                asset = found
         if not asset.get("url"):
             return None
         owner, _, repo = str(item.get("repo") or "").partition("/")
         tag = release.get("tag") or ""
+        sha256 = sha256_of(asset)
         github = {"owner": owner, "repo": repo, "tag": tag,
-                  "asset": asset.get("name") or ""}
+                  "asset": asset.get("name") or "",
+                  "asset_id": int(asset.get("id") or 0),
+                  "sha256": sha256}
         record = {"github": github,
                   "filename": asset.get("name") or "",
                   "version": tag,
@@ -192,7 +279,7 @@ class GitHubUpdates(QObject):
         return {"url": asset["url"],
                 "name": asset.get("name") or ("%s-%s.zip" % (repo, tag)),
                 "size": int(asset.get("size") or 0),
-                "sha256": sha256_of(asset),
+                "sha256": sha256,
                 "context": {"update_mod_id": folder_id},
                 "record": record,
                 "profile": profile}

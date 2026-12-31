@@ -164,7 +164,7 @@ def import_tool(archive, profile, file_payload, entry, registry=None):
     # extract, move into tools/<name>, record it; raises ValueError on bad input
     tool_id = str(profile.get("tool_id") or profile.get("mod_id") or "")
     if not tool_id:
-        raise ValueError("This tool has no GameBanana id.")
+        raise ValueError("This tool has no GameBanana or GitHub id.")
     info = inspect_archive(archive)
     if not info["entries"]:
         raise ValueError("This archive has no executable, .bat or .cmd to run.")
@@ -226,7 +226,10 @@ def import_tool(archive, profile, file_payload, entry, registry=None):
         "entry": entry,
         "installed_at": int(time.time()),
         "known_file_ids": sorted(set(known)),
+        "sha256": str(file_payload.get("sha256") or ""),
     }
+    if isinstance(profile.get("github"), dict):
+        record["github"] = dict(profile["github"])
     save_tool(record)
     return record
 

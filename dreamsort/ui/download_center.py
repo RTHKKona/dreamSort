@@ -2821,7 +2821,7 @@ class GitHubPane(QWidget):
                 self._option_rows.append((row, None))
                 continue
             check = QCheckBox(widget)
-            enabled = row["role"] in ("install", "save", "portable")
+            enabled = row["role"] in ("install", "save", "portable", "tool")
             check.setChecked(bool(row.get("checked")) and enabled)
             check.setEnabled(enabled)
             check.toggled.connect(self._options_changed)
@@ -2860,6 +2860,10 @@ class GitHubPane(QWidget):
             self.file_hint.setText("")
             self.file_hint.setVisible(False)
             self.footer.setText(i18n.t("dl.gh.footer.app"))
+        elif source.get("kind") == "tool":
+            self.file_hint.setText("")
+            self.file_hint.setVisible(False)
+            self.footer.setText(i18n.t("dl.gh.footer.tool"))
         else:
             self.file_hint.setText(i18n.t("dl.gh.footer.mod"))
             self.file_hint.setVisible(True)
@@ -2937,6 +2941,8 @@ class GitHubPane(QWidget):
             record = {
                 "github": {"owner": owner, "repo": repo, "tag": tag,
                            "asset": asset.get("name") or "",
+                           "asset_id": int(asset.get("id") or 0),
+                           "sha256": sha256,
                            "linked_at": int(time.time())},
                 "filename": asset.get("name") or "",
                 "version": tag,
@@ -2948,6 +2954,26 @@ class GitHubPane(QWidget):
                     "size": int(asset.get("size") or 0),
                     "label": "%s %s" % (display, tag),
                     "profile": profile, "record": record}
+        if role == "tool":
+            gh_info = {"owner": owner, "repo": repo, "tag": tag,
+                       "asset": asset.get("name") or "",
+                       "asset_id": int(asset.get("id") or 0),
+                       "sha256": sha256}
+            profile = {
+                "tool_id": "github:%s/%s" % (owner.lower(), repo.lower()),
+                "mod_id": "",
+                "name": display, "version": tag,
+                "page_url": page_url, "kind": "tool",
+                "github": gh_info, "files": [],
+            }
+            record = {"kind": "tool", "github": gh_info,
+                      "filename": asset.get("name") or "",
+                      "version": tag, "page_url": page_url,
+                      "installed_at": int(time.time())}
+            return {"kind": "tool", "url": asset.get("url") or "",
+                    "name": asset.get("name") or "", "sha256": sha256,
+                    "size": int(asset.get("size") or 0),
+                    "label": label, "profile": profile, "record": record}
         if role == "portable":
             return {"kind": "portable", "url": asset.get("url") or "",
                     "name": row.get("source_name") or "",

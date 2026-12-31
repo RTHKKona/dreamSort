@@ -2,7 +2,9 @@
 
 import time
 
-from .updates import CURRENT, NO_ASSET, NONE, UNKNOWN, UPDATE, evaluate
+from .updates import (
+    CHOICE, CURRENT, NO_ASSET, NONE, UNKNOWN, UPDATE, evaluate_full,
+)
 
 ERROR_TTL = 60 * 60          # a repo that failed is worth one more look
 
@@ -15,6 +17,7 @@ def build(records, releases, prefs, now=None, ttl=None):
     # pure: no io, no network, no qt
     now = time.time() if now is None else now
     ttl = 24 * 60 * 60 if ttl is None else ttl
+    ignored = (prefs or {}).get("ignored") or {}
     items, due = {}, set()
 
     for folder_id, record in records.items():
@@ -25,7 +28,8 @@ def build(records, releases, prefs, now=None, ttl=None):
         item = {"folder_id": folder_id, "repo": key if tracked else "",
                 "status": NONE, "knowledge": "never", "tag": "",
                 "installed_tag": github.get("tag") or "", "release": None,
-                "asset": None, "error": "", "name": "", "page_url": ""}
+                "asset": None, "options": [], "ignored": False,
+                "error": "", "name": "", "page_url": ""}
         if tracked:
             entry = releases.get(key) or {}
             if not entry:
@@ -46,8 +50,14 @@ def build(records, releases, prefs, now=None, ttl=None):
                 item["name"] = release.get("name") or key
                 item["page_url"] = release.get("html_url") or ""
                 item["tag"] = release.get("tag") or ""
-                status, asset = evaluate(record, release)
-                item.update(status=status, asset=asset)
+                status, asset, options = evaluate_full(record, release)
+                item.update(status=status, asset=asset, options=options)
+                skip = (ignored.get(key) or {}).get("ignored_tag")
+                if (status in (UPDATE, CHOICE) and skip
+                        and str(skip) == str(item["tag"])):
+                    # a skipped tag stays skipped until the tag moves on
+                    item.update(status=CURRENT, asset=None, options=[],
+                                ignored=True)
         items[folder_id] = item
 
     return {"items": items, "due": sorted(due), "summary": summary(items)}
@@ -57,7 +67,9 @@ def summary(items):
     # counts for the bar text
     return {
         "updates": sum(1 for item in items.values()
-                       if item["status"] == UPDATE),
+                       if item["status"] in (UPDATE, CHOICE)),
+        "choices": sum(1 for item in items.values()
+                       if item["status"] == CHOICE),
         "current": sum(1 for item in items.values()
                        if item["status"] == CURRENT),
         "linked": sum(1 for item in items.values() if item["repo"]),
@@ -70,6 +82,8 @@ def badges(items):
     for folder_id, item in items.items():
         if item["status"] == UPDATE:
             out[folder_id] = ("update", "update")
+        elif item["status"] == CHOICE:
+            out[folder_id] = ("choose", "update")
         elif item["status"] == NO_ASSET:
             out[folder_id] = ("no file", "muted")
         elif item["status"] == UNKNOWN and item["knowledge"] == "failed":
