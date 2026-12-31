@@ -2,7 +2,8 @@
 
 import time
 
-from ..gamebanana.links import read_record, update_record, write_record
+from ..gamebanana.links import read_record, write_record
+from ..rules.versions import compare_versions, parse_version
 from .urls import parse_repo
 
 
@@ -65,10 +66,23 @@ def unlink(mod_dir):
 
 def keep_gamebanana(mod_dir, record):
     # the install rewrites the sidecar, so carry every gb field over
-    old = update_record(mod_dir) or {}
+    old = read_record(mod_dir) or {}
     for key, value in old.items():
         if key.startswith("gb_") and key not in record:
             record[key] = value
+    if record.get("gb_mod_id"):
+        # these files came from GitHub, so GameBanana is compared by version:
+        # its upload of this same release is not another update
+        record["gb_manifest_version"] = record.get("version") or ""
     if old.get("trimmed") and not record.get("trimmed"):
         record["trimmed"] = old["trimmed"]
     return record
+
+
+def after_gamebanana(github, version):
+    # an update from GameBanana moves the link along, so GitHub does not
+    # offer the same version a second time
+    if compare_versions(parse_version(version),
+                        parse_version(github.get("tag"))) > 0:
+        return dict(github, tag=str(version))
+    return github

@@ -24,6 +24,7 @@ from ..gamebanana.policy import is_recomp_module, mode_for_profile
 from .gamebanana_catalog import GameBananaFilesDialog, GameBananaPackageDialog
 from ..gamebanana.links import read_record
 from ..gamebanana.demo import demo_client, demo_enabled
+from ..github import records as github_records
 from ..github.service import GitHubUpdates
 from ..storage.config import (
     language_preference, set_language_preference, set_ui_scale_preference
@@ -36,6 +37,7 @@ from .update_dialog import ProgressBridge, UpdateAvailableDialog, UpdateProgress
 from .github_dialog import GitHubAccountDialog, RateLimitDialog
 from ..errors import ErrorCode
 from ..github.demo import github_demo_client
+from ..github.modlist import ModListClient
 from .view.common import ENGINE_MODULE_UPDATE_PREFIX
 from ..analyzers import recomp_log
 from ..constants import VERSION
@@ -713,7 +715,8 @@ class MainWindow(QMainWindow):
             github_sources=read_github_sources(),
             save_sources=write_custom_sources,
             github_client=(github_demo_client() if demo_enabled()
-                           else None))
+                           else None),
+            mod_list=None if demo_enabled() else ModListClient())
         self._gb_catalog_dialog = dialog
 
         def sync_waiting():
@@ -914,7 +917,8 @@ class MainWindow(QMainWindow):
                     and not payload["record"].get("github")):
                 old_record = read_record(payload["update_dir"]) or {}
                 if old_record.get("github"):
-                    payload["record"]["github"] = old_record["github"]
+                    payload["record"]["github"] = github_records.after_gamebanana(
+                        old_record["github"], payload["record"].get("version"))
         if (self.view is not None
                 and (self.view._scanning
                      or self.view.current_state == "working")):

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget, QWidgetItem,
 )
 
-from .. import i18n
+from .. import app_logging, i18n
 from ..gamebanana.client import (
     GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES,
 )
@@ -33,9 +33,13 @@ from ..gamebanana.demo import demo_client, is_unreachable_message
 from ..gamebanana.policy import check_profile, check_tool_profile, strip_marker
 from ..gamebanana.updates import current_files, current_tool_files
 from ..github import catalog as github_catalog
-from ..github.client import GitHubClient
+from ..github.client import GitHubClient, GitHubError
 from ..github.demo import github_demo_client
+from ..github.modlist import (
+    SOURCE as LIST_SOURCE, is_list_image, is_listed,
+)
 from ..github.urls import parse_repo
+from ..helpers.archive import archive_kind
 from ..helpers.files import format_size, open_external_url
 from ..storage import read_config, write_config
 from ..workers import run_in_thread, run_worker
@@ -575,7 +579,7 @@ class _ImageWorker(Worker):
                 data = self.client.fetch_image(url, max_bytes=limit)
                 _image_from_bytes(data, QSize(64, 64))
                 return key, data, ""
-            except (GBError, ValueError) as exc:
+            except (GBError, GitHubError, ValueError) as exc:
                 return key, None, str(exc)
         try:
             with ThreadPoolExecutor(max_workers=4) as pool:
@@ -652,6 +656,9 @@ class _ModCard(QFrame):
         self.image = QLabel(self)
         self.image.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.image)
+        self.source = QLabel(self.image)
+        self.source.setObjectName("versionBadge")
+        self.source.setVisible(False)
         row = QHBoxLayout()
         ui_scale.set_spacing(row, 6)
         self.title = QLabel(self)
@@ -686,6 +693,13 @@ class _ModCard(QFrame):
             badge = i18n.t("dl.na")
         self.version.setText(badge)
         self.version.setVisible(True)
+
+    def set_source(self, text):
+        # sits on the picture, so the title keeps its width
+        self.source.setText(str(text or ""))
+        self.source.adjustSize()
+        self.source.move(ui_scale.px(6), ui_scale.px(6))
+        self.source.setVisible(bool(text))
 
     def set_image(self, image):
         self._image = image
@@ -864,15 +878,25 @@ class _PanelSplitter(QSplitter):
 
 
 class GameBananaPane(QWidget):
+    # GameBanana mods and tools; the mods side also takes in the GitHub list
     add_requested = Signal(str, list)
     tool_requested = Signal(str, list)
+    github_requested = Signal(object)
     status_changed = Signal(str)
     options_changed = Signal()
     offlineFallback = Signal()
 
-    def __init__(self, parent, client, prefs, save_prefs):
+    def __init__(self, parent, client, prefs, save_prefs, mod_list=None):
         super().__init__(parent)
         self.client = client
+        self.mod_list = mod_list
+        self._list_items = []
+        self._list_error = ""
+        self._list_loading = False
+        self._list_generation = 0
+        self._gb_loading = False
+        self._gb_error = ""
+        self._keep_place = (0, "")
         self.prefs = prefs
         self._save_prefs = save_prefs
         self.kind = "tools" if prefs.get("gb_kind") == "tools" else "mods"
@@ -951,6 +975,14 @@ class GameBananaPane(QWidget):
         self.search_action.setToolTip(i18n.t("dl.gb.search"))
         self.search_action.triggered.connect(self.search)
         toolbar.addWidget(self.search_edit, 1)
+        self.source = QComboBox(self.toolbar)
+        self.source.setToolTip(i18n.t("dl.gb.source.tip"))
+        self.source.addItem(i18n.t("dl.gb.source.all"), "")
+        self.source.addItem("GameBanana", "gamebanana")
+        self.source.addItem("GitHub", LIST_SOURCE)
+        self.source.currentIndexChanged.connect(self._apply_filters)
+        toolbar.addWidget(self.source)
+        self.source.setVisible(self._uses_list())
         self.category = QComboBox(self.toolbar)
         self.category.setToolTip(i18n.t("dl.gb.category.tip"))
         self.category.addItem(i18n.t("dl.gb.category.all"), "")
@@ -992,11 +1024,17 @@ class GameBananaPane(QWidget):
                           else "dl.gb.search.demo_mods")
         if self.kind == "tools":
             return i18n.t("dl.gb.search.tools")
-        return i18n.t("dl.gb.search.mods")
+        return i18n.t("dl.gb.search.all" if self._uses_list()
+                      else "dl.gb.search.mods")
 
     def _is_demo(self):
         # the offline bootleg catalog stands in for the live client
         return bool(getattr(self.client, "is_demo", False))
+
+    def _uses_list(self):
+        # tools and the offline demo stay GameBanana only
+        return (self.mod_list is not None and self.kind == "mods"
+                and not self._is_demo())
 
     def _kind_selected(self, index):
         kind = "tools" if index == 1 else "mods"
@@ -1147,6 +1185,8 @@ class GameBananaPane(QWidget):
         self.file_hint = QLabel("", rail)
         self.file_hint.setObjectName("optionHint")
         self.file_hint.setWordWrap(True)
+        self.file_hint.linkActivated.connect(
+            lambda _link: self._open_mod_link())
         rail_box.addWidget(self.file_hint)
         rail_box.addWidget(self._build_files(rail), 0)
         self._apply_description_state()
@@ -1259,6 +1299,9 @@ class GameBananaPane(QWidget):
         detail_layout.addWidget(self.description, 1)
         self.file_hint = QLabel(i18n.t("dl.gb.available"), details)
         self.file_hint.setObjectName("optionHint")
+        self.file_hint.setWordWrap(True)
+        self.file_hint.linkActivated.connect(
+            lambda _link: self._open_mod_link())
         detail_layout.addWidget(self.file_hint)
         detail_layout.addWidget(self._build_files(details), 2)
         splitter.addWidget(details)
@@ -1286,6 +1329,8 @@ class GameBananaPane(QWidget):
             return
         self._search_generation += 1
         self.search_action.setEnabled(False)
+        self.source.setVisible(self._uses_list())
+        self.source.setEnabled(False)
         self.category.setEnabled(False)
         self.sort.setEnabled(False)
         self.blur_nsfw.setEnabled(False)
@@ -1306,20 +1351,83 @@ class GameBananaPane(QWidget):
         self._update_download_state()
         self._clear_gallery(i18n.t("dl.gb.select_images"))
         self._gallery_urls = {}
+        self._gb_loading = True
+        self._gb_error = ""
+        self._load_list()
         search = (self.client.search_tools if self.kind == "tools"
                   else self.client.search_mods)
         run_in_thread(self, search, "",
                       on_done=self._show_results,
-                      on_error=self._show_error)
+                      on_error=self._search_failed)
+
+    # GitHub mod list: its own request, so GameBanana never waits for it
+
+    def _load_list(self):
+        self._list_generation += 1
+        self._list_items = []
+        self._list_error = ""
+        self._list_loading = self._uses_list()
+        if self._list_loading:
+            run_in_thread(
+                self, self._fetch_list,
+                on_done=lambda result, generation=self._list_generation:
+                self._show_list(result, generation))
+
+    def _fetch_list(self):
+        try:
+            return self.mod_list.list_mods(), ""
+        except Exception as exc:
+            app_logging.warning("GitHub mod list failed: %s", exc)
+            return [], i18n.t("dl.gb.status.list_failed")
+
+    def _show_list(self, result, generation):
+        if generation != self._list_generation:
+            return
+        self._list_loading = False
+        self._list_items, self._list_error = result
+        if self._gb_error:
+            self._search_failed(self._gb_error)
+        elif self._gb_loading:
+            return
+        elif self._list_items:
+            # GameBanana is already on screen: keep the page and selection
+            self._keep_place = (self._page, self._selected_mod_id)
+            self._show_results(self._items)
+        else:
+            self.set_status(self._results_text())
+
+    def _search_failed(self, message):
+        self._gb_loading = False
+        self._gb_error = str(message)
+        if self._list_loading:
+            return
+        if self._list_items:
+            # the list still works, so show it instead of the offline demo
+            self._show_results([])
+            return
+        self._show_error(message)
+
+    def _results_text(self):
+        # the count, plus whichever source could not be reached
+        text = i18n.t("dl.gb.status.results", count=len(self._filtered_items))
+        notes = [note for note in (self._gb_error, self._list_error) if note]
+        return " · ".join([text] + notes)
 
     def _show_results(self, items):
+        self._gb_loading = False
         self.search_action.setEnabled(True)
+        self.source.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
-        self._items = items
+        listed = self._list_items if self._uses_list() else []
+        for item in listed:
+            # the list already knows both, so no page has to be loaded
+            self._size_cache[item["mod_id"]] = {
+                "size": item["size"], "version": item["version"], "error": ""}
+        self._items = list(items) + listed
         self._all_categories.update(
-            path for item in items
+            path for item in self._items
             if (path := _item_category_path(item)))
         selected_category = self.category.currentData() or ""
         self.category.blockSignals(True)
@@ -1332,10 +1440,24 @@ class GameBananaPane(QWidget):
         self.category.blockSignals(False)
         self._apply_filters()
 
+    def _in_source(self, item, source, gb_ids):
+        listed = item.get("source") == LIST_SOURCE
+        if source:
+            return listed == (source == LIST_SOURCE)
+        # a mod on both sites shows once, under its GameBanana page
+        return not (listed and item["gb_mod_id"] in gb_ids)
+
     def _apply_filters(self, *_args):
+        if self._list_items:
+            source = self.source.currentData() or ""
+            gb_ids = {str(item.get("mod_id")) for item in self._items}
+            items = [item for item in self._items
+                     if self._in_source(item, source, gb_ids)]
+        else:
+            items = self._items
         category = self.category.currentData() or ""
         query = self.search_edit.text().strip().casefold()
-        self._filtered_items = [item for item in self._items
+        self._filtered_items = [item for item in items
                                 if (not category
                                     or _item_category_path(item) == category)
                                 and (not query or query in item.get(
@@ -1353,6 +1475,7 @@ class GameBananaPane(QWidget):
                        if str(item["mod_id"]) not in self._size_cache]
             if missing:
                 self.search_action.setEnabled(False)
+                self.source.setEnabled(False)
                 self.category.setEnabled(False)
                 self.sort.setEnabled(False)
                 self.set_status(i18n.t("dl.gb.status.sizes_loading"))
@@ -1366,12 +1489,14 @@ class GameBananaPane(QWidget):
         else:
             self._filtered_items.sort(
                 key=lambda item: item.get("modified_at") or 0, reverse=True)
-        self._page = 0
-        self._render_page()
+        self._page, selected = self._keep_place
+        self._keep_place = (0, "")
+        self._render_page(select_mod_id=selected)
 
     def _finish_size_sort(self, sizes):
         self._store_sizes(sizes)
         self.search_action.setEnabled(True)
+        self.source.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self._apply_filters()
@@ -1413,7 +1538,7 @@ class GameBananaPane(QWidget):
             self._render_table(items)
         else:
             self._render_cards(items)
-        self.set_status(i18n.t("dl.gb.status.results", count=count))
+        self.set_status(self._results_text())
         missing_sizes = [str(item["mod_id"]) for item in items
                          if str(item["mod_id"]) not in self._size_cache]
         if missing_sizes:
@@ -1448,7 +1573,10 @@ class GameBananaPane(QWidget):
                 i18n.t("dl.loading") if preview_url else "—")
             preview.setData(Qt.UserRole, mod_id)
             self.results.setItem(row, 0, preview)
-            title = QTableWidgetItem(item.get("name") or "")
+            name = item.get("name") or ""
+            if item.get("source") == LIST_SOURCE:
+                name += "  ·  GitHub"
+            title = QTableWidgetItem(name)
             title.setData(Qt.UserRole, mod_id)
             self.results.setItem(row, 1, title)
             cached = self._size_cache.get(mod_id)
@@ -1480,6 +1608,8 @@ class GameBananaPane(QWidget):
                 continue
             card = _ModCard(mod_id, item.get("name") or "", self._grid_host)
             card.clicked.connect(self._select_mod)
+            if item.get("source") == LIST_SOURCE:
+                card.set_source("GitHub")
             cached = self._size_cache.get(mod_id)
             if cached:
                 card.set_version(cached.get("version"))
@@ -1605,8 +1735,11 @@ class GameBananaPane(QWidget):
         if self.meta_label is not None:
             self.meta_label.setText("")
         self.description.clear()
-        fetch = (self.client.fetch_tool_profile if self.kind == "tools"
-                 else self.client.fetch_profile)
+        if is_listed(mod_id):
+            fetch = self.mod_list.fetch_profile
+        else:
+            fetch = (self.client.fetch_tool_profile if self.kind == "tools"
+                     else self.client.fetch_profile)
         run_in_thread(self, fetch, mod_id,
                       on_done=lambda profile, selected_id=mod_id:
                       self._show_profile(profile, selected_id),
@@ -1620,13 +1753,18 @@ class GameBananaPane(QWidget):
         _repolish(self.title)
         if linked:
             self.title.setCursor(Qt.PointingHandCursor)
-            self.title.setToolTip(i18n.t("dl.gb.open_page"))
+            self.title.setToolTip(i18n.t(
+                "menu.open_github_release" if is_listed(self._selected_mod_id)
+                else "dl.gb.open_page"))
         else:
             self.title.unsetCursor()
             self.title.setToolTip("")
 
     def _open_mod_link(self):
         if self._is_demo():
+            return
+        if self._profile and self._profile.get("source") == LIST_SOURCE:
+            open_external_url(self._profile["page_url"])
             return
         if not self._profile or not self._selected_mod_id.isdigit():
             return
@@ -1677,6 +1815,15 @@ class GameBananaPane(QWidget):
         else:
             self._clear_gallery(i18n.t("dl.gb.no_images"))
         reason = check_tool_profile(profile) if is_tool else check_profile(profile)
+        if (reason and profile.get("source") == LIST_SOURCE
+                and archive_kind(profile["asset"]["name"]) == "rar"):
+            reason = i18n.t("dl.gb.list_rar")
+            self.file_hint.setText(
+                '%s <a href="page" style="color: %s;">%s</a>' % (
+                    escape(reason), theme.token("link"),
+                    escape(i18n.t("menu.open_github_release"))))
+            self.set_status(reason)
+            return
         if reason:
             self.file_hint.setText(reason)
             self.set_status(reason)
@@ -1699,8 +1846,7 @@ class GameBananaPane(QWidget):
             item.setCheckState(Qt.Checked if index == 0 else Qt.Unchecked)
         if not usable and self.layout_mode == "list":
             self.file_hint.setText(i18n.t("dl.gb.no_files"))
-        self.set_status(i18n.t("dl.gb.status.results",
-                               count=len(self._filtered_items)))
+        self.set_status(self._results_text())
         self._update_download_state()
 
     def _checked_file_ids(self):
@@ -1721,7 +1867,14 @@ class GameBananaPane(QWidget):
             self.files.item(index).setCheckState(Qt.Unchecked)
         is_tool = (self.kind == "tools"
                    or (self._profile or {}).get("kind") == "tool")
-        if is_tool:
+        if self._profile.get("source") == LIST_SOURCE:
+            # same request, checksum and record as the GitHub side's files
+            release = {"tag": self._profile["tag"],
+                       "html_url": self._profile["page_url"]}
+            self.github_requested.emit([GitHubPane._request_for(
+                {"role": "install", "asset": self._profile["asset"]},
+                release, self._profile)])
+        elif is_tool:
             self.tool_requested.emit(self._selected_mod_id, file_ids)
         else:
             self.add_requested.emit(self._selected_mod_id, file_ids)
@@ -1729,6 +1882,7 @@ class GameBananaPane(QWidget):
 
     def _show_error(self, message):
         self.search_action.setEnabled(True)
+        self.source.setEnabled(True)
         self.category.setEnabled(True)
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
@@ -1751,14 +1905,18 @@ class GameBananaPane(QWidget):
         if not keys:
             return
         self._image_pending.update(keys)
-        worker = _ImageWorker(self.client, keys)
 
         def failed(message):
             self._image_pending.difference_update(keys)
             self.set_status(str(message))
 
-        run_worker(self, worker, on_progress=self._image_loaded,
-                   on_error=failed)
+        listed = {key for key in keys
+                  if self.mod_list is not None and is_list_image(key[0])}
+        for client, batch in ((self.client, keys - listed),
+                              (self.mod_list, listed)):
+            if batch:
+                run_worker(self, _ImageWorker(client, batch),
+                           on_progress=self._image_loaded, on_error=failed)
 
     def _image_loaded(self, result):
         key, data, error = result
@@ -1979,6 +2137,7 @@ class GameBananaPane(QWidget):
 
     def cancel(self):
         self._search_generation += 1
+        self._list_generation += 1
         self._selected_mod_id = ""
         if self.carousel is not None:
             self.carousel.hide()
@@ -2833,7 +2992,7 @@ class DownloadCenterDialog(QDialog):
 
     def __init__(self, parent, gb_client, github_token="", prefs=None,
                  save_prefs=None, github_sources=None, save_sources=None,
-                 github_client=None):
+                 github_client=None, mod_list=None):
         super().__init__(parent)
         self.prefs = dict(prefs or {})
         self._save_prefs = save_prefs
@@ -2856,7 +3015,8 @@ class DownloadCenterDialog(QDialog):
 
         self.stack = QStackedWidget(self)
         self.gb_pane = GameBananaPane(
-            self.stack, gb_client, self.prefs, self._persist_prefs)
+            self.stack, gb_client, self.prefs, self._persist_prefs,
+            mod_list=mod_list)
         self.gh_pane = GitHubPane(
             self.stack, github_token, sources, save_sources, self.prefs,
             self._persist_prefs, client=github_client)
@@ -2906,7 +3066,8 @@ class DownloadCenterDialog(QDialog):
         order = [self.gb_btn, self.gh_btn,
                  self.gb_pane.kind_buttons["mods"],
                  self.gb_pane.kind_buttons["tools"],
-                 self.gb_pane.search_edit, self.gb_pane.category,
+                 self.gb_pane.search_edit, self.gb_pane.source,
+                 self.gb_pane.category,
                  self.gb_pane.sort, self.gb_pane.blur_nsfw,
                  self.gh_pane.repo_combo, self.gh_pane.add_btn,
                  self.gh_pane.pre_releases,
@@ -2955,7 +3116,8 @@ class DownloadCenterDialog(QDialog):
             pane.options_changed.connect(self._refresh_add_button)
         self.gb_pane.add_requested.connect(self.add_requested.emit)
         self.gb_pane.tool_requested.connect(self.tool_requested.emit)
-        self.gh_pane.github_requested.connect(self.github_requested.emit)
+        for pane in (self.gb_pane, self.gh_pane):
+            pane.github_requested.connect(self.github_requested.emit)
         self.gb_pane.set_queued_count(0)
         self._refresh_add_button()
         self._apply_demo_markers()
