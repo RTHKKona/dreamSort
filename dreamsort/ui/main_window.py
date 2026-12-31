@@ -1134,11 +1134,11 @@ class MainWindow(QMainWindow):
             return
         if extension in (".zip", ".7z"):
             def inspected(groups):
-                # a plain 7z stays a single mod: that is what used to happen
-                if extension == ".7z" and len(groups) <= 1:
-                    groups = [{"id": "__root__", "name": ROOT_GROUP_NAME,
-                               "member_prefix": "", "install_kind": "mod",
-                               "has_manifest": False}]
+                # a single mod group keeps its wrapper prefix and member list
+                # so extraction strips the wrapper instead of nesting it
+                if (len(groups) == 1
+                        and groups[0].get("install_kind") != "module"):
+                    groups = [dict(groups[0], single_mod=True)]
                 self._on_gb_package_groups(payload, groups)
             run_in_thread(
                 self, inspect_package_groups, archive, profile,

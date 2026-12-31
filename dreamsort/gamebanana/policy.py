@@ -154,13 +154,13 @@ def generated_manifest_metadata(profile, group, file_id=""):
         identity = re.sub(r"[^a-z0-9._-]+", "-", str(file_id).lower())
         identity = identity.strip("-._") or "download"
     suffix = ""
-    if group_id and group_id != "__root__":
+    if group_id and not is_root_group(group) and not group.get("single_mod"):
         suffix = "-" + re.sub(
             r"[^a-z0-9._-]+", "-", group_id.lower()).strip("-._")
     name = str(profile.get("name") or group.get("name")
                or "GameBanana Mod")
     group_name = str(group.get("name") or "")
-    if group_name and not is_root_group(group):
+    if group_name and not is_root_group(group) and not group.get("single_mod"):
         name = "%s - %s" % (name, group_name)
     authors = profile.get("author")
     if isinstance(authors, str):

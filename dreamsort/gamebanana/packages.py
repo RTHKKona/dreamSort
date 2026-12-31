@@ -31,7 +31,7 @@ def is_root_group(group):
 def root_group_label(profile, group):
     # what the picker and records call a group: root group = the mod's name
     group = group or {}
-    if not is_root_group(group):
+    if not is_root_group(group) and not group.get("single_mod"):
         return str(group.get("name") or ROOT_GROUP_NAME)
     name = str((profile or {}).get("name") or "").strip()
     if name:

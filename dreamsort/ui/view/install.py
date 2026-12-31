@@ -420,7 +420,8 @@ class ViewInstallMixin:
                     profile_name = profile.get("name") or dest_name
                     display_name = fold_name if fold_batch else profile_name
                     if not fold_batch and not is_root_group(group) \
-                            and not group.get("exclusive"):
+                            and not group.get("exclusive") \
+                            and not group.get("single_mod"):
                         display_name = "%s - %s" % (display_name, group_name)
                     if separate and not fold_batch:
                         display_name = separate_mod_name(

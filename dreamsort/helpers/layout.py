@@ -8,20 +8,21 @@ RECOMP_MARKERS = {"nativnx", "arc", "scenes", "engine_modules"}
 ENGINE_EXTS = (".dll", ".so")
 CHEAT_MARKERS = {"cheats"}
 
-SKIP_NAMES = {"__macosx", ".ds_store", "thumbs.db"}
+SKIP_NAMES = {"__macosx", ".ds_store", "thumbs.db", ".git"}
 
 ILLEGAL_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def _top_entries(path):
-    # visible top level, noise dropped
+    # visible top level, noise and dreamSort scratch (.ds_*) dropped; dot-named
+    # mod wrappers such as .MHRisebreakOSTMix are real content folders
     try:
         names = os.listdir(path)
     except OSError:
         return [], []
     dirs, files = [], []
     for name in names:
-        if name.lower() in SKIP_NAMES or name.startswith("."):
+        if name.lower() in SKIP_NAMES or name.lower().startswith(".ds_"):
             continue
         full = os.path.join(path, name)
         if os.path.isdir(full):
