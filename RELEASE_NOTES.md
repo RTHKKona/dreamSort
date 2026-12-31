@@ -1,3 +1,4 @@
+- Fixed truncated GitHub and GameBanana responses raising raw read errors; GitHub requests retry once before reporting a network failure.
 - Fixed the startup update-check timer surviving a closed window and aborting on Linux.
 - Fixed opening folders, files, and web links from the Linux AppImage by restoring the host library path for system openers and logging opener failures.
 - Fixed Auto-Sort crashing when warnings include details.

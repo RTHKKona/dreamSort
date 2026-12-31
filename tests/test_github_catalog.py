@@ -1,3 +1,4 @@
+import http.client
 import os
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ except ImportError:
     py7zr = None
 
 from dreamsort.github import catalog, records as github_records
-from dreamsort.github.client import GitHubClient, parse_release
+from dreamsort.github.client import GitHubClient, GitHubError, parse_release
 from dreamsort.github.plan import build as build_plan
 from dreamsort.github.portable import PORTABLE_DIRS, build_portable
 from dreamsort.github.updates import CURRENT, NONE, UPDATE, pick_asset
@@ -174,6 +175,40 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(again, releases)
         self.assertEqual(len(calls), 1)
         self.assertIn("per_page=30", calls[0])
+
+    def test_incomplete_read_retries_then_reports_github_error(self):
+        class Response:
+            status = 200
+            headers = {}
+
+            def __init__(self, payload=b"", broken=False):
+                self.payload = payload
+                self.broken = broken
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                if self.broken:
+                    raise http.client.IncompleteRead(b'{"tag"', 10)
+                return self.payload
+
+        client = GitHubClient()
+        client._sleep = lambda _delay: None
+        with patch("dreamsort.github.client.urllib.request.urlopen",
+                   side_effect=[Response(broken=True),
+                                Response(b'{"ok": true}')]):
+            raw, _headers = client._get("https://api.github.com/test")
+        self.assertEqual(raw, {"ok": True})
+        with patch("dreamsort.github.client.urllib.request.urlopen",
+                   side_effect=[Response(broken=True),
+                                Response(broken=True)]):
+            with self.assertRaises(GitHubError) as caught:
+                client._get("https://api.github.com/test")
+        self.assertTrue(caught.exception.retryable)
 
 
 class PortableArchiveTests(unittest.TestCase):

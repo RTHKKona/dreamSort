@@ -1,5 +1,6 @@
 # releases api
 
+import http.client
 import json
 import time
 import urllib.error
@@ -65,41 +66,51 @@ class GitHubClient:
         request = urllib.request.Request(url, headers=self._headers())
         started = time.monotonic()
         app_logging.debug("GitHub request: %s", url)
-        try:
-            with urllib.request.urlopen(
-                    request, timeout=self.timeout,
-                    context=https_context()) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
-                app_logging.debug(
-                    "GitHub response: %s -> %s (%d bytes, %.0f ms)",
-                    url, getattr(resp, "status", 200), len(body),
-                    (time.monotonic() - started) * 1000)
-                return json.loads(body), dict(resp.headers)
-        except urllib.error.HTTPError as exc:
-            headers = dict(exc.headers or {})
-            status = exc.code
-            app_logging.warning("GitHub HTTP %s: %s", status, url)
-            if status == 404:
-                raise GitHubError("No such repository or no releases yet.",
-                                  status=status, gone=True)
-            limited = status == 403 and _remaining(headers) == 0
-            if status == 403 and not limited:
-                raise GitHubError("GitHub refused that request.", status=status)
-            if limited:
-                wait = _reset_in(headers)
-                raise GitHubError(
-                    "GitHub's hourly quota is used up, try again in %d minute%s."
-                    % (max(wait // 60, 1), "" if wait // 60 == 1 else "s"),
-                    status=status, rate_limited=True,
-                    retryable=wait > 0)
-            raise GitHubError("GitHub returned %d." % status, status=status,
-                              retryable=status >= 500)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            app_logging.warning("GitHub request failed: %s: %s", url, exc)
-            raise GitHubError("Could not reach GitHub: %s" % exc, retryable=True)
-        except ValueError:
-            app_logging.error("GitHub sent invalid JSON: %s", url)
-            raise GitHubError("GitHub sent something unreadable.")
+        last = None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(
+                        request, timeout=self.timeout,
+                        context=https_context()) as resp:
+                    body = resp.read().decode("utf-8", errors="replace")
+                    app_logging.debug(
+                        "GitHub response: %s -> %s (%d bytes, %.0f ms)",
+                        url, getattr(resp, "status", 200), len(body),
+                        (time.monotonic() - started) * 1000)
+                    return json.loads(body), dict(resp.headers)
+            except urllib.error.HTTPError as exc:
+                headers = dict(exc.headers or {})
+                status = exc.code
+                app_logging.warning("GitHub HTTP %s: %s", status, url)
+                if status == 404:
+                    raise GitHubError("No such repository or no releases yet.",
+                                      status=status, gone=True)
+                limited = status == 403 and _remaining(headers) == 0
+                if status == 403 and not limited:
+                    raise GitHubError("GitHub refused that request.",
+                                      status=status)
+                if limited:
+                    wait = _reset_in(headers)
+                    raise GitHubError(
+                        "GitHub's hourly quota is used up, try again in %d "
+                        "minute%s." % (max(wait // 60, 1),
+                                       "" if wait // 60 == 1 else "s"),
+                        status=status, rate_limited=True,
+                        retryable=wait > 0)
+                raise GitHubError("GitHub returned %d." % status,
+                                  status=status, retryable=status >= 500)
+            except (urllib.error.URLError, http.client.HTTPException,
+                    TimeoutError, OSError) as exc:
+                last = exc
+                app_logging.warning("GitHub request failed: %s: %s", url, exc)
+                if attempt == 0:
+                    self._sleep(0.5)
+                    continue
+            except ValueError:
+                app_logging.error("GitHub sent invalid JSON: %s", url)
+                raise GitHubError("GitHub sent something unreadable.")
+        raise GitHubError("Could not reach GitHub: %s" % last,
+                          retryable=True) from last
 
     def latest_release(self, owner, repo, force=False):
         # release dict plus the request facts, latest first

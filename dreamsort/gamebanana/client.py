@@ -442,7 +442,8 @@ class GameBananaClient:
                 last = error
                 self._sleep(_pause(attempt, error.retry_after))
                 continue
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException,
+                    TimeoutError, OSError) as exc:
                 app_logging.warning("GameBanana request failed: %s: %s",
                                     url, exc)
                 last = GBError("Could not reach GameBanana: %s" % exc)
