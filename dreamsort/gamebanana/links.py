@@ -63,7 +63,7 @@ def gamebanana_records(folders):
 
 
 def build_record(mod_id, file_id, filename, md5, file_date, version,
-                 known_ids=None, category="", super_category=""):
+                 known_ids=None, category="", super_category="", tags=None):
     # what gets remembered for later update checks
     record = {
         "gb_mod_id": str(mod_id or ""),
@@ -81,6 +81,16 @@ def build_record(mod_id, file_id, filename, md5, file_date, version,
         record["gb_category"] = category
     if super_category:
         record["gb_super_category"] = super_category
+    cleaned_tags = []
+    seen_tags = set()
+    for tag in tags or ():
+        text = str(tag or "").strip()
+        key = text.casefold()
+        if text and key not in seen_tags:
+            seen_tags.add(key)
+            cleaned_tags.append(text)
+    if cleaned_tags:
+        record["gb_tags"] = cleaned_tags
     # every file the page offered now, so a later check can tell new from old
     known = [str(value) for value in (known_ids or []) if str(value or "")]
     if known:

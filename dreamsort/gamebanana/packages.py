@@ -55,13 +55,15 @@ def _category_hint(profile):
         return ""
     names = [profile.get("super_category"), profile.get("category")]
     names.extend(profile.get("sections") or [])
+    names.extend(profile.get("tags") or [])
     for name in names:
         normalized = "".join(
             character for character in str(name or "").casefold()
             if character.isalnum())
-        if normalized == "recompmodule":
+        if normalized in ("recompmodule", "recompmodules",
+                          "enginemodule", "enginemodules"):
             return "module"
-        if normalized == "recompplugins":
+        if normalized in ("recompplugins", "recomponly"):
             return "mod"
     return ""
 

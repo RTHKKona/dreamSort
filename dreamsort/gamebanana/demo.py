@@ -731,8 +731,9 @@ class DemoGameBananaClient(DemoServerMixin, GameBananaClient):
     # search
 
     def _record(self, spec, tool=False):
-        tags = str(spec.get("tags") or "")
-        searchable = ("%s %s" % (spec["name"], tags)).casefold()
+        tags = [tag for tag in str(spec.get("tags") or "").split() if tag]
+        searchable = ("%s %s" % (
+            spec["name"], spec.get("tags") or "")).casefold()
         screens = spec.get("screens") or []
         record = {
             "mod_id": spec["id"],
@@ -742,6 +743,8 @@ class DemoGameBananaClient(DemoServerMixin, GameBananaClient):
             "created_at": _ts(spec["created"]),
             "modified_at": _ts(spec["updated"]),
             "category": spec["category"],
+            "super_category": str(spec.get("super_category") or ""),
+            "tags": tags,
             "restricted": bool(spec.get("restricted")),
             "page_url": "https://gamebanana.com/%s/%s" % (
                 "tools" if tool else "mods", spec["id"]),
@@ -813,7 +816,9 @@ class DemoGameBananaClient(DemoServerMixin, GameBananaClient):
                 "tools" if tool else "mods", spec["id"]),
             "game": dict(GAME),
             "category": spec["category"],
-            "super_category": "Tools" if tool else "Mods",
+            "super_category": str(spec.get("super_category") or ""),
+            "tags": [tag for tag in str(spec.get("tags") or "").split()
+                     if tag],
             "restricted": bool(spec.get("restricted")),
             "description": spec["description"],
             "text": spec["text"],

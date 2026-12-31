@@ -34,6 +34,9 @@ class DownloadWorker(Worker):
         self._label = "DownloadWorker"
         self._cancel = False
         self._last_progress_at = None
+        self._speed = 0.0
+        self._sample_at = None
+        self._sample_bytes = 0
 
     def cancel(self):
         self._cancel = True
@@ -77,10 +80,18 @@ class DownloadWorker(Worker):
         if (not force and self._last_progress_at is not None
                 and now - self._last_progress_at < PROGRESS_INTERVAL):
             return
+        if not force and self._sample_at is not None and now > self._sample_at:
+            instant = (received - self._sample_bytes) / (now - self._sample_at)
+            if instant >= 0:
+                self._speed = (instant if self._speed <= 0
+                               else self._speed * 0.65 + instant * 0.35)
+        self._sample_at = now
+        self._sample_bytes = received
         self._last_progress_at = now
         self.progress.emit({
             "received": received,
             "total": total,
+            "speed": int(self._speed),
             "text": self.job.get("label", "Downloading"),
             "entry_id": self.job.get("entry_id"),
         })
@@ -181,6 +192,9 @@ class DownloadWorker(Worker):
                 state["url"] = url
                 state["etag"] = response.headers.get("ETag", "")
                 self._save_state(state)
+                # a new response starts a fresh speed window
+                self._speed = 0.0
+                self._sample_at = None
 
                 mode = "ab" if existing else "wb"
                 received = existing

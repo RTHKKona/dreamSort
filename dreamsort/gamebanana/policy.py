@@ -10,8 +10,10 @@ from ..manifest_files import is_manifest_name
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from .packages import is_root_group
 
-RECOMP_ONLY_SECTIONS = {"recompplugins"}
-MODULE_SECTIONS = {"recompmodule"}
+RECOMP_ONLY_SECTIONS = {"recompplugins", "recomponly"}
+MODULE_SECTIONS = {
+    "recompmodule", "recompmodules", "enginemodule", "enginemodules",
+}
 MHGU_GAME_ID = "17088"
 MHGU_GAME_HINTS = {"monsterhuntergenerationsultimate", "mhgu"}
 # GameBanana stores the marker HTML-entity encoded, so match each glyph literal
@@ -57,6 +59,7 @@ def check_tool_files(profile):
 def _section_names(profile):
     names = [profile.get("super_category"), profile.get("category")]
     names.extend(profile.get("sections") or [])
+    names.extend(profile.get("tags") or [])
     return [name for name in names if name]
 
 

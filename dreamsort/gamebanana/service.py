@@ -3,6 +3,7 @@
 import os
 import shutil
 import tempfile
+import time
 
 from PySide6.QtCore import QObject, Signal
 
@@ -334,8 +335,8 @@ class GameBananaService(QObject):
             portable_path = os.path.join(
                 dest_dir, sanitize_name(context["portable"],
                                         fallback="portable.7z"))
-        if context.get("catalog"):
-            # keep the GameBanana file name visible among sibling files
+        if context.get("catalog") or context.get("batch_id"):
+            # several files of one page must stay tellable apart in the queue
             label = "%s - %s" % (profile.get("name") or safe_name,
                                  file.get("name") or safe_name)
         else:
@@ -373,6 +374,8 @@ class GameBananaService(QObject):
         if entry is None:
             return
         entry["status"] = "downloading"
+        entry["speed"] = 0
+        entry["speed_at"] = None
         self._active_entry = entry
         job = {
             "url": entry["file"]["url"],
@@ -420,6 +423,8 @@ class GameBananaService(QObject):
         entry["received"] = message.get("received", entry["received"])
         entry["total"] = message.get("total", entry["total"])
         entry["text"] = message.get("text", "")
+        entry["speed"] = max(0, int(message.get("speed") or 0))
+        entry["speed_at"] = time.monotonic()
         self.progress.emit(message)
         self.queue_changed.emit()
 
@@ -476,7 +481,8 @@ class GameBananaService(QObject):
                 file.get("version") or profile.get("version", ""),
                 known_ids_for(profile),
                 category=profile.get("category", ""),
-                super_category=profile.get("super_category", ""))
+                super_category=profile.get("super_category", ""),
+                tags=profile.get("tags", []))
         if entry is not None:
             entry["status"] = "ready"
             entry["dest"] = payload["dest"]

@@ -4,7 +4,7 @@ import os
 import threading
 import time
 import webbrowser
-from PySide6.QtCore import QEvent, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction, QActionGroup, QCursor, QDesktopServices, QGuiApplication, QIcon,
     QKeySequence
@@ -276,7 +276,8 @@ class MainWindow(QMainWindow):
             self._add_language_action(
                 info.code, label, current_check == info.code)
 
-        help_menu = menu_bar.addMenu(t("menu.help"))
+        self.help_menu = menu_bar.addMenu(t("menu.help"))
+        help_menu = self.help_menu
         update_action = QAction(t("menu.help.check_updates"), self)
         update_action.triggered.connect(self._manual_check_app_update)
         help_menu.addAction(update_action)
@@ -296,6 +297,15 @@ class MainWindow(QMainWindow):
         about = QAction(t("menu.help.about"), self)
         about.triggered.connect(lambda: dialogs.show_about(self))
         help_menu.addAction(about)
+
+        # hidden unless Shift is held while opening Help
+        self.help_debug_menu = help_menu.addMenu(t("menu.help.debug"))
+        self._help_debug_action = self.help_debug_menu.menuAction()
+        self._help_debug_action.setVisible(False)
+        debug_download = QAction(t("menu.help.download_debug"), self)
+        debug_download.triggered.connect(self._open_download_debug)
+        self.help_debug_menu.addAction(debug_download)
+        help_menu.aboutToShow.connect(self._sync_help_debug_menu)
 
     def _add_language_action(self, code, label, checked):
         action = QAction(label, self)
@@ -351,6 +361,19 @@ class MainWindow(QMainWindow):
                          i18n.t("error.msg.no_log_file_yet"))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _sync_help_debug_menu(self):
+        self._set_help_debug_visible(QApplication.keyboardModifiers())
+
+    def _set_help_debug_visible(self, modifiers):
+        visible = bool(modifiers & Qt.ShiftModifier)
+        self._help_debug_action.setVisible(visible)
+        return visible
+
+    def _open_download_debug(self):
+        from .download_debug import DownloadDebugDialog, collect_download_debug
+        dialog = DownloadDebugDialog(collect_download_debug(self), self)
+        dialog.exec()
 
     def _toggle_file_logging(self, checked):
         app_logging.set_enabled(checked)

@@ -91,8 +91,41 @@ class PresetClassifyTests(unittest.TestCase):
 
     def test_gamebanana_category_mapping(self):
         self.assertEqual(mod_presets.classify({"gb_category": "UI"}), "ui")
-        self.assertEqual(mod_presets.classify({"gb_super_category": "Plugins"}),
-                         "qol")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Armours",
+            "gb_super_category": "Equipment"}), "skins")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Mechanics",
+            "gb_super_category": "Gameplay"}), "gameplay")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Compatibility Patches",
+            "gb_super_category": "Technical"}), "bugfixes")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Libraries",
+            "gb_super_category": "Technical"}), "frameworks")
+        self.assertEqual(mod_presets.classify({
+            "gb_super_category": "Plugins"}), "qol")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Palicoes",
+            "gb_super_category": "Content"}), "follower")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Custom Maps",
+            "gb_super_category": "Content"}), "quests")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Overhaul",
+            "gb_super_category": "Visuals"}), "textures")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Bugfix",
+            "gb_super_category": "Gameplay"}), "bugfixes")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Unknown Leaf",
+            "gb_super_category": "Interface"}), "ui")
+        self.assertEqual(mod_presets.classify({
+            "gb_category": "Unknown Leaf",
+            "gb_super_category": "Visuals"}), "textures")
+        self.assertIsNone(mod_presets.classify({
+            "gb_category": "Unknown Leaf",
+            "gb_super_category": "Content"}))
         self.assertEqual(mod_presets.classify({"gb_category": "Skins"}),
                          "skins")
         self.assertEqual(mod_presets.classify({"gb_category": "Monsters"}),

@@ -39,6 +39,16 @@ class GameBananaCatalogTests(unittest.TestCase):
                       check_profile(profile))
         self.assertEqual(
             mode_for_profile({"category": "Recomp-Plugins"}), "recomp")
+        self.assertEqual(mode_for_profile({
+            "category": "Mechanics",
+            "super_category": "Gameplay",
+            "tags": ["Recomp-Only"],
+        }), "recomp")
+        self.assertIsNone(mode_for_profile({
+            "category": "Models",
+            "super_category": "Visuals",
+            "tags": ["Platform: PC recomp (MHGURecomp)"],
+        }))
         profile = {
             "game": {"id": "17088"},
             "category": "Recomp-Module",
@@ -47,6 +57,17 @@ class GameBananaCatalogTests(unittest.TestCase):
         self.assertIsNone(check_profile(profile, mode="recomp"))
         self.assertIn("Switch to Recomp", check_profile(profile, mode="eden"))
         self.assertEqual(mode_for_profile(profile), "recomp")
+        tagged_module = {
+            "game": {"id": "17088"},
+            "category": "Libraries",
+            "super_category": "Technical",
+            "tags": ["Recomp Module"],
+            "files": [{"name": "module.zip"}],
+        }
+        self.assertIsNone(check_profile(tagged_module, mode="recomp"))
+        self.assertIn("Switch to Recomp",
+                      check_profile(tagged_module, mode="eden"))
+        self.assertEqual(mode_for_profile(tagged_module), "recomp")
 
     def test_construction_marker_gate_and_stripping(self):
         profile = {
@@ -128,6 +149,7 @@ class GameBananaCatalogTests(unittest.TestCase):
                       request.call_args.args[0])
         self.assertEqual([item["mod_id"] for item in results], ["11"])
         self.assertEqual(results[0]["updated_at"], "2023-11-14")
+        self.assertEqual(results[0]["tags"], ["textures"])
 
         response = {
             "_aRecords": [
@@ -162,9 +184,11 @@ class GameBananaCatalogTests(unittest.TestCase):
             {"_aRecords": [
                 {"_idRow": 1, "_sName": "First", "_tsDateAdded": 10,
                  "_tsDateModified": 12, "_sInitialVisibility": "warn",
-                 "_aRootCategory": {"_sName": "Skins"}},
+                 "_aRootCategory": {"_sName": "Visuals"},
+                 "_aSubCategory": {"_sName": "Skins"}},
                 {"_idRow": 2, "_sName": "Second",
-                 "_sInitialVisibility": "show"}],
+                 "_sInitialVisibility": "show",
+                 "_aRootCategory": {"_sName": "Music"}}],
              "_aMetadata": {"_nPerpage": 2}},
             {"_aRecords": [
                 {"_idRow": 3, "_sName": "Third"}],
@@ -176,10 +200,41 @@ class GameBananaCatalogTests(unittest.TestCase):
             items = client.search_mods()
         self.assertEqual([item["mod_id"] for item in items], ["1", "2", "3"])
         self.assertEqual(items[0]["category"], "Skins")
+        self.assertEqual(items[0]["super_category"], "Visuals")
+        self.assertEqual(items[1]["category"], "Music")
+        self.assertEqual(items[1]["super_category"], "")
         self.assertEqual(items[0]["created_at"], 10)
         self.assertEqual(items[0]["modified_at"], 12)
         self.assertEqual([item["restricted"] for item in items],
                          [True, False, True])
+
+    def test_profile_parent_category_and_tag_shapes(self):
+        profile = GameBananaClient.parse_profile({
+            "_sName": "2B Armor",
+            "_aCategory": {"_sName": "Armours"},
+            "_aSuperCategory": {"_sName": "Equipment"},
+            "_aTags": [
+                {"_sValue": "2B"},
+                {"_sTitle": "NieR", "_sValue": "Automata"},
+                {"_sTitle": "Platform", "_sValue": "PC recomp"},
+                {"_sValue": "armor"},
+                {"_sValue": "2b"},
+            ],
+            "_aFiles": [],
+        }, "726092")
+        self.assertEqual(profile["category"], "Armours")
+        self.assertEqual(profile["super_category"], "Equipment")
+        self.assertEqual(profile["tags"], [
+            "2B", "NieR: Automata", "Platform: PC recomp", "armor"])
+        tool = GameBananaClient.parse_tool_profile({
+            "_sName": "Tool",
+            "_aRootCategory": {"_sName": "Other/Misc"},
+            "_aTags": [{"_sValue": "Windows"}],
+            "_aFiles": [],
+        }, "20124")
+        self.assertEqual(tool["category"], "Other/Misc")
+        self.assertEqual(tool["super_category"], "")
+        self.assertEqual(tool["tags"], ["Windows"])
 
     def test_image_fetch_validation_and_cdn(self):
         profile = GameBananaClient.parse_profile({

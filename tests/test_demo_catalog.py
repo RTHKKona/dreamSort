@@ -40,7 +40,8 @@ class DemoCatalogDataTests(unittest.TestCase):
         self.assertGreaterEqual(len(mods), 12)
         self.assertGreaterEqual(len(tools), 2)
         live_keys = {"mod_id", "name", "searchable", "updated_at",
-                     "created_at", "modified_at", "category", "restricted",
+                     "created_at", "modified_at", "category",
+                     "super_category", "tags", "restricted",
                      "page_url", "preview_image_url"}
         for record in mods:
             self.assertTrue(live_keys <= set(record), record["name"])
@@ -79,6 +80,9 @@ class DemoCatalogDataTests(unittest.TestCase):
             self.assertTrue(profile["author"])
             self.assertTrue(profile["version"])
             self.assertEqual(profile["category"], record["category"])
+            self.assertEqual(profile["super_category"],
+                             record["super_category"])
+            self.assertEqual(profile["tags"], record["tags"])
             self.assertEqual(profile["game"]["id"], "17088")
             self.assertEqual(profile["game"]["abbrev"], "MHGU")
             self.assertTrue(profile["text"])
@@ -308,7 +312,7 @@ class DemoCatalogDialogTests(unittest.TestCase):
                 lambda: all((url, download_center.MAX_PREVIEW_IMAGE_BYTES)
                             in pane._image_cache
                             for url in pane._preview_urls.values()))
-            self.assertEqual(pane.meta_label.text().count("\u00b7"), 4)
+            self.assertEqual(pane.meta_label.text().count("\u00b7"), 5)
 
             # filters, restriction flag and file list are live
             pane.category.setCurrentText("Skins")

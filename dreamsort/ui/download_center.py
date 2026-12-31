@@ -156,6 +156,19 @@ def _meta_slot(prefix, value, suffix=""):
     return "%s%s%s" % (prefix, text, suffix)
 
 
+def _category_path(category, super_category=""):
+    # GameBanana parent category -> leaf category
+    leaf = str(category or "").strip()
+    parent = str(super_category or "").strip()
+    if leaf and parent and parent.casefold() != leaf.casefold():
+        return "%s > %s" % (parent, leaf)
+    return leaf or parent
+
+
+def _item_category_path(item):
+    return _category_path(item.get("category"), item.get("super_category"))
+
+
 def read_view_prefs():
     data = read_config().get("download_view")
     merged = dict(VIEW_DEFAULTS)
@@ -1063,8 +1076,9 @@ class GameBananaPane(QWidget):
         self.sort.setEnabled(True)
         self.blur_nsfw.setEnabled(True)
         self._items = items
-        self._all_categories.update(item.get("category") for item in items
-                                    if item.get("category"))
+        self._all_categories.update(
+            path for item in items
+            if (path := _item_category_path(item)))
         selected_category = self.category.currentData() or ""
         self.category.blockSignals(True)
         self.category.clear()
@@ -1081,7 +1095,7 @@ class GameBananaPane(QWidget):
         query = self.search_edit.text().strip().casefold()
         self._filtered_items = [item for item in self._items
                                 if (not category
-                                    or item.get("category") == category)
+                                    or _item_category_path(item) == category)
                                 and (not query or query in item.get(
                                     "searchable", item.get("name", "")).casefold())]
         order = self.sort.currentData()
@@ -1202,8 +1216,9 @@ class GameBananaPane(QWidget):
             if cached:
                 self.results.item(row, 2).setToolTip(
                     cached.get("error") or i18n.t("dl.gb.size_tooltip"))
+            category_path = _item_category_path(item)
             category = QTableWidgetItem(item.get("category") or i18n.t("dl.na"))
-            category.setToolTip(str(item.get("category") or ""))
+            category.setToolTip(category_path)
             self.results.setItem(row, 3, category)
             self.results.setItem(row, 4, QTableWidgetItem(
                 item.get("updated_at") or i18n.t("dl.na")))
@@ -1393,13 +1408,19 @@ class GameBananaPane(QWidget):
             sizes = [int(file.get("size") or 0) for file in files]
             total = sum(sizes) if sizes and all(sizes) else 0
             version = profile.get("version") or ""
+            category_path = _category_path(profile.get("category"),
+                                           profile.get("super_category"))
             bits = [
                 _meta_slot(i18n.t("dl.meta.by"), profile.get("author")),
                 _meta_slot("", github_catalog_version(version) if version else ""),
                 _meta_slot("", format_size(total) if total else ""),
-                _meta_slot("", profile.get("category")),
+                _meta_slot("", category_path),
                 _meta_slot(i18n.t("dl.meta.updated"), profile.get("updated_at")),
             ]
+            tags = list(profile.get("tags") or [])
+            if tags:
+                bits.append(_meta_slot(i18n.t("dl.meta.tags"),
+                                       ", ".join(str(tag) for tag in tags)))
             self.meta_label.setText(" · ".join(bits))
         description_html = (
             profile.get("text") or profile.get("description") or

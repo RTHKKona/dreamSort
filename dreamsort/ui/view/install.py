@@ -18,7 +18,7 @@ from ...security import scan_paths
 from ...workers import InstallWorker, PY7ZR_SUPPORT, run_in_thread, run_worker
 from ...redact import redact_path
 from ...rules import forge as rules_forge
-from .common import ENGINE_MODULE_UPDATE_PREFIX
+from .common import ENGINE_MODULE_UPDATE_PREFIX, game_running_warning
 from ... import app_logging, i18n, packs
 from .. import dialogs
 
@@ -556,8 +556,8 @@ class ViewInstallMixin:
     def _install_downloaded(self, archive, meta):
         # archive handed over by the gb service
         if self._emulator_running():
-            dialogs.warn(self, i18n.t("error.title.emulator_running"),
-                         i18n.t("error.msg.close_emulator_install"))
+            title, message = game_running_warning(self.mode, "install")
+            dialogs.warn(self, title, message)
             return
         if not archive or not os.path.exists(archive):
             dialogs.error(self, i18n.t("error.title.install"), i18n.t("error.msg.downloaded_archive_missing"))

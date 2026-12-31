@@ -1,3 +1,6 @@
-- Replaced the hand-drawn UI symbols with a consistent outline icon set across the toolbar, menus, details panel, folder arrows, check boxes, and drag handles; the mod category folder glyph is unchanged.
-- Custom icons: override any symbol by dropping an SVG, PNG, ICO, JPEG, or WebP named after the symbol into the custom icons folder (View > Custom Icons > Open Icons Folder), then reload from View > Custom Icons > Reload Icons.
-- Disabled mods now keep their list position and stay inside their folder after Apply.
+- GameBanana catalog items, profiles, and linked mod records now store tags and full `Parent > Leaf` categories; the downloader shows tags, filters by category path, and refreshes saved tags during category refresh.
+- Preset classification now maps the current GameBanana category names and singular/plural forms, and tags identify Recomp-only mods and engine modules.
+- Multi-file downloads keep each file name in the queue label, and the downloads header shows the combined live download speed while downloads are active.
+- Added hidden Help > Debug > Download Debug (hold Shift while opening Help): shows downloader settings, queue, installed records, files, cache, and account state with paths and PII masked behind password fields and a 10 second eye reveal.
+- Added the missing French `dl.meta.tags` label.
+- Downloader install and update checks now say MHGU Recomp is running in Recomp mode instead of calling it an emulator.

@@ -37,6 +37,8 @@ SYMBOLS = {
     "details-check": "Enabled status pill in details",
     "details-cross": "Disabled status pill in details",
     "copy": "Copy path button in details",
+    "eye": "Reveal button beside masked debug values",
+    "eye-off": "Hide button beside revealed debug values",
     "chevron-right": "Collapsed folder arrow",
     "chevron-down": "Expanded folder arrow",
     "drag-handle": "Drag handle dots on rows and the drag ghost",

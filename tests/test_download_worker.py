@@ -30,6 +30,25 @@ class DownloadWorkerTests(unittest.TestCase):
                          [10, 30, 100])
         self.assertTrue(all(update["entry_id"] == 7 for update in updates))
 
+    def test_progress_reports_smoothed_speed(self):
+        worker = DownloadWorker({
+            "url": "https://example.com/archive.zip",
+            "dest": "/tmp/archive.zip",
+            "entry_id": 7,
+            "label": "Example archive",
+        })
+        updates = []
+        worker.progress.connect(updates.append)
+
+        with patch("dreamsort.workers.download.time.monotonic",
+                   side_effect=(1.0, 1.5, 2.0)):
+            worker._emit_progress(100, 1000)
+            worker._emit_progress(1100, 1000)
+            worker._emit_progress(2100, 1000)
+
+        self.assertEqual([update["speed"] for update in updates],
+                         [0, 2000, 2000])
+
 
 class DownloadWorkerShaTests(unittest.TestCase):
     def setUp(self):

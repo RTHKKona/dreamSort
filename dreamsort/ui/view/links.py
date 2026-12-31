@@ -16,7 +16,7 @@ from ...helpers.files import is_process_running
 from ...github.urls import parse_repo
 from ...workers import run_in_thread
 from ...github import records as github_records
-from .common import ENGINE_MODULE_UPDATE_PREFIX
+from .common import ENGINE_MODULE_UPDATE_PREFIX, game_running_warning
 from ... import i18n, update_overview
 from .. import dialogs
 
@@ -59,7 +59,8 @@ class ViewLinksMixin:
                 file.get("date", "") if file else "",
                 profile.get("version", ""), known_ids_for(profile),
                 category=profile.get("category", ""),
-                super_category=profile.get("super_category", ""))
+                super_category=profile.get("super_category", ""),
+                tags=profile.get("tags", []))
             write_record(path, record)
             self._status("Linked to '%s'." % profile.get("name", mod_id))
             self.run_scan()
@@ -93,8 +94,8 @@ class ViewLinksMixin:
                          "This mod is not linked to a GameBanana page yet.")
             return
         if self._emulator_running():
-            dialogs.warn(self, i18n.t("error.title.emulator_running"),
-                         i18n.t("error.msg.close_emulator_update"))
+            title, message = game_running_warning(self.mode, "update")
+            dialogs.warn(self, title, message)
             return
         update_id = str(mod_id)
         module_update = update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX)
@@ -208,8 +209,8 @@ class ViewLinksMixin:
         if github is None:
             return
         if self._emulator_running():
-            dialogs.warn(self, i18n.t("error.title.emulator_running"),
-                         i18n.t("error.msg.close_emulator_update"))
+            title, message = game_running_warning(self.mode, "update")
+            dialogs.warn(self, title, message)
             return
         existing = self._mod_folder(mod_id)
         if not existing or not os.path.isdir(existing):

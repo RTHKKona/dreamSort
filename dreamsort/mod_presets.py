@@ -61,21 +61,68 @@ ADOPT_ALIASES = {
     "frameworks": ("Libraries",),
 }
 
-# GameBanana MHGU root categories -> preset key
+# GameBanana MHGU category -> preset key; parents act as fallbacks
 CATEGORY_FOLDERS = {
-    "ui": "ui",
+    # Content
+    "custom map": "quests",
+    "custom maps": "quests",
+    "follower": "follower",
+    "followers": "follower",
+    "palico": "follower",
+    "palicoes": "follower",
+    "monster": "monsters",
     "monsters": "monsters",
-    "overhaul": "gameplay",
+    "quest": "quests",
+    "quests": "quests",
+    # Equipment
+    "armour": "skins",
+    "armours": "skins",
+    "item": "qol",
+    "items": "qol",
+    "weapon": "weapons",
     "weapons": "weapons",
-    "recomp-module": "gameplay",
-    "other/misc": "qol",
+    # Gameplay
+    "bugfix": "bugfixes",
+    "bugfixes": "bugfixes",
     "fps": "qol",
+    "mechanic": "gameplay",
+    "mechanics": "gameplay",
+    "quality of life": "qol",
+    "gameplay": "gameplay",
+    # Interface
+    "localization": "ui",
+    "ui": "ui",
+    "interface": "ui",
+    # Technical
+    "compatibility patch": "bugfixes",
+    "compatibility patches": "bugfixes",
+    "libraries": "frameworks",
+    "library": "frameworks",
+    # Visuals
+    "efx": "textures",
+    "model": "textures",
+    "models": "textures",
+    "overhauls": "textures",
+    "skin": "skins",
+    "skins": "skins",
+    "texture": "textures",
+    "textures": "textures",
+    "visuals": "textures",
+    # roots and retired names
+    "music": "music",
+    "other/misc": "qol",
+    "overhaul": "textures",
     "plugins": "qol",
     "recomp-plugins": "qol",
-    "skins": "skins",
-    "nfsw": "skins",
-    "efx": "textures",
-    "music": "music",
+    "recomp-module": "gameplay",
+    "gameplay tweaks": "gameplay",
+    "models & textures": "textures",
+    "music & audio": "music",
+    "weapon models": "weapons",
+    "misc": "qol",
+    "save editors": "qol",
+    "utilities": "qol",
+    "recomp plugins": "qol",
 }
 
 # aliases too generic to match inside other names
@@ -246,14 +293,28 @@ def normalize_category(value):
     return None
 
 
+def _category_tokens(token):
+    # tolerate singular/plural category names
+    yield token
+    if token.endswith("ies") and len(token) > 3:
+        yield token[:-3] + "y"
+    elif token.endswith(("ches", "shes", "xes", "zes", "sses")):
+        yield token[:-2]
+    elif token.endswith("s") and not token.endswith("ss"):
+        yield token[:-1]
+    else:
+        yield token + "s"
+
+
 def category_from_gamebanana(category, super_category=""):
     for raw in (category, super_category):
         token = normalize(raw)
         if not token:
             continue
-        for name, key in CATEGORY_FOLDERS.items():
-            if normalize(name) == token:
-                return key
+        for candidate in _category_tokens(token):
+            for name, key in CATEGORY_FOLDERS.items():
+                if normalize(name) == candidate:
+                    return key
     return None
 
 

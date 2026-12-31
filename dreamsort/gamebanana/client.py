@@ -78,6 +78,54 @@ def _name_of(raw):
     return _text(raw.get("_sName"))
 
 
+def _tag_text(tag):
+    # search tags are strings; profile tags can be title/value dicts
+    if isinstance(tag, dict):
+        title = _text(tag.get("_sTitle")).strip()
+        value = _text(tag.get("_sValue")).strip()
+        if title and value:
+            return "%s: %s" % (title, value)
+        return title or value
+    if isinstance(tag, (str, int, float)) and not isinstance(tag, bool):
+        return str(tag).strip()
+    return ""
+
+
+def _parse_tags(raw):
+    if not isinstance(raw, dict):
+        return []
+    items = raw.get("_aTags") or []
+    if isinstance(items, str):
+        items = [items]
+    if not isinstance(items, list):
+        return []
+    tags = []
+    seen = set()
+    for item in items:
+        text = _tag_text(item)
+        key = text.casefold()
+        if text and key not in seen:
+            seen.add(key)
+            tags.append(text)
+    return tags
+
+
+def _category_pair(raw):
+    # search: parent in _aRootCategory, leaf in _aSubCategory;
+    # profile: leaf in _aCategory, parent in _aSuperCategory
+    root = _name_of(raw.get("_aRootCategory"))
+    leaf = (_name_of(raw.get("_aSubCategory"))
+            or _name_of(raw.get("_aCategory")))
+    parent = _name_of(raw.get("_aSuperCategory"))
+    if not leaf:
+        leaf, root = root, ""
+    if not parent and root and root.casefold() != leaf.casefold():
+        parent = root
+    if parent.casefold() == leaf.casefold():
+        parent = ""
+    return leaf, parent
+
+
 class GameBananaClient:
     # thin client, all fields treated as optional
 
@@ -115,16 +163,14 @@ class GameBananaClient:
                 name = _text(record.get("_sName"))
                 if not mod_id.isdigit() or not name or mod_id in seen:
                     continue
-                tags = record.get("_aTags") or []
-                searchable = " ".join(
-                    [name] + [_text(tag) for tag in tags
-                              if isinstance(tag, (str, int, float))]
-                ).casefold()
+                tags = _parse_tags(record)
+                searchable = " ".join([name] + tags).casefold()
                 if query and query not in searchable:
                     continue
                 seen.add(mod_id)
                 preview, _screenshots = _preview_media(
                     record, thumbnail=True)
+                category, super_category = _category_pair(record)
                 matches.append({
                     "mod_id": mod_id,
                     "name": name,
@@ -133,7 +179,9 @@ class GameBananaClient:
                         record.get("_tsDateModified")),
                     "created_at": _timestamp(record.get("_tsDateAdded")),
                     "modified_at": _timestamp(record.get("_tsDateModified")),
-                    "category": _name_of(record.get("_aRootCategory")),
+                    "category": category,
+                    "super_category": super_category,
+                    "tags": tags,
                     "restricted": record.get("_sInitialVisibility") != "show",
                     "page_url": _text(record.get("_sProfileUrl"))
                                 or page_url(mod_id),
@@ -188,15 +236,13 @@ class GameBananaClient:
                 name = _text(record.get("_sName"))
                 if not tool_id.isdigit() or not name or tool_id in seen:
                     continue
-                tags = record.get("_aTags") or []
-                searchable = " ".join(
-                    [name] + [_text(tag) for tag in tags
-                              if isinstance(tag, (str, int, float))]
-                ).casefold()
+                tags = _parse_tags(record)
+                searchable = " ".join([name] + tags).casefold()
                 if query and query not in searchable:
                     continue
                 seen.add(tool_id)
                 preview, _screenshots = _preview_media(record, thumbnail=True)
+                category, super_category = _category_pair(record)
                 matches.append({
                     "mod_id": tool_id,
                     "tool_id": tool_id,
@@ -207,7 +253,9 @@ class GameBananaClient:
                         record.get("_tsDateModified")),
                     "created_at": _timestamp(record.get("_tsDateAdded")),
                     "modified_at": _timestamp(record.get("_tsDateModified")),
-                    "category": _name_of(record.get("_aRootCategory")),
+                    "category": category,
+                    "super_category": super_category,
+                    "tags": tags,
                     "restricted": record.get("_sInitialVisibility") != "show",
                     "page_url": _text(record.get("_sProfileUrl"))
                                 or tool_page_url(tool_id),
@@ -266,8 +314,7 @@ class GameBananaClient:
         game = raw.get("_aGame")
         game = game if isinstance(game, dict) else {}
         preview, screenshots = _preview_media(raw)
-        category = (_name_of(raw.get("_aRootCategory"))
-                    or _name_of(raw.get("_aCategory")))
+        category, super_category = _category_pair(raw)
         return {
             "mod_id": str(tool_id),
             "tool_id": str(tool_id),
@@ -284,7 +331,8 @@ class GameBananaClient:
                 "abbrev": _text(game.get("_sAbbreviation")),
             },
             "category": category,
-            "super_category": _name_of(raw.get("_aSuperCategory")),
+            "super_category": super_category,
+            "tags": _parse_tags(raw),
             "restricted": raw.get("_sInitialVisibility") != "show",
             "description": _text(raw.get("_sDescription")),
             "text": _text(raw.get("_sText")),
@@ -473,6 +521,7 @@ class GameBananaClient:
         game = raw.get("_aGame")
         game = game if isinstance(game, dict) else {}
         preview, screenshots = _preview_media(raw)
+        category, super_category = _category_pair(raw)
         return {
             "mod_id": str(mod_id),
             "name": _text(raw.get("_sName"), "Unknown mod"),
@@ -485,8 +534,9 @@ class GameBananaClient:
                 "name": _text(game.get("_sName")),
                 "abbrev": _text(game.get("_sAbbreviation")),
             },
-            "category": _name_of(raw.get("_aCategory")),
-            "super_category": _name_of(raw.get("_aSuperCategory")),
+            "category": category,
+            "super_category": super_category,
+            "tags": _parse_tags(raw),
             "restricted": raw.get("_sInitialVisibility") != "show",
             "description": _text(raw.get("_sDescription")),
             "text": _text(raw.get("_sText")),

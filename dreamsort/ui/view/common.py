@@ -3,7 +3,7 @@
 import re
 from ...rules.model import clean_folder
 from ...constants import Colors
-from ... import update_overview
+from ... import i18n, update_overview
 
 
 # dependency names arrive as manifest ids, folder names, or plugin file names
@@ -51,3 +51,12 @@ def dep_mark(colour):
 
 
 ENGINE_MODULE_UPDATE_PREFIX = update_overview.ENGINE_MODULE_PREFIX
+
+
+def game_running_warning(mode, action):
+    # recomp gets its own name; ryujinx and eden stay "emulator"
+    if mode == "recomp":
+        return (i18n.t("error.title.recomp_running"),
+                i18n.t("error.msg.close_recomp_" + action))
+    return (i18n.t("error.title.emulator_running"),
+            i18n.t("error.msg.close_emulator_" + action))

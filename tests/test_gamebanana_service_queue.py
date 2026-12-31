@@ -123,6 +123,44 @@ class CatalogBatchTests(unittest.TestCase):
         self.assertEqual(len(self.emitted), 1)
         self.assertEqual(len(self.emitted[0]["batch_payloads"]), 3)
 
+    def test_update_batch_keeps_each_file_name_without_catalog_flag(self):
+        files = [{"id": str(index), "name": name, "size": 1, "md5": "",
+                  "date": "", "url": "https://example/%d" % index}
+                 for index, name in enumerate(
+                     ("combat_cross_v1e.zip",
+                      "mhgu_de_experimental-compatibility-patch_alpha01.zip"))]
+        profile = {"mod_id": "752694",
+                   "name": "New Weapon Type: Combat Cross", "files": files}
+        with patch("dreamsort.gamebanana.service.config_path",
+                   return_value=os.path.join(self.temporary.name,
+                                             "config.json")):
+            self.service.proceed_download({
+                "profile": profile, "file": files[0], "files": files,
+                "context": {"update_mod_id": "combat-cross"}})
+        entries = self.service.entries()
+        self.assertEqual(
+            [entry["label"] for entry in entries],
+            ["New Weapon Type: Combat Cross - combat_cross_v1e.zip",
+             "New Weapon Type: Combat Cross - "
+             "mhgu_de_experimental-compatibility-patch_alpha01.zip"])
+        self.assertTrue(all(entry["context"].get("batch_id")
+                            for entry in entries))
+
+
+class ProgressSpeedTests(unittest.TestCase):
+    def test_progress_stores_speed_with_timestamp(self):
+        self.app = QApplication.instance() or QApplication([])
+        service = GameBananaService()
+        service._queue = [{"id": 5, "status": "downloading", "received": 0,
+                           "total": 0, "text": "", "label": "x"}]
+        service._on_download_progress({
+            "entry_id": 5, "received": 50, "total": 100, "speed": 4096,
+            "text": "x"})
+        entry = service.entries()[0]
+        self.assertEqual(entry["received"], 50)
+        self.assertEqual(entry["speed"], 4096)
+        self.assertIsNotNone(entry["speed_at"])
+
 
 class SaveAssetTests(unittest.TestCase):
     # GitHub app builds and installers are downloaded only

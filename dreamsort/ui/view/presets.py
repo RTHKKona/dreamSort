@@ -158,6 +158,7 @@ class ViewPresetsMixin:
             "gb_mod_id": str(record.get("gb_mod_id") or ""),
             "gb_category": str(record.get("gb_category") or ""),
             "gb_super_category": str(record.get("gb_super_category") or ""),
+            "gb_tags": list(record.get("gb_tags") or []),
             "names": names,
         }
 
@@ -235,6 +236,7 @@ class ViewPresetsMixin:
                 found[gb_id] = {
                     "category": str(profile.get("category") or ""),
                     "super_category": str(profile.get("super_category") or ""),
+                    "tags": list(profile.get("tags") or []),
                 }
             return found
 
@@ -249,14 +251,20 @@ class ViewPresetsMixin:
                           or {"gb_mod_id": gb_id})
                 category = data.get("category", "")
                 super_category = data.get("super_category", "")
+                tags = list(data.get("tags") or [])
                 if (record.get("gb_mod_id") == gb_id
                         and record.get("gb_category", "") == category
                         and record.get("gb_super_category", "")
-                        == super_category):
+                        == super_category
+                        and list(record.get("gb_tags") or []) == tags):
                     continue
                 record["gb_mod_id"] = gb_id
                 record["gb_category"] = category
                 record["gb_super_category"] = super_category
+                if tags:
+                    record["gb_tags"] = tags
+                else:
+                    record.pop("gb_tags", None)
                 write_record(path, record)
                 updated += 1
             note = "GameBanana categories refreshed for %d mod%s" % (

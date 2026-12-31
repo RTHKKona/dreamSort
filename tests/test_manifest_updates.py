@@ -205,6 +205,31 @@ class ManifestUpdateTests(unittest.TestCase):
         self.assertEqual(context["want_files"],
                          [{"id": "42", "filename": "mod-old.zip"}])
 
+    def test_running_game_warning_names_recomp_and_emulator(self):
+        from dreamsort import i18n
+        previous = i18n.current_locale()
+        i18n.set_locale("en")
+        self.addCleanup(i18n.set_locale, previous)
+        view = SimpleNamespace(
+            mode="recomp", _emulator_running=lambda: True,
+            _mod_record=lambda _id: {"gb_mod_id": "123"})
+        with patch("dreamsort.ui.view.links.dialogs.warn") as warn:
+            DreamSortView._update_mod(view, "manual")
+        warn.assert_called_once_with(
+            view, "MHGU Recomp Running",
+            "Close MHGU Recomp before updating this mod.")
+        with patch("dreamsort.ui.view.install.dialogs.warn") as warn:
+            DreamSortView._install_downloaded(view, "mod.zip", {})
+        warn.assert_called_once_with(
+            view, "MHGU Recomp Running",
+            "Close MHGU Recomp before installing this mod.")
+        view.mode = "ryujinx"
+        with patch("dreamsort.ui.view.links.dialogs.warn") as warn:
+            DreamSortView._update_mod(view, "manual")
+        warn.assert_called_once_with(
+            view, "Emulator Running",
+            "Close the emulator before updating this mod.")
+
     def test_update_folder_replacement_and_missing_folder_rejection(self):
         existing_name = "Manual  mod " + "x" * 70
         existing = self.folder / existing_name

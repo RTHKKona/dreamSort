@@ -1,8 +1,10 @@
 # download queue panel
 
+import time
+
 from . import scale as ui_scale
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
@@ -11,6 +13,8 @@ from PySide6.QtWidgets import (
 
 from .. import i18n
 from ..helpers.files import format_size
+
+SPEED_STALE = 1.5
 
 STATE_KEYS = {
     "waiting": "dl.state.waiting",
@@ -51,9 +55,12 @@ class DownloadQueuePanel(QWidget):
         ui_scale.set_spacing(layout, 4)
 
         header = QHBoxLayout()
+        ui_scale.set_spacing(header, 8)
         self.title = QLabel(i18n.t("dl.queue.title"), self)
         self.title.setProperty("role", "muted")
         header.addWidget(self.title)
+        self.speed = QLabel("", self)
+        header.addWidget(self.speed)
         header.addStretch(1)
         self.start_btn = QPushButton(i18n.t("dl.queue.start"), self)
         self.start_btn.clicked.connect(self.service.start_waiting)
@@ -72,6 +79,10 @@ class DownloadQueuePanel(QWidget):
                   activated=self._remove_selected,
                   context=Qt.WidgetShortcut)
         layout.addWidget(self.list, 1)
+
+        self._speed_timer = QTimer(self)
+        self._speed_timer.setInterval(250)
+        self._speed_timer.timeout.connect(self._update_speed)
 
         service.queue_changed.connect(self.refresh)
         self.refresh()
@@ -97,11 +108,34 @@ class DownloadQueuePanel(QWidget):
         active = self.service.active_count()
         self.title.setText(i18n.t("dl.queue.title.active", count=active)
                            if active else i18n.t("dl.queue.title"))
+        self._update_speed(entries)
+        if any(entry["status"] == "downloading" for entry in entries):
+            if not self._speed_timer.isActive():
+                self._speed_timer.start()
+        else:
+            self._speed_timer.stop()
         waiting = self.service.waiting_count()
         self.start_btn.setEnabled(waiting > 0)
         self.start_btn.setText(
             i18n.t("dl.queue.start_count", count=waiting) if waiting
             else i18n.t("dl.queue.start"))
+
+    def _update_speed(self, entries=None):
+        # sum of live transfers, goes quiet when no progress arrived lately
+        if entries is None:
+            entries = self.service.entries()
+        now = time.monotonic()
+        downloading = False
+        total = 0
+        for entry in entries:
+            if entry.get("status") != "downloading":
+                continue
+            downloading = True
+            stamp = entry.get("speed_at")
+            if stamp is not None and now - stamp <= SPEED_STALE:
+                total += max(int(entry.get("speed") or 0), 0)
+        self.speed.setText("%s/s" % format_size(total, zero="0.0 B")
+                           if downloading else "")
 
     def _remove_selected(self):
         for item in self.list.selectedItems():
