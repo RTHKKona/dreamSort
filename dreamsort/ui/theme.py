@@ -5,8 +5,10 @@ import sys
 from string import Template
 
 from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QPainter, QPixmap
-from PySide6.QtWidgets import QDialog, QMainWindow
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QGuiApplication, QMovie, QPainter, QPixmap,
+)
+from PySide6.QtWidgets import QApplication, QDialog, QMainWindow
 
 from . import theme_store
 
@@ -482,6 +484,7 @@ _backdrop_mode = "cover"
 _backdrop_opacity = 1.0
 _backdrop_overlay = theme_store.DEFAULT_OVERLAY
 _backdrop_filter = None
+_backdrop_movie = None
 
 
 def tokens():
@@ -530,6 +533,10 @@ def font_family(mono=False):
 
 def background_active():
     return _backdrop_pixmap is not None and not _high_contrast
+
+
+def background_is_animated():
+    return _backdrop_movie is not None and not _high_contrast
 
 
 def available_themes():
@@ -623,6 +630,60 @@ class _BackdropFilter(QObject):
             except RuntimeError:
                 pass
         return False
+
+
+def _on_backdrop_frame(_index):
+    global _backdrop_pixmap
+    movie = _backdrop_movie
+    if movie is None:
+        return
+    pix = movie.currentPixmap()
+    if pix.isNull():
+        return
+    _backdrop_pixmap = pix
+    for widget in QApplication.topLevelWidgets():
+        try:
+            if (isinstance(widget, (QMainWindow, QDialog))
+                    and widget.isWindow() and widget.isVisible()
+                    and not widget.isMinimized()):
+                widget.update()
+        except RuntimeError:
+            continue
+
+
+def _stop_backdrop_movie():
+    global _backdrop_movie
+    movie = _backdrop_movie
+    _backdrop_movie = None
+    if movie is not None:
+        try:
+            movie.stop()
+            movie.frameChanged.disconnect(_on_backdrop_frame)
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            movie.deleteLater()
+        except RuntimeError:
+            pass
+
+
+def _start_backdrop_movie(path):
+    global _backdrop_movie, _backdrop_pixmap
+    movie = QMovie(path, b"gif")
+    movie.setCacheMode(QMovie.CacheMode.CacheNone)
+    if not movie.isValid():
+        movie.stop()
+        return False
+    movie.jumpToFrame(0)
+    first = movie.currentPixmap()
+    if first.isNull():
+        movie.stop()
+        return False
+    _backdrop_movie = movie
+    _backdrop_pixmap = first
+    movie.frameChanged.connect(_on_backdrop_frame)
+    movie.start()
+    return True
 
 
 def _repair_widget_fonts(app, old_spec, old_app_family, new_spec):
@@ -766,21 +827,26 @@ def apply_theme(app, hc=False, theme_id=None):
         _tokens.update(HIGH_CONTRAST_TOKENS)
     else:
         _tokens.update(spec.colors)
+    _stop_backdrop_movie()
     _backdrop_pixmap = None
     _backdrop_mode = spec.background_mode
     _backdrop_opacity = spec.background_opacity
     _backdrop_overlay = spec.background_overlay
     if spec.background_image and not _high_contrast:
-        pix = QPixmap(spec.background_image)
-        if pix.isNull():
-            try:
-                from .. import app_logging
-                app_logging.warning("Theme background image could not be read: %s",
-                                    spec.background_image)
-            except Exception:
-                pass
+        if (spec.background_image.lower().endswith(".gif")
+                and _start_backdrop_movie(spec.background_image)):
+            app.aboutToQuit.connect(_stop_backdrop_movie, Qt.UniqueConnection)
         else:
-            _backdrop_pixmap = pix
+            pix = QPixmap(spec.background_image)
+            if pix.isNull():
+                try:
+                    from .. import app_logging
+                    app_logging.warning("Theme background image could not be read: %s",
+                                        spec.background_image)
+                except Exception:
+                    pass
+            else:
+                _backdrop_pixmap = pix
     from . import scale as ui_scale
     font = QFont()
     if spec.font_family:

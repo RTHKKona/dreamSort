@@ -92,9 +92,9 @@ Colour values must be `#rgb` or `#rrggbb`. Unknown keys are ignored with a log w
 
 | Key | Meaning |
 | --- | --- |
-| `image` | Path to an image inside the themes folder (`background` may also be a plain path string) |
+| `image` | Path to an image inside the themes folder (`background` may also be a plain path string); `.gif` backgrounds animate |
 | `mode` | `cover` (default), `contain`, `stretch`, `tile` or `center` |
-| `opacity` | Image opacity, 0–1 (default `1`) |
+| `opacity` | Image opacity, 0–1 (default `1`); applies to every GIF frame too |
 | `overlay` | Window-colour veil over the image, 0–1 (default `0.55`); raise it for text readability |
 
-With a background image active, the main window, top/bottom bars and list/details panel frames become transparent so the image shows behind rows and cards; rows and cards keep their own theme colours. **High Contrast** temporarily disables the backdrop and overrides colours for readability.
+With a background image active, the main window, top/bottom bars and list/details panel frames become transparent so the image shows behind rows and cards; rows and cards keep their own theme colours. **High Contrast** temporarily disables the backdrop (including GIF playback) and overrides colours for readability.
