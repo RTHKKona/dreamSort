@@ -1,6 +1,6 @@
 # Auto-Sort
 
-Design draft v5.3, 2026-12-31. Supersedes v4 and turns the v4 sketch into an internally consistent contract. v5 keeps the dedicated sorter package, Sort Results dialog, bundled masterlist, three phases, standard folder-order restoration, Joke/Funny as the 13th preset folder, and MHXX-Recomp as a blocked category. It fixes the contradictions found in a line-by-line audit of v4 against the current code. v5.1 added the drag-to-top reorder defect found in v8.0.10 (10.1). v5.2 adds the theme backdrop and toolbar clipping fixes (10.2), the Download Mods button wording and locale refresh (10.3), and the pauloaires pt-BR translation merge in Phase 1. v5.3 adds the fourth downloader layout and the active-file filter fix (10.4). No code yet for the sorter itself.
+Design draft v5.4, 2026-12-31. Supersedes v4 and turns the v4 sketch into an internally consistent contract. v5 keeps the dedicated sorter package, Sort Results dialog, bundled masterlist, three phases, standard folder-order restoration, Joke/Funny as the 13th preset folder, and MHXX-Recomp as a blocked category. It fixes the contradictions found in a line-by-line audit of v4 against the current code. v5.1 added the drag-to-top reorder defect found in v8.0.10 (10.1). v5.2 adds the theme backdrop and toolbar clipping fixes (10.2), the Download Mods button wording and locale refresh (10.3), and the pauloaires pt-BR translation merge in Phase 1. v5.3 adds the fourth downloader layout and the active-file filter fix (10.4). v5.4 records the Phase 3 implementation details: learned rules, baseline/pending accent state, optional Auto-Sort after install, and per-mode masterlist tweaks.
 
 ## 0. v5 audit: what was wrong in v4 and what changed
 
@@ -289,6 +289,9 @@ Bundled file `dreamsort/sorter/masterlist.json`. Loaded like other package data,
       "conflicts": [],
       "patch_for": [],
       "targets": ["game", "recomp"],
+      "tweaks": {
+        "recomp": {"category": "frameworks", "priority": -5}
+      },
       "note": ""
     }
   ]
@@ -303,6 +306,7 @@ Bundled file `dreamsort/sorter/masterlist.json`. Loaded like other package data,
 - `requires` / `conflicts`: curated declarations for mods whose manifests are missing or incomplete. Merge rule: for a canonical mod, manifest fields are authoritative when present; curated fields fill gaps and add non-duplicate relations. Effective rules used by `rules_resolver.validate`, `_rule_gate`, Auto-Sort dependency resolution and conflict components include the merged curated declarations. Manifest load rules remain strength 100; curated load edges remain strength 70.
 - `patch_for`: ids or `gb:` ids of the mod this one patches; implies a strength-70 load order edge from target to patch and a higher `patch_depth` for shared-file winner selection. Missing, disabled or blocked target: no edge, warning row.
 - `targets`: optional; if the current family is excluded, the whole entry is ignored for this mode.
+- `tweaks`: optional per-mode field overrides keyed by `recomp`, `eden` or `ryujinx`. Allowed fields are `category`, `priority`, `load_after`, `load_before`, `requires`, `conflicts` and `patch_for`. The base entry is resolved first, then the active mode's overrides are applied by `masterlist.lookup(..., mode=...)` / `for_mode`, so Auto-Sort, dependency checks and effective rules use the same mode view. Unknown modes, unknown fields and bad refs fail validation.
 - `note`: free text for maintainers, never shown in UI.
 
 Migration: Phase 2 turns every `KNOWN_MODS` row into an entry (id, category, names = page name + aliases, gb_id), and adds curated extras. `mod_presets` keeps its public constants: `KNOWN_MODS` and `MEMBER_ORDER` are generated from the masterlist at import so existing callers and tests keep working. `tests/test_sorter_masterlist.py` fails if the two drift, if ids repeat, if a version or format is wrong, if a referenced id resolves to nothing, or if a match is ambiguous.
@@ -314,14 +318,28 @@ Phase 2, stored in config.json under `auto_sort`, keyed by the same `mode|path` 
 ```
 "auto_sort": {
   "pins": {"recomp|e:/games/mhgu": ["Better Box", "SkipEndQuestTime"]},
-  "rules": [{"mod": "Foo", "after": "Bar"}],
-  "show_unchanged": false
+  "rules": {
+    "*": [{"mod": "Global Rule", "after": "Base"}],
+    "recomp|e:/games/mhgu": [{"mod": "Foo", "after": "Bar"}]
+  },
+  "show_unchanged": false,
+  "last": {
+    "recomp|e:/games/mhgu": {
+      "order": ["Bar", "Foo"],
+      "enabled": {"Bar": true, "Foo": true}
+    }
+  },
+  "pending": {"recomp|e:/games/mhgu": true},
+  "after_install": false
 }
 ```
 
 - Pins: row context menu "Pin for Auto-Sort" / "Unpin". A pinned mod is an enabled anchor exactly as defined in section 3. Pins are per folder key, so modes do not leak into each other.
-- Ordering rules (D4 resolved): `after` / `before` pairs at strength 90. Manifest strength 100 wins and the dialog shows the contradiction warning; pins also win over user rules.
-- Undo: when a plan is applied with Sort Only, keep the previous screen order, enabled map and folder state in memory. Offer "Undo Auto-Sort" in More while it exists. Invalidate undo on any later edit, toggle, drag, scan, mode switch, folder change, or Apply; after Sort & Apply writes to disk, Undo is unavailable because the plan is already committed.
+- Ordering rules (D4 resolved): `after` / `before` pairs at strength 90. Legacy list rules are treated as wildcard rules; the first learned rule migrates the list into `{"*": [...]}`. Learned rules are stored per folder key under clean mod names and resolve through aliases after Eden/Ryujinx renumbering.
+- Learned rules: after a manual reorder contradicts the remembered Auto-Sort P order, the row context menu offers up to two actions, "Always load X after Y" / "Always load X before Y". Accepting one appends a strength-90 user rule (without duplicates), saves config, invalidates undo, and shows "Saved Auto-Sort rule. It will apply on the next sort." Candidates compare current P order against the last baseline P order.
+- Baseline, pending state and accent dot: every applied plan, explicit no-op sort and undo records the current clean names and enabled map per folder key in `last`. A successful install/update marks `pending` for the folder key; a later scan also marks pending when current clean names are absent from the baseline. The Auto-Sort button paints an accent dot (`accent` theme token) and switches to the pending tooltip while pending is true. Pending clears when a plan is applied, an empty plan is confirmed, or the current order is remembered. Ryujinx's special `cheats` row is excluded from baseline tracking.
+- Auto-Sort after install: off by default in the More menu. When enabled, a successful install/update schedules Auto-Sort to open after the post-install scan finishes, so conflict choices still go through the dialog. It never silently applies a plan.
+- Undo: when a plan is applied with Sort Only, keep the previous screen order, enabled map and folder state in memory. Offer "Undo Auto-Sort" in More while it exists. Invalidate undo on any later edit, toggle, drag, scan, mode switch, folder change, or Apply; after Sort & Apply writes to disk, Undo is unavailable because the plan is already committed. Undo also records the restored order as the new baseline.
 - Remembering the "show unchanged" checkbox state is optional.
 
 ## 10. UI
@@ -557,10 +575,11 @@ Phase 2 (v8.0.12) - Masterlist and user control:
 
 Phase 3 (v8.0.13) - Convenience and learning:
 
-- Optional learned rules: after a manual drag that contradicts the last Auto-Sort, offer "Always load X after Y" in the row context menu (stored as user rules at strength 90).
-- Soft prompt after install/update: accent dot on Auto-Sort when the last sort predates newly installed mods; never auto-runs.
-- Optional "Auto-Sort after install" setting, off by default.
-- Masterlist refresh through app releases; optional per-mode masterlist tweaks.
+- Learned rules: compare current P order against the last Auto-Sort baseline; row context menu offers "Always load X after/before Y" at strength 90. Stored per folder key with wildcard migration, duplicate suppression, alias resolution after renumbering, and status confirmation.
+- Baseline and accent prompt: persist last sorted clean order/enabled map and pending flags per mode/folder key; accent dot on Auto-Sort with pending tooltip when an install/update or new mod appears after the baseline. Never auto-applies.
+- Optional "Auto-Sort after install" in More, off by default: after a successful install/update and post-install scan, opens Auto-Sort for review; conflict choices still go through the dialog.
+- Masterlist refresh through app releases; per-mode masterlist tweaks implemented (`tweaks` keyed by `recomp`/`eden`/`ryujinx`) and covered by validation, lookup and plan tests.
+- Phase 3 tests in `tests/test_sort_view.py`, `tests/test_sorter_masterlist.py`; locale keys for accent tooltip, learned actions, after-install toggle and statuses added across all nine catalogs.
 
 ## 15. Test plan
 

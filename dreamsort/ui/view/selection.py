@@ -441,6 +441,22 @@ class ViewSelectionMixin:
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
             menu.addSeparator()
 
+        learner = getattr(self, "_learned_rule_candidates", None)
+        cleaner = getattr(self, "_sort_clean_id", None)
+        if (callable(learner) and not multi
+                and mod_id in self._orderable_ids()):
+            pairs = learner(mod_id)
+            display_mod = cleaner(mod_id) if callable(cleaner) else mod_id
+            for field, target in pairs[:2]:
+                key = ("menu.always_after" if field == "after"
+                       else "menu.always_before")
+                menu.addAction(
+                    i18n.t(key, mod=display_mod, target=target),
+                    lambda _checked=False, f=field, t=target:
+                    self._add_learned_rule(mod_id, f, t))
+            if pairs:
+                menu.addSeparator()
+
         pin_toggle = getattr(self, "_toggle_pin", None)
         is_pinned = getattr(self, "_is_mod_pinned", None)
         if (callable(pin_toggle) and callable(is_pinned)

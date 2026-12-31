@@ -271,7 +271,8 @@ class _Builder:
         if self.ml is not None:
             merged_rules, merged_aliases, matches, excluded, warnings = (
                 masterlist_mod.apply(self.rules, self.aliases,
-                                     self.identities, self.target, self.ml))
+                                     self.identities, self.target, self.ml,
+                                     mode=self.snapshot.mode))
             self.rules = merged_rules
             self.aliases = merged_aliases
             self.master_matches = matches
@@ -701,9 +702,16 @@ class _Builder:
         for row in getattr(self.snapshot, "user_rules", None) or ():
             if not isinstance(row, dict):
                 continue
-            mod_id = row.get("mod")
-            if mod_id not in self.mods:
+            raw_mod = row.get("mod")
+            if not raw_mod:
                 continue
+            if raw_mod in self.mods:
+                mod_id = raw_mod
+            else:
+                mod_id = self._target_mod(
+                    _resolve(str(raw_mod), self.aliases))
+                if mod_id is None:
+                    continue
             for field_name, reverse in (("after", False), ("before", True)):
                 ref = row.get(field_name)
                 if not ref:

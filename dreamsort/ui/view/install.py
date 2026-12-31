@@ -540,6 +540,14 @@ class ViewInstallMixin:
             dialogs.warn(self, i18n.t("error.title.mode_mismatch"),
                          i18n.t("error.msg.mode_mismatch", mods=", ".join(m for m in mismatched if m)))
         if installed:
+            marker = getattr(self, "_mark_auto_sort_pending", None)
+            if callable(marker):
+                marker(True)
+            after_check = getattr(self, "_auto_sort_after_install_enabled", None)
+            if callable(after_check) and after_check():
+                key_getter = getattr(self, "_auto_sort_key", None)
+                self._pending_auto_sort_run = (
+                    key_getter() if callable(key_getter) else None)
             self._status("Installed %d mod%s. Refreshing..."
                          % (installed, "" if installed == 1 else "s"))
             self.run_scan()

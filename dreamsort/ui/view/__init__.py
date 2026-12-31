@@ -88,6 +88,7 @@ class DreamSortView(
         self.game_info = None
         self._pack_finding = None
         self.pack_muted = set()
+        self._pending_auto_sort_run = None
         # post-launch recomp watch + overlay state
         self._recomp_watch = None
         self._recomp_watcher = None

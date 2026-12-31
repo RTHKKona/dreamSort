@@ -11,6 +11,9 @@ import sys
 DEFAULT_PATH = os.path.join(os.path.dirname(__file__), "masterlist.json")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
 _CACHE = {}
+_MODE_KEYS = ("recomp", "eden", "ryujinx")
+_TWEAK_FIELDS = ("category", "priority", "load_after", "load_before",
+                 "requires", "conflicts", "patch_for")
 
 
 def normalize(text):
@@ -83,6 +86,7 @@ class MasterEntry:
     patch_for: tuple = ()
     targets: tuple = ()
     note: str = ""
+    tweaks: dict = None
 
     def __getitem__(self, key):
         return getattr(self, key)
@@ -195,12 +199,12 @@ class Masterlist:
                                    if length == longest)
         return []
 
-    def lookup(self, identity, canonical=None, target=None):
+    def lookup(self, identity, canonical=None, target=None, mode=None):
         # returns entry, ambiguous warning, excluded by targets
         hits = self._raw_match(identity, canonical, target)
         if hits:
             if len(hits) == 1:
-                return hits[0], None, False
+                return for_mode(hits[0], mode), None, False
             return None, {
                 "kind": "masterlist_ambiguous",
                 "mod": canonical or "",
@@ -212,8 +216,10 @@ class Masterlist:
                 return None, None, True
         return None, None, False
 
-    def match(self, identity, canonical=None, target=None, aliases=None):
-        entry, warning, _excluded = self.lookup(identity, canonical, target)
+    def match(self, identity, canonical=None, target=None, aliases=None,
+              mode=None):
+        entry, warning, _excluded = self.lookup(
+            identity, canonical, target, mode=mode)
         return entry, warning
 
 
@@ -288,6 +294,34 @@ def _validate_entry(entry, index, errors):
     note = entry.get("note", "")
     if note is not None and not isinstance(note, str):
         errors.append("mods[%d]: note must be a string" % index)
+    tweaks = entry.get("tweaks", {})
+    if tweaks is None:
+        tweaks = {}
+    if not isinstance(tweaks, dict):
+        errors.append("mods[%d]: tweaks must be an object" % index)
+    else:
+        for mode, override in tweaks.items():
+            if mode not in _MODE_KEYS:
+                errors.append("mods[%d]: unknown tweak mode %r"
+                              % (index, mode))
+                continue
+            if not isinstance(override, dict):
+                errors.append("mods[%d]: tweak %s must be an object"
+                              % (index, mode))
+                continue
+            unknown = [key for key in override if key not in _TWEAK_FIELDS]
+            if unknown:
+                errors.append("mods[%d]: unknown tweak field(s) for %s: %s"
+                              % (index, mode, ", ".join(sorted(unknown))))
+                continue
+            merged = dict(entry)
+            merged.pop("tweaks", None)
+            merged.update(override)
+            sub = []
+            _validate_entry(merged, index, sub)
+            for message in sub:
+                errors.append("mods[%d] tweak %s: %s"
+                              % (index, mode, message))
 
 
 def validate_data(data):
@@ -353,17 +387,24 @@ def validate_data(data):
     for entry in mods:
         if not isinstance(entry, dict):
             continue
-        for field in ("load_after", "load_before", "patch_for",
-                      "requires", "conflicts"):
-            refs = _as_refs(entry.get(field)) if not isinstance(
-                entry.get(field), dict) else tuple(entry.get(field) or ())
-            for raw in refs:
-                ref = str(raw)
-                if ref.startswith("gb:"):
-                    ref = ref[3:]
-                if ref not in valid_refs:
-                    errors.append("%s: unknown ref %r"
-                                  % (entry.get("id", "?"), raw))
+        sources = [entry]
+        tweaks = entry.get("tweaks")
+        if isinstance(tweaks, dict):
+            sources.extend(override for override in tweaks.values()
+                           if isinstance(override, dict))
+        for source in sources:
+            for field in ("load_after", "load_before", "patch_for",
+                          "requires", "conflicts"):
+                refs = (_as_refs(source.get(field))
+                        if not isinstance(source.get(field), dict)
+                        else tuple(source.get(field) or ()))
+                for raw in refs:
+                    ref = str(raw)
+                    if ref.startswith("gb:"):
+                        ref = ref[3:]
+                    if ref not in valid_refs:
+                        errors.append("%s: unknown ref %r"
+                                      % (entry.get("id", "?"), raw))
     return errors
 
 
@@ -384,6 +425,42 @@ def validate(data=None):
 
 def clear_cache():
     _CACHE.clear()
+
+
+def _parse_tweaks(raw):
+    tweaks = {}
+    if not isinstance(raw, dict):
+        return tweaks
+    for mode, override in raw.items():
+        if mode not in _MODE_KEYS or not isinstance(override, dict):
+            continue
+        item = {}
+        if "category" in override:
+            item["category"] = str(override.get("category") or "").strip()
+        if "priority" in override:
+            value = override.get("priority", 0)
+            if isinstance(value, bool) or not isinstance(value, int):
+                value = 0
+            item["priority"] = value
+        for field in ("load_after", "load_before", "patch_for"):
+            if field in override:
+                item[field] = _as_refs(override.get(field))
+        for field in ("requires", "conflicts"):
+            if field in override:
+                item[field] = _as_relations(override.get(field))
+        if item:
+            tweaks[mode] = item
+    return tweaks
+
+
+def for_mode(entry, mode):
+    if entry is None or not mode:
+        return entry
+    tweaks = getattr(entry, "tweaks", None) or {}
+    override = tweaks.get(str(mode).lower())
+    if not override:
+        return entry
+    return replace(entry, **override)
 
 
 def _build_entry(raw):
@@ -419,6 +496,7 @@ def _build_entry(raw):
         patch_for=_as_refs(raw.get("patch_for")),
         targets=_as_refs(raw.get("targets")),
         note=str(raw.get("note") or ""),
+        tweaks=_parse_tweaks(raw.get("tweaks")),
     )
 
 
@@ -479,7 +557,7 @@ def coerce(value):
     return None
 
 
-def apply(rules, aliases, identities, target, ml=None):
+def apply(rules, aliases, identities, target, ml=None, mode=None):
     # merge curated requires/conflicts into effective rules; never load edges
     from ..rules.model import ModRules
     ml = coerce(ml) if ml is not None else load()
@@ -495,7 +573,8 @@ def apply(rules, aliases, identities, target, ml=None):
     for key in sorted(identities or {}, key=str):
         identity = identities.get(key) or {}
         canonical = out_aliases.get(key, key)
-        entry, warning, is_excluded = ml.lookup(identity, canonical, target)
+        entry, warning, is_excluded = ml.lookup(
+            identity, canonical, target, mode=mode)
         if warning:
             warning = dict(warning)
             warning["mod"] = warning.get("mod") or key
@@ -535,9 +614,10 @@ def apply(rules, aliases, identities, target, ml=None):
     return out_rules, out_aliases, matches, excluded, warnings
 
 
-def merge_effective_rules(rules, aliases, identities, target=None, ml=None):
+def merge_effective_rules(rules, aliases, identities, target=None, ml=None,
+                          mode=None):
     merged, merged_aliases, matches, _excluded, warnings = apply(
-        rules, aliases, identities, target, ml)
+        rules, aliases, identities, target, ml, mode=mode)
     return merged, merged_aliases, matches, warnings
 
 

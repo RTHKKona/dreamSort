@@ -129,7 +129,8 @@ class ViewRulesMixin:
         target = rules_store.target_for_mode(self.mode)
         rules, aliases, _matches, _warnings = (
             masterlist_mod.merge_effective_rules(
-                rules, aliases, identities, target, masterlist_mod.load()))
+                rules, aliases, identities, target, masterlist_mod.load(),
+                mode=self.mode))
         # resolve leftover refs by their name tail: manifests may name the
         # dependency by its page id while the folder or plugin differs
         for rule in list(rules.values()):

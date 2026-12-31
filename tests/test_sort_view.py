@@ -6,6 +6,7 @@ from unittest import mock
 from dreamsort import mod_folders, mod_presets
 from dreamsort.rules.model import ModRules
 from dreamsort.sorter import build_plan, SortPlan, SortSnapshot
+from dreamsort.ui.view.core import ViewCoreMixin
 from dreamsort.ui.view.sorting import ViewSortMixin
 
 
@@ -223,6 +224,233 @@ class SortViewApplyTests(unittest.TestCase):
         self.assertTrue(view._can_undo_auto_sort())
         self.assertTrue(view._apply_sort_plan(plan))
         self.assertFalse(view._can_undo_auto_sort())
+
+
+class Phase3FakeButton:
+    def __init__(self):
+        self.accent = False
+        self.tooltip = ""
+        self.enabled = True
+
+    def set_accent(self, on):
+        self.accent = bool(on)
+
+    def setToolTip(self, text):
+        self.tooltip = text
+
+    def setEnabled(self, on):
+        self.enabled = bool(on)
+
+
+class Phase3FakeView(FakeView):
+    def __init__(self, state, ids, enabled=None):
+        super().__init__(state, ids, enabled)
+        self.auto_sort_btn = Phase3FakeButton()
+        self._scanning = False
+        self.current_state = "idle"
+        self._pending_auto_sort_run = None
+        self._closing = False
+
+
+class CoreSaveFake(ViewCoreMixin):
+    def __init__(self, auto_sort_state):
+        self.ryujinx_exe_path = ""
+        self.game_file_path = ""
+        self.recomp_exe_path = ""
+        self.eden_exe_path = ""
+        self.mode = "recomp"
+        self.remember_mode = False
+        self.logging_enabled = True
+        self.high_contrast = False
+        self.theme = ""
+        self.emulator = mock.Mock(mode="recomp", mods_path="")
+        self.profiles = {}
+        self.mod_profiles = {}
+        self.rules_overrides = {}
+        self.mod_folders = {}
+        self.auto_sort_state = auto_sort_state
+        self.pack_muted = set()
+        self.display_path = ""
+        self.paths = {}
+        self.splitter = None
+        self._splitter_user_set = False
+        self._download_strip_height = None
+        self._download_strip_user_set = False
+
+    def _folder_key(self):
+        return "recomp|test"
+
+    def window(self):
+        return mock.Mock(updater=None, github=None)
+
+
+class Phase3SortViewTests(unittest.TestCase):
+    def _state(self):
+        state = mod_folders.new_state()
+        keys = mod_presets.ensure_preset(state)
+        state["assign"]["one"] = keys["frameworks"]
+        state["assign"]["two"] = keys["skins"]
+        return state
+
+    def test_baseline_pending_accent_and_new_mod_detection(self):
+        view = Phase3FakeView(self._state(), ["one"])
+        view._remember_current_auto_sort_order()
+        self.assertEqual(view.auto_sort_state["last"]["recomp|test"]["order"],
+                         ["one"])
+        self.assertFalse(view.auto_sort_btn.accent)
+        view.root.ids = ["two", "one"]
+        view._after_scan_auto_sort_update()
+        self.assertTrue(view._auto_sort_pending())
+        self.assertTrue(view.auto_sort_btn.accent)
+        view._remember_current_auto_sort_order()
+        self.assertFalse(view._auto_sort_pending())
+        self.assertFalse(view.auto_sort_btn.accent)
+
+    def test_apply_plan_records_baseline_and_clears_pending(self):
+        state = self._state()
+        view = Phase3FakeView(state, ["two", "one"])
+        plan = build_plan(SortSnapshot(
+            folder_key="recomp|test", mode="recomp", later_wins=True,
+            screen_ids=["two", "one"],
+            enabled={"two": True, "one": True},
+            installed={"one", "two"}, folders=state,
+            identities={"one": {"gb_mod_id": "732712"},
+                        "two": {"gb_category": "Skins"}},
+            target="recomp"))
+        view._mark_auto_sort_pending(True)
+        self.assertTrue(view.auto_sort_btn.accent)
+        self.assertTrue(view._apply_sort_plan(plan))
+        last = view.auto_sort_state["last"]["recomp|test"]
+        self.assertEqual(last["order"], plan.screen_order)
+        self.assertEqual(last["enabled"], plan.enabled)
+        self.assertFalse(view._auto_sort_pending())
+        self.assertFalse(view.auto_sort_btn.accent)
+
+    def test_apply_plan_failure_restores_baseline_and_pending(self):
+        state = self._state()
+        view = Phase3FakeView(state, ["two", "one"])
+        view._store_auto_sort_baseline(["old"], {"old": True})
+        view._mark_auto_sort_pending(True)
+        plan = build_plan(SortSnapshot(
+            folder_key="recomp|test", mode="recomp", later_wins=True,
+            screen_ids=["two", "one"],
+            enabled={"two": True, "one": True},
+            installed={"one", "two"}, folders=state,
+            identities={"one": {"gb_mod_id": "732712"},
+                        "two": {"gb_category": "Skins"}},
+            target="recomp"))
+        view.fail_render = True
+        with mock.patch("dreamsort.ui.view.sorting.dialogs.error"):
+            self.assertFalse(view._apply_sort_plan(plan))
+        self.assertEqual(
+            view.auto_sort_state["last"]["recomp|test"]["order"], ["old"])
+        self.assertTrue(view._auto_sort_pending())
+
+    def test_learned_rule_candidates_and_legacy_migration(self):
+        view = Phase3FakeView(self._state(), ["two", "one"])
+        view._store_auto_sort_baseline(["one", "two"],
+                                       {"one": True, "two": True})
+        self.assertEqual(view._learned_rule_candidates("two"),
+                         [("before", "one")])
+        self.assertEqual(view._learned_rule_candidates("one"),
+                         [("after", "two")])
+        view.auto_sort_state["rules"] = [{"mod": "old", "after": "base"}]
+        self.assertTrue(view._add_learned_rule("two", "before", "one"))
+        rules = view.auto_sort_state["rules"]
+        self.assertEqual(rules["*"], [{"mod": "old", "after": "base"}])
+        self.assertEqual(rules["recomp|test"],
+                         [{"mod": "two", "before": "one"}])
+        self.assertEqual(view._auto_sort_user_rules(),
+                         [{"mod": "old", "after": "base"},
+                          {"mod": "two", "before": "one"}])
+        self.assertEqual(view._learned_rule_candidates("two"), [])
+        self.assertTrue(view._add_learned_rule("two", "before", "one"))
+        self.assertEqual(len(rules["recomp|test"]), 1)
+        self.assertEqual(view.status_calls[-1],
+                         "Saved Auto-Sort rule. It will apply on the next sort.")
+
+    def test_after_install_auto_sort_schedules_open_only_when_enabled(self):
+        view = Phase3FakeView(self._state(), ["one", "two"])
+        view._pending_auto_sort_run = "recomp|test"
+        view.auto_sort_state["after_install"] = True
+        with mock.patch("dreamsort.ui.view.sorting.QTimer.singleShot") as shot:
+            view._after_scan_auto_sort_update()
+        self.assertIsNone(view._pending_auto_sort_run)
+        shot.assert_called_once_with(0, view.open_auto_sort)
+        view._pending_auto_sort_run = "recomp|test"
+        view.auto_sort_state["after_install"] = False
+        with mock.patch("dreamsort.ui.view.sorting.QTimer.singleShot") as shot:
+            view._after_scan_auto_sort_update()
+        self.assertIsNone(view._pending_auto_sort_run)
+        self.assertFalse(shot.called)
+
+    def test_toggle_after_install_saves_and_reports(self):
+        view = Phase3FakeView(self._state(), ["one"])
+        view._toggle_auto_sort_after_install(True)
+        self.assertTrue(view.auto_sort_state["after_install"])
+        self.assertEqual(view.saved, 1)
+        self.assertEqual(view.status_calls[-1],
+                         "Auto-Sort after install enabled.")
+        view._toggle_auto_sort_after_install(False)
+        self.assertFalse(view.auto_sort_state["after_install"])
+        self.assertEqual(view.saved, 2)
+        self.assertEqual(view.status_calls[-1],
+                         "Auto-Sort after install disabled.")
+
+    def test_save_config_merges_auto_sort_maps_per_folder_key(self):
+        stored = {
+            "auto_sort": {
+                "pins": {"eden|other": ["E"]},
+                "rules": {"*": [{"mod": "G", "after": "B"}]},
+                "last": {"eden|other": {"order": ["E"], "enabled": {}}},
+                "pending": {"eden|other": True, "recomp|test": True},
+                "after_install": False,
+            }
+        }
+        fake = CoreSaveFake({
+            "pins": {},
+            "rules": {"recomp|test": [{"mod": "A", "after": "B"}]},
+            "last": {"recomp|test": {"order": ["B", "A"],
+                                     "enabled": {"B": True, "A": True}}},
+            "pending": {},
+            "after_install": True,
+        })
+        written = {}
+        with mock.patch("dreamsort.ui.view.core.read_config",
+                        return_value=stored), \
+                mock.patch("dreamsort.ui.view.core.write_config",
+                           side_effect=written.update):
+            fake.save_config()
+        saved = written["auto_sort"]
+        self.assertEqual(saved["pins"], {"eden|other": ["E"]})
+        self.assertEqual(saved["last"]["eden|other"]["order"], ["E"])
+        self.assertNotIn("recomp|test", saved["pending"])
+        self.assertEqual(saved["rules"]["*"], [{"mod": "G", "after": "B"}])
+        self.assertEqual(saved["rules"]["recomp|test"],
+                         [{"mod": "A", "after": "B"}])
+        self.assertTrue(saved["after_install"])
+
+    def test_learned_rule_resolves_clean_name_after_renumbering(self):
+        state = self._state()
+        view = Phase3FakeView(state, ["003_two", "002_one"])
+        view.rules = {}
+        view._rules_snapshot = lambda: (
+            {"003_two", "002_one"}, {"003_two", "002_one"}, {},
+            {"003_two": "two", "002_one": "one"}, state)
+        view._preset_identity = lambda mod_id: {}
+        view._recomp_order_ids = lambda: list(view.root.ids)
+        view._sort_mod_ids = lambda: list(view.root.ids)
+        view._conflict_later_wins = lambda: True
+        view._sort_clean_id = lambda mod_id: {
+            "003_two": "two", "002_one": "one"}.get(mod_id, mod_id)
+        view._learned_rule_candidates = lambda mod_id: []
+        view._add_learned_rule("003_two", "before", "one")
+        snapshot = view._collect_sort_snapshot()
+        self.assertEqual(snapshot.user_rules,
+                         [{"mod": "two", "before": "one"}])
+        plan = build_plan(snapshot)
+        self.assertFalse(any(w.get("kind") == "user_rule_missing"
+                             for w in plan.warnings))
 
 
 if __name__ == "__main__":

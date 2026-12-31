@@ -437,5 +437,71 @@ class MasterlistRulesTests(unittest.TestCase):
                             for w in plan3.warnings))
 
 
+class MasterlistModeTweaksTests(unittest.TestCase):
+    def test_tweak_validation_errors(self):
+        good = table(item("tester/alpha", ["Alpha"], category="skins",
+                          tweaks={"recomp": {"category": "frameworks",
+                                             "priority": -5}}))
+        self.assertEqual(masterlist.validate(good), [])
+        bad_mode = table(item("tester/alpha", ["Alpha"], category="skins",
+                              tweaks={"switch": {"category": "ui"}}))
+        self.assertTrue(any("unknown tweak mode" in e
+                            for e in masterlist.validate(bad_mode)))
+        bad_field = table(item("tester/alpha", ["Alpha"], category="skins",
+                               tweaks={"eden": {"colour": "blue"}}))
+        self.assertTrue(any("unknown tweak field" in e
+                            for e in masterlist.validate(bad_field)))
+        bad_ref = table(item("tester/alpha", ["Alpha"], category="skins",
+                             tweaks={"ryujinx": {"load_after": ["b/nope"]}}))
+        self.assertTrue(any("unknown ref" in e
+                            for e in masterlist.validate(bad_ref)))
+
+    def test_lookup_applies_mode_specific_fields_only(self):
+        data = table(
+            item("tester/alpha", ["Alpha"], category="skins", priority=1,
+                 load_after=["tester/beta"],
+                 tweaks={"recomp": {"category": "frameworks",
+                                    "priority": -5,
+                                    "load_before": ["tester/beta"]},
+                         "eden": {"category": "ui"}}),
+            item("tester/beta", ["Beta"], category="skins"))
+        ml = masterlist.from_data(data)
+        base, warning, excluded = ml.lookup(
+            {"names": ["Alpha"]}, target="game")
+        self.assertIsNone(warning)
+        self.assertFalse(excluded)
+        self.assertEqual(base.category, "skins")
+        self.assertEqual(base.priority, 1)
+        self.assertEqual(base.load_after, ("tester/beta",))
+        self.assertEqual(base.load_before, ())
+        recomp, _, _ = ml.lookup({"names": ["Alpha"]}, target="recomp",
+                                 mode="recomp")
+        self.assertEqual(recomp.category, "frameworks")
+        self.assertEqual(recomp.priority, -5)
+        self.assertEqual(recomp.load_before, ("tester/beta",))
+        self.assertEqual(recomp.load_after, ("tester/beta",))
+        eden, _, _ = ml.lookup({"names": ["Alpha"]}, target="game",
+                               mode="eden")
+        self.assertEqual(eden.category, "ui")
+        self.assertEqual(eden.priority, 1)
+
+    def test_plan_uses_mode_tweak_category(self):
+        data = table(item("tester/alpha", ["Alpha"], category="skins",
+                          tweaks={"recomp": {"category": "frameworks"}}))
+        ml = masterlist.from_data(data)
+        plan = plan_for(["one"], {"one": {"names": ["Alpha"]}},
+                        ml=ml, target="recomp", mode="recomp")
+        assigned = plan.folder_state["assign"]["one"]
+        folder = [row for row in plan.folder_state["folders"]
+                  if row["id"] == assigned][0]
+        self.assertEqual(folder.get("preset"), "frameworks")
+        plan_eden = plan_for(["one"], {"one": {"names": ["Alpha"]}},
+                             ml=ml, target="game", mode="eden")
+        assigned_eden = plan_eden.folder_state["assign"]["one"]
+        folder_eden = [row for row in plan_eden.folder_state["folders"]
+                       if row["id"] == assigned_eden][0]
+        self.assertEqual(folder_eden.get("preset"), "skins")
+
+
 if __name__ == "__main__":
     unittest.main()

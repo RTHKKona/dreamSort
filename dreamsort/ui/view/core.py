@@ -35,6 +35,9 @@ class ViewCoreMixin:
         self.auto_sort_state.setdefault("pins", {})
         self.auto_sort_state.setdefault("rules", [])
         self.auto_sort_state.setdefault("show_unchanged", False)
+        self.auto_sort_state.setdefault("last", {})
+        self.auto_sort_state.setdefault("pending", {})
+        self.auto_sort_state.setdefault("after_install", False)
         self.pack_muted = set(config.get("pack_muted", []) or [])
         self._saved_paths = {
             "ryujinx": expand_path(config.get("mods_path", "") or ""),
@@ -80,20 +83,35 @@ class ViewCoreMixin:
         merged_folders.update(self.mod_folders)
         config["mod_folders"] = merged_folders
         stored_sort = read_config().get("auto_sort")
-        merged_sort = (copy.deepcopy(stored_sort)
+        stored_sort = (copy.deepcopy(stored_sort)
                        if isinstance(stored_sort, dict) else {})
+        merged_sort = copy.deepcopy(stored_sort)
         current_sort = getattr(self, "auto_sort_state", None)
         if isinstance(current_sort, dict):
-            pins = dict(merged_sort.get("pins") or {})
-            current_pins = current_sort.get("pins")
-            if isinstance(current_pins, dict):
-                pins.update(copy.deepcopy(current_pins))
-                key_getter = getattr(self, "_folder_key", None)
-                key = key_getter() if callable(key_getter) else None
-                if key and key not in current_pins:
-                    pins.pop(key, None)
-            merged_sort.update(copy.deepcopy(current_sort))
-            merged_sort["pins"] = pins
+            current_copy = copy.deepcopy(current_sort)
+            key_getter = getattr(self, "_folder_key", None)
+            key = key_getter() if callable(key_getter) else None
+            for field in ("pins", "rules", "last", "pending"):
+                current_map = current_copy.get(field)
+                base_map = stored_sort.get(field)
+                if isinstance(current_map, dict):
+                    merged_map = (dict(base_map)
+                                  if isinstance(base_map, dict) else {})
+                    merged_map.update(current_map)
+                    if key and key not in current_map:
+                        merged_map.pop(key, None)
+                    merged_sort[field] = merged_map
+                elif (field == "rules" and isinstance(base_map, dict)
+                      and not current_map):
+                    merged_sort[field] = copy.deepcopy(base_map)
+            for field, value in current_copy.items():
+                if field in ("pins", "rules", "last", "pending"):
+                    if isinstance(value, dict):
+                        continue
+                    if (field == "rules" and not value
+                            and isinstance(stored_sort.get("rules"), dict)):
+                        continue
+                merged_sort[field] = value
         config["auto_sort"] = merged_sort
         # other views share the file, so keep their mutes too
         muted = set(read_config().get("pack_muted", []) or [])

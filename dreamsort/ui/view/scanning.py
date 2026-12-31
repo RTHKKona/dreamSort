@@ -145,6 +145,9 @@ class ViewScanMixin:
                 message + "  " + i18n.t("status.load_adjusted"))
         else:
             self._status(message)
+        refresh_sort = getattr(self, "_after_scan_auto_sort_update", None)
+        if callable(refresh_sort):
+            refresh_sort()
         self.save_config()
         self._maybe_check_updates()
 
@@ -281,6 +284,9 @@ class ViewScanMixin:
             self._status(status)
         self._refresh_structure_sign()
         self._check_pack()
+        refresh_sort = getattr(self, "_after_scan_auto_sort_update", None)
+        if callable(refresh_sort):
+            refresh_sort()
         self.save_config()
         self._maybe_check_updates()
 

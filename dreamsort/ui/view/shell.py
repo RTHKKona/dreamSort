@@ -1,7 +1,8 @@
 # view shell mixin: ui construction, menus, download strip
 
 import os
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, QRectF
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
     QProgressBar, QPushButton, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout,
@@ -22,6 +23,46 @@ from ...redact import redact_path
 from ..icons import action_icon, set_icon
 from ... import i18n
 from .. import dialogs, scale as ui_scale
+
+
+class AutoSortButton(QPushButton):
+    # small accent dot in the corner when new mods need a sort check
+
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self._accent = False
+
+    def accent(self):
+        return self._accent
+
+    def set_accent(self, on):
+        on = bool(on)
+        if on == self._accent:
+            return
+        self._accent = on
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._accent:
+            return
+        try:
+            from ..theme import token
+            color = QColor(token("accent"))
+        except Exception:
+            color = QColor("#ffb74d")
+        if not color.isValid():
+            color = QColor("#ffb74d")
+        ui_scale_now = max(0.5, min(1.6, ui_scale.factor()))
+        diameter = max(5.0, 6.0 * ui_scale_now)
+        margin = max(3.0, 4.0 * ui_scale_now)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(QRectF(self.width() - margin - diameter,
+                                   margin, diameter, diameter))
+        painter.end()
 
 
 class ViewShellMixin:
@@ -147,7 +188,7 @@ class ViewShellMixin:
         self.refresh_btn.clicked.connect(self.refresh_mods)
         actions.addWidget(self.refresh_btn)
 
-        self.auto_sort_btn = QPushButton(t("shell.auto_sort"), bar)
+        self.auto_sort_btn = AutoSortButton(t("shell.auto_sort"), bar)
         set_icon(self.auto_sort_btn, "auto-sort")
         self.auto_sort_btn.setToolTip(t("shell.auto_sort.tooltip"))
         self.auto_sort_btn.setEnabled(False)
@@ -279,6 +320,18 @@ class ViewShellMixin:
                     lambda _checked=False, item=record:
                     self._open_tool_folder(item))
             menu.addSeparator()
+        after_enabled = False
+        after_check = getattr(self, "_auto_sort_after_install_enabled", None)
+        if callable(after_check):
+            after_enabled = after_check()
+        after_action = menu.addAction(
+            action_icon("auto-sort"),
+            i18n.t("menu.more.auto_sort_after_install"),
+            self._toggle_auto_sort_after_install)
+        after_action.setCheckable(True)
+        after_action.setChecked(bool(after_enabled))
+        after_action.setToolTip(
+            i18n.t("menu.more.auto_sort_after_install.tip"))
         undo_check = getattr(self, "_can_undo_auto_sort", None)
         if callable(undo_check) and undo_check():
             undo_slot = getattr(self, "_undo_auto_sort", None)
