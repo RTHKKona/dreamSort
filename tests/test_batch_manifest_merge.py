@@ -405,6 +405,196 @@ class GameBananaSeamTests(unittest.TestCase):
                 self.assertEqual(manifest["id"], mod_id)
 
 
+class MultiDownloadPartCollisionTests(unittest.TestCase):
+    # several downloads from one page must not overwrite each other
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.folder = self._tmp.name
+        self.target = os.path.join(self.folder, "mods")
+        os.makedirs(self.target)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_part(self, key, member, mid, mname):
+        path = os.path.join(self.folder, key + ".7z")
+        members = [(member, payload(key))]
+        if mid is not None:
+            members.append(("manifest.json", part_manifest(mid, mname)))
+        write_archive(path, members)
+        return path
+
+    def run_jobs(self, items, gb_meta):
+        context = {"items": items, "target_dir": self.target,
+                   "gb_meta": gb_meta}
+        prompts = []
+
+        def fake_confirm(_parent, title, message):
+            prompts.append((title, message))
+            return self._confirm_answer
+
+        self._confirm_answer = getattr(self, "_confirm_answer", True)
+        view = SimpleNamespace(
+            mode="ryujinx", _install_staging=[], progress_header=Mock(),
+            progress_detail=Mock(), progress_bar=Mock(), _cancel_install=Mock(),
+            _on_install_finished=Mock(), _on_install_error=Mock(),
+            _on_install_progress=Mock())
+        with patch("dreamsort.ui.view.install.run_worker") as run, \
+                patch("dreamsort.ui.view.install.dialogs.confirm",
+                      side_effect=fake_confirm):
+            DreamSortView._build_install_jobs(view, context)
+            if not run.called:
+                return prompts, {"done": [], "errors": []}, view
+            worker = run.call_args.args[1]
+            results = []
+            worker.finished.connect(results.append)
+            worker.work()
+            return prompts, results[0], view
+
+    def install_single(self, archive, file_id, group, confirm=True):
+        self._confirm_answer = confirm
+        record = {"gb_mod_id": "737441", "gb_file_id": str(file_id)}
+        gb_meta = {"profile": {"mod_id": "737441", "name": LABEL},
+                   "record": record, "selected_groups": [group]}
+        return self.run_jobs([archive], gb_meta)
+
+    def test_separate_part_downloads_do_not_prompt_or_overwrite(self):
+        one = self.write_part(
+            "main", "romfs/nativeNX/main.bin", "hdproject/main",
+            "HD Project (Trimmed) Main")
+        two = self.write_part(
+            "monsters", "romfs/nativeNX/monsters.bin", "hdproject/monsters",
+            "HD Project (Trimmed) - Monsters")
+        group_one = inspect_package_groups(one, {"category": "Mods"})[0]
+        group_two = inspect_package_groups(two, {"category": "Mods"})[0]
+
+        prompts, result, _view = self.install_single(one, 9001, group_one)
+        self.assertEqual(prompts, [])
+        self.assertEqual(result["errors"], [])
+        first_dir = os.path.join(self.target, LABEL)
+        self.assertTrue(os.path.isfile(os.path.join(
+            first_dir, "romfs", "nativeNX", "main.bin")))
+
+        prompts, result, _view = self.install_single(two, 9002, group_two)
+        self.assertEqual(prompts, [])
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["done"]), 1)
+        second_dir = result["done"][0]["final_dest"]
+        self.assertNotEqual(second_dir, first_dir)
+        self.assertTrue(os.path.isfile(os.path.join(
+            first_dir, "romfs", "nativeNX", "main.bin")))
+        self.assertFalse(os.path.exists(os.path.join(
+            first_dir, "romfs", "nativeNX", "monsters.bin")))
+        self.assertTrue(os.path.isfile(os.path.join(
+            second_dir, "romfs", "nativeNX", "monsters.bin")))
+        with open(os.path.join(first_dir, ".dreamsort.json"),
+                  encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["gb_file_id"], "9001")
+        with open(os.path.join(second_dir, ".dreamsort.json"),
+                  encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["gb_file_id"], "9002")
+
+    def test_sibling_with_same_manifest_name_gets_numbered_folder(self):
+        one = self.write_part("p1", "romfs/one.bin", "hdproject/part", LABEL)
+        two = self.write_part("p2", "romfs/two.bin", "hdproject/part", LABEL)
+        group_one = inspect_package_groups(one)[0]
+        group_two = inspect_package_groups(two)[0]
+        self._confirm_answer = True
+        first_meta = {"profile": {"mod_id": "737441", "name": LABEL},
+                      "record": {"gb_mod_id": "737441", "gb_file_id": "11"},
+                      "selected_groups": [group_one]}
+        second_meta = {"profile": {"mod_id": "737441", "name": LABEL},
+                       "record": {"gb_mod_id": "737441", "gb_file_id": "12"},
+                       "selected_groups": [group_two]}
+        p1, r1, _ = self.run_jobs([one], first_meta)
+        p2, r2, _ = self.run_jobs([two], second_meta)
+        self.assertEqual((p1, p2), ([], []))
+        self.assertEqual(r1["errors"], [])
+        self.assertEqual(r2["errors"], [])
+        self.assertEqual(os.path.basename(r2["done"][0]["final_dest"]),
+                         LABEL + " (2)")
+
+    def test_same_file_redownload_still_prompts(self):
+        archive = self.write_part(
+            "repeat", "romfs/repeat.bin", "hdproject/main", "Main")
+        group = inspect_package_groups(archive, {"category": "Mods"})[0]
+        self.install_single(archive, 9001, group)
+        prompts, result, _view = self.install_single(
+            archive, 9001, group, confirm=True)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(prompts[0][0], "Content Already Exists")
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["done"]), 1)
+
+        prompts, result, _view = self.install_single(
+            archive, 9001, group, confirm=False)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(result["done"], [])
+
+    def test_fold_batch_into_existing_folder_prompts_once(self):
+        existing = os.path.join(self.target, LABEL)
+        os.makedirs(existing)
+        with open(os.path.join(existing, "old.bin"), "wb") as handle:
+            handle.write(b"old")
+
+        one = os.path.join(self.folder, "part1.7z")
+        two = os.path.join(self.folder, "part2.7z")
+        write_archive(one, [("romfs/a.bin", b"one"),
+                            ("manifest.json", part_manifest("tester/base", "Base"))])
+        write_archive(two, [("romfs/b.bin", b"two"),
+                            ("manifest.json", part_manifest("tester/base", "Base"))])
+        groups = [inspect_package_groups(path)[0] for path in (one, two)]
+        payloads = [{"archive": one, "entry_id": 11},
+                    {"archive": two, "entry_id": 12}]
+        meta = {"profile": {"mod_id": "737441", "name": LABEL},
+                "record": {"gb_mod_id": "737441"},
+                "batch_groups": groups, "batch_payloads": payloads}
+        self._confirm_answer = True
+        prompts, result, _view = self.run_jobs([one, two], meta)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["done"]), 1)
+        self.assertEqual(result["done"][0]["entry_ids"], [11, 12])
+        for relative in ("romfs/a.bin", "romfs/b.bin"):
+            self.assertTrue(os.path.isfile(
+                os.path.join(existing, *relative.split("/"))))
+
+        # declining the single prompt cancels cleanly without an error dialog
+        shutil.rmtree(existing)
+        os.makedirs(existing)
+        self._confirm_answer = False
+        with open(os.path.join(existing, "keep.bin"), "wb") as handle:
+            handle.write(b"keep")
+        prompts, result, view = self.run_jobs([one, two], dict(meta))
+        self.assertEqual(len(prompts), 1)
+        self.assertTrue(view._cancel_install.called)
+        self.assertEqual(result["done"], [])
+        with open(os.path.join(existing, "keep.bin"), "rb") as handle:
+            self.assertEqual(handle.read(), b"keep")
+        self.assertFalse(os.path.exists(os.path.join(existing, "romfs/a.bin")))
+
+    def test_sibling_jobs_in_one_batch_never_share_a_folder(self):
+        src_a = os.path.join(self.folder, "a", "shared")
+        src_b = os.path.join(self.folder, "b", "shared")
+        for src in (src_a, src_b):
+            os.makedirs(os.path.join(src, "romfs"))
+        with open(os.path.join(src_a, "romfs", "a.bin"), "wb") as handle:
+            handle.write(b"a")
+        with open(os.path.join(src_b, "romfs", "b.bin"), "wb") as handle:
+            handle.write(b"b")
+        meta = {"selected_groups": [{
+            "id": "mod:shared", "name": "shared", "member_prefix": "",
+            "install_kind": "mod"}]}
+        self._confirm_answer = True
+        prompts, result, _view = self.run_jobs([src_a, src_b], meta)
+        self.assertEqual(prompts, [])
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["done"]), 2)
+        dests = {job["final_dest"] for job in result["done"]}
+        self.assertEqual(len(dests), 2)
+
+
 class MergeHelperTests(unittest.TestCase):
     def test_bad_duplicate_manifests_keep_the_first(self):
         for label, incoming in (("unparsable", "{not json"),

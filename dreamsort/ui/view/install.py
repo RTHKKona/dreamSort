@@ -298,7 +298,25 @@ class ViewInstallMixin:
         separate = (bool(payloads) and not update_dir
                     and batch_holds_separate_mods(
                         gb_meta.get("batch_groups") or []))
+        fold_batch = (bool(payloads) and len(items) > 1
+                      and not update_dir and not separate)
+        fold_name = None
+        if fold_batch:
+            # parts of one mod fold into one folder, so ask once about that
+            # final folder rather than per part against sibling staging trees
+            first_stem = os.path.splitext(
+                os.path.basename(str(items[0]).rstrip("\\/")))[0]
+            if self.mode == "recomp":
+                first_stem = re.sub(r"^\d+_", "", first_stem).strip() or first_stem
+            fold_name = profile.get("name") or first_stem
+            if os.path.exists(os.path.join(target_dir, fold_name)) and \
+                    not dialogs.confirm(
+                        self, "Content Already Exists",
+                        "'%s' already exists.\n\nOverwrite it?" % fold_name):
+                self._cancel_install("")
+                return
         used_names = set()
+        reserved_targets = set()
         jobs = []
         handled = False
         for item_index, item in enumerate(items):
@@ -400,21 +418,61 @@ class ViewInstallMixin:
                 else:
                     commit_target = group_target
                     profile_name = profile.get("name") or dest_name
-                    display_name = profile_name
-                    if not is_root_group(group) and not group.get("exclusive"):
+                    display_name = fold_name if fold_batch else profile_name
+                    if not fold_batch and not is_root_group(group) \
+                            and not group.get("exclusive"):
                         display_name = "%s - %s" % (display_name, group_name)
-                    if separate:
+                    if separate and not fold_batch:
                         display_name = separate_mod_name(
                             profile_name, display_name, group, used_names)
                         used_names.add(sanitize_name(display_name))
                     commit_name = display_name
                     destination = os.path.join(group_target, commit_name)
-                    if os.path.exists(destination):
-                        if not dialogs.confirm(
-                                self, "Content Already Exists",
-                                "'%s' already exists.\n\nOverwrite it?"
-                                % commit_name):
-                            continue
+                    if not fold_batch:
+                        on_disk = os.path.exists(destination)
+                        existing_record = (read_record(destination)
+                                           if on_disk else None)
+                        incoming_file_id = str(
+                            (item_record or {}).get("gb_file_id")
+                            or (gb_meta.get("file") or {}).get("id") or "")
+                        existing_file_id = str(
+                            (existing_record or {}).get("gb_file_id") or "")
+                        incoming_mod_id = str(
+                            (item_record or {}).get("gb_mod_id")
+                            or profile.get("mod_id") or "")
+                        sibling_part = bool(
+                            existing_record and incoming_mod_id
+                            and str(existing_record.get("gb_mod_id") or "")
+                            == incoming_mod_id
+                            and incoming_file_id and existing_file_id
+                            and existing_file_id != incoming_file_id)
+                        target_key = os.path.normcase(
+                            os.path.abspath(destination))
+                        if sibling_part or (target_key in reserved_targets
+                                            and not on_disk):
+                            # a different download of this page already owns
+                            # the folder: keep this part in its own folder
+                            taken = set(used_names)
+                            if os.path.isdir(group_target):
+                                for name in os.listdir(group_target):
+                                    taken.add(name)
+                                    taken.add(sanitize_name(name))
+                            for job in jobs:
+                                taken.add(sanitize_name(
+                                    job["commit"]["dest_name"]))
+                            commit_name = separate_mod_name(
+                                profile_name, display_name, group, taken)
+                            used_names.add(sanitize_name(commit_name))
+                            destination = os.path.join(
+                                group_target, commit_name)
+                        elif on_disk:
+                            if not dialogs.confirm(
+                                    self, "Content Already Exists",
+                                    "'%s' already exists.\n\nOverwrite it?"
+                                    % commit_name):
+                                continue
+                        reserved_targets.add(os.path.normcase(
+                            os.path.abspath(destination)))
 
                 staging = tempfile.mkdtemp(
                     prefix=STAGING_PREFIX, dir=target_dir)
