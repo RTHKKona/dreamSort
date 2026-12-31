@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "重新下載模組",
     "dialog.updates.redownload_body": "無法比較已安裝的版本與 GameBanana 版本。仍要重新下載並取代此模組嗎？如果 GameBanana 提供了版本號，安裝後會記錄下來。",
     "dialog.updates.select_files_title": "選擇檔案 — {name}",
+    "dialog.picker.select_all": "全選",
+    "dialog.picker.select_none": "全不選",
     "dialog.risk.title": "異常的模組安裝",
     "dialog.risk.head": {
       "other": "此模組包含 {count} 個指令碼檔案。"

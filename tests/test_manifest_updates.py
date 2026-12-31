@@ -483,22 +483,53 @@ class ManifestUpdateTests(unittest.TestCase):
             {"name": "A", "install_kind": "mod", "has_manifest": True},
             {"name": "B", "install_kind": "mod", "has_manifest": True},
         ], single_selection=True)
+        checked = [c for c in dialog.group_checks if c.isChecked()]
+        self.assertEqual(len(checked), 1)
+
+        dialog.group_checks[1].setChecked(True)
+        self.assertFalse(dialog.group_checks[0].isChecked())
+        self.assertTrue(dialog.group_checks[1].isChecked())
+        self.assertTrue(all(c.isEnabled() for c in dialog.group_checks))
+
+        dialog.select_none()
+        self.assertFalse(any(c.isChecked() for c in dialog.group_checks))
         dialog._accept_selection()
-        self.assertEqual(dialog.status.text(), "Select exactly one content folder.")
         self.assertNotEqual(dialog.result(), QDialog.Accepted)
-        dialog.group_checks[1].setChecked(False)
+
+        dialog.select_all_btn.click()
+        checked = [i for i, c in enumerate(dialog.group_checks) if c.isChecked()]
+        self.assertEqual(len(checked), 1)
+        dialog.select_none_btn.click()
+        self.assertEqual(dialog.status.text(), "")
+        dialog.group_checks[1].setChecked(True)
         dialog._accept_selection()
         self.assertEqual(dialog.result(), QDialog.Accepted)
         self.assertEqual(len(dialog.selected_groups), 1)
         dialog.close()
+
+        multi = GameBananaPackageDialog({}, [
+            {"name": "Part 1", "install_kind": "mod", "has_manifest": True},
+            {"name": "Part 2", "install_kind": "mod", "has_manifest": True},
+        ], single_selection=False)
+        multi.select_all()
+        self.assertTrue(all(c.isChecked() for c in multi.group_checks))
+        multi.select_none()
+        self.assertFalse(any(c.isChecked() for c in multi.group_checks))
+        multi.close()
 
         from PySide6.QtCore import Qt
         dialog = GameBananaFilesDialog([{"id": "1", "name": "a.zip"},
                                         {"id": "2", "name": "b.zip"}])
         dialog._accept_selection()
         self.assertNotEqual(dialog.result(), QDialog.Accepted)
-        for index in range(2):
-            dialog.files.item(index).setCheckState(Qt.Checked)
+        dialog.select_all()
+        self.assertEqual(
+            [dialog.files.item(i).checkState() for i in range(2)],
+            [Qt.Checked, Qt.Checked])
+        dialog.select_none_btn.click()
+        dialog._accept_selection()
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        dialog.select_all_btn.click()
         dialog._accept_selection()
         self.assertEqual(dialog.selected_ids, ["1", "2"])
         self.assertEqual(dialog.result(), QDialog.Accepted)

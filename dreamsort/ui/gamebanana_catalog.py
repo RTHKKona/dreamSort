@@ -7,9 +7,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel,
-    QListWidget, QListWidgetItem, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .. import i18n
 from ..gamebanana.packages import root_group_label
 from ..helpers.files import format_size
 
@@ -91,7 +92,7 @@ class GameBananaPackageDialog(QDialog):
         self.single_selection = single_selection
         self.selected_groups = []
         self.generate_manifest = True
-        # mutually exclusive flavours: ticking one greys the others out
+        # mutually exclusive flavours: ticking one clears the others
         self._exclusive = bool(single_selection)
         self.setWindowTitle("Select GameBanana content")
         self.setModal(True)
@@ -141,9 +142,7 @@ class GameBananaPackageDialog(QDialog):
             self.group_checks.append(check)
             self.group_types.append(type_picker)
         if self._exclusive:
-            chosen = [check for check in self.group_checks if check.isChecked()]
-            if len(chosen) == 1:
-                self._grey_except(chosen[0])
+            self._sync_exclusive()
         layout.addWidget(self.group_list, 1)
         needs_manifest_choice = any(
             group.get("install_kind") != "module"
@@ -165,26 +164,58 @@ class GameBananaPackageDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel, self)
+        self.select_all_btn = QPushButton(i18n.t("dialog.picker.select_all"), self)
+        self.select_none_btn = QPushButton(i18n.t("dialog.picker.select_none"), self)
+        self.select_all_btn.clicked.connect(self.select_all)
+        self.select_none_btn.clicked.connect(self.select_none)
+        buttons.addButton(self.select_all_btn,
+                          QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.addButton(self.select_none_btn,
+                          QDialogButtonBox.ButtonRole.ActionRole)
         buttons.accepted.connect(self._accept_selection)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
     def _exclusive_toggled(self, checked):
-        # only one content folder can win: a tick greys every sibling
+        # radio behaviour: ticking one clears siblings without disabling them
         check = self.sender()
         if not isinstance(check, QCheckBox) or check not in self.group_checks:
             return
-        self._grey_except(check if checked else None)
+        self.status.setText("")
+        if checked:
+            self._sync_exclusive(check)
 
-    def _grey_except(self, active):
+    def _sync_exclusive(self, active=None):
+        if active is None:
+            active = next(
+                (check for check in self.group_checks if check.isChecked()), None)
         for check in self.group_checks:
-            check.setEnabled(active is None or check is active)
-            if active is None or check is active:
-                check.setToolTip("")
-            else:
-                check.setToolTip(
-                    "Conflicts with %s - clear it to choose another."
-                    % active.text().rsplit(" [", 1)[0])
+            check.setEnabled(True)
+            check.setToolTip("")
+            if check is not active and check.isChecked():
+                check.blockSignals(True)
+                check.setChecked(False)
+                check.blockSignals(False)
+
+    def select_all(self):
+        if self._exclusive:
+            active = next(
+                (check for check in self.group_checks if check.isChecked()), None)
+            active = active or (
+                self.group_checks[0] if self.group_checks else None)
+            for check in self.group_checks:
+                check.setChecked(check is active)
+            self.status.setText(
+                "Only one content folder can be chosen at a time.")
+        else:
+            for check in self.group_checks:
+                check.setChecked(True)
+            self.status.setText("")
+
+    def select_none(self):
+        for check in self.group_checks:
+            check.setChecked(False)
+        self.status.setText("")
 
     def _accept_selection(self):
         self.selected_groups = []
@@ -248,9 +279,28 @@ class GameBananaFilesDialog(QDialog):
         layout.addWidget(self.status)
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        self.select_all_btn = QPushButton(i18n.t("dialog.picker.select_all"), self)
+        self.select_none_btn = QPushButton(i18n.t("dialog.picker.select_none"), self)
+        self.select_all_btn.clicked.connect(self.select_all)
+        self.select_none_btn.clicked.connect(self.select_none)
+        buttons.addButton(self.select_all_btn,
+                          QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.addButton(self.select_none_btn,
+                          QDialogButtonBox.ButtonRole.ActionRole)
+        self.files.itemChanged.connect(lambda *_args: self.status.setText(""))
         buttons.accepted.connect(self._accept_selection)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def select_all(self):
+        for index in range(self.files.count()):
+            self.files.item(index).setCheckState(Qt.Checked)
+        self.status.setText("")
+
+    def select_none(self):
+        for index in range(self.files.count()):
+            self.files.item(index).setCheckState(Qt.Unchecked)
+        self.status.setText("")
 
     def _accept_selection(self):
         self.selected_ids = [

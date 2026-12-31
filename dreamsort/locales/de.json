@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "Mod erneut herunterladen",
     "dialog.updates.redownload_body": "Die installierte und die GameBanana-Version lassen sich nicht vergleichen. Diesen Mod trotzdem erneut herunterladen und ersetzen? Wenn GameBanana eine Version angibt, wird sie nach der Installation gespeichert.",
     "dialog.updates.select_files_title": "Dateien auswählen — {name}",
+    "dialog.picker.select_all": "Alle auswählen",
+    "dialog.picker.select_none": "Keine auswählen",
     "dialog.risk.title": "Ungewöhnliche Mod-Installation",
     "dialog.risk.head": {
       "one": "Dieser Mod enthält {count} Skriptdatei.",

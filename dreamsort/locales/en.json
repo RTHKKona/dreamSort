@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "Redownload mod",
     "dialog.updates.redownload_body": "The installed and GameBanana versions cannot be compared. Redownload and replace this mod anyway? If GameBanana provides a version, it will be recorded after installation.",
     "dialog.updates.select_files_title": "Select files — {name}",
+    "dialog.picker.select_all": "Select All",
+    "dialog.picker.select_none": "Select None",
     "dialog.risk.title": "Unusual Mod Installation",
     "dialog.risk.head": {
       "one": "This mod ships {count} script file.",

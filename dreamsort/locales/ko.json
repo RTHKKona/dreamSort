@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "모드 다시 다운로드",
     "dialog.updates.redownload_body": "설치된 버전과 GameBanana 버전을 비교할 수 없습니다. 그래도 이 모드를 다시 다운로드하여 교체할까요? GameBanana가 버전을 제공하면 설치 후 기록됩니다.",
     "dialog.updates.select_files_title": "파일 선택 — {name}",
+    "dialog.picker.select_all": "모두 선택",
+    "dialog.picker.select_none": "모두 선택 해제",
     "dialog.risk.title": "비정상적인 모드 설치",
     "dialog.risk.head": {
       "other": "이 모드에는 스크립트 파일이 {count}개 포함되어 있습니다."

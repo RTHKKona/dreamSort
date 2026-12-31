@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "モッドを再ダウンロード",
     "dialog.updates.redownload_body": "インストール済みのバージョンと GameBanana のバージョンは比較できません。それでもこのモッドを再ダウンロードして置き換えますか？GameBanana がバージョンを提供している場合は、インストール後に記録されます。",
     "dialog.updates.select_files_title": "ファイルを選択 — {name}",
+    "dialog.picker.select_all": "すべて選択",
+    "dialog.picker.select_none": "すべて選択解除",
     "dialog.risk.title": "通常と異なるモッドのインストール",
     "dialog.risk.head": {
       "other": "このモッドには {count} 個のスクリプトファイルが含まれています。"

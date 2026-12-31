@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "重新下载模组",
     "dialog.updates.redownload_body": "无法比较已安装的版本与 GameBanana 版本。仍要重新下载并替换此模组吗？如果 GameBanana 提供了版本号，安装后会记录下来。",
     "dialog.updates.select_files_title": "选择文件 — {name}",
+    "dialog.picker.select_all": "全选",
+    "dialog.picker.select_none": "全不选",
     "dialog.risk.title": "异常的模组安装",
     "dialog.risk.head": {
       "other": "此模组包含 {count} 个脚本文件。"

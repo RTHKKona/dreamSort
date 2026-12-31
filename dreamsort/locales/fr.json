@@ -114,6 +114,8 @@
     "dialog.updates.redownload_title": "Retélécharger le mod",
     "dialog.updates.redownload_body": "Les versions installée et GameBanana ne peuvent pas être comparées. Retélécharger et remplacer ce mod quand même ? Si GameBanana indique une version, elle sera enregistrée après l'installation.",
     "dialog.updates.select_files_title": "Sélectionner des fichiers — {name}",
+    "dialog.picker.select_all": "Tout sélectionner",
+    "dialog.picker.select_none": "Tout désélectionner",
     "dialog.risk.title": "Installation inhabituelle de mod",
     "dialog.risk.head": {
       "one": "Ce mod contient {count} fichier de script.",
