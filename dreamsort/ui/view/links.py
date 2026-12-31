@@ -211,7 +211,11 @@ class ViewLinksMixin:
             title, message = game_running_warning(self.mode, "update")
             dialogs.warn(self, title, message)
             return
-        existing = self._mod_folder(mod_id)
+        update_id = str(mod_id)
+        existing = (
+            self._module_folder(update_id[len(ENGINE_MODULE_UPDATE_PREFIX):])
+            if update_id.startswith(ENGINE_MODULE_UPDATE_PREFIX)
+            else self._mod_folder(mod_id))
         if not existing or not os.path.isdir(existing):
             dialogs.error(self, i18n.t("error.title.update"), i18n.t("error.msg.mod_folder_missing"))
             return
@@ -308,6 +312,11 @@ class ViewLinksMixin:
                 record, _manifest_for(self, mod_id))
             if github_records.source(record):
                 records[mod_id] = record
+        for mod_id in list(getattr(self, "module_rows", None) or {}):
+            folder = self._module_folder(mod_id)
+            record = read_record(folder) if folder else None
+            if github_records.source(record):
+                records[ENGINE_MODULE_UPDATE_PREFIX + mod_id] = record
         return records
 
     def _updates_root(self):

@@ -612,6 +612,8 @@
     "dl.gb.prompt.install": "Sélectionnez un ou plusieurs fichiers à installer :",
     "dl.gb.no_files": "Aucune archive prise en charge n'est disponible.",
     "dl.gb.list_rar": "Ce mod est un fichier .rar et aucun outil RAR n'a été trouvé. Installez 7-Zip (7z ou unrar dans le PATH) ou téléchargez-le depuis GitHub.",
+    "dl.gb.list_module": "Module moteur pour MHGU Recomp. Il s'exécute comme un programme sur votre PC : ne l'utilisez que si vous faites confiance à son créateur. Après l'installation, cochez-le sous « Modules du moteur » et appliquez.",
+    "dl.gb.list_module_zip": "Ce module moteur n'est pas un .zip, dreamSort ne peut donc pas l'installer. Téléchargez-le depuis GitHub.",
     "dl.gb.preview_tip": "Cliquez sur le mod pour voir sa galerie d'images.",
     "dl.gb.images_failed": "Les images n'ont pas pu être chargées.",
     "dl.gb.thumb_tip": "Cliquez pour voir l'image en taille réelle.",

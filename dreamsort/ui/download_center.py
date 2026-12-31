@@ -30,7 +30,9 @@ from ..gamebanana.client import (
     GBError, MAX_IMAGE_BYTES, MAX_PREVIEW_IMAGE_BYTES,
 )
 from ..gamebanana.demo import demo_client, is_unreachable_message
-from ..gamebanana.policy import check_profile, check_tool_profile, strip_marker
+from ..gamebanana.policy import (
+    check_profile, check_tool_profile, is_recomp_module, strip_marker,
+)
 from ..gamebanana.updates import current_files, current_tool_files
 from ..github import catalog as github_catalog
 from ..github.client import GitHubClient, GitHubError
@@ -1815,9 +1817,13 @@ class GameBananaPane(QWidget):
         else:
             self._clear_gallery(i18n.t("dl.gb.no_images"))
         reason = check_tool_profile(profile) if is_tool else check_profile(profile)
-        if (reason and profile.get("source") == LIST_SOURCE
-                and archive_kind(profile["asset"]["name"]) == "rar"):
-            reason = i18n.t("dl.gb.list_rar")
+        listed = profile.get("source") == LIST_SOURCE
+        module = listed and is_recomp_module(profile)
+        archive = archive_kind(profile["asset"]["name"]) if listed else ""
+        blocked = ("dl.gb.list_module_zip" if module and archive != "zip" else
+                   "dl.gb.list_rar" if reason and archive == "rar" else "")
+        if blocked:
+            reason = i18n.t(blocked)
             self.file_hint.setText(
                 '%s <a href="page" style="color: %s;">%s</a>' % (
                     escape(reason), theme.token("link"),
@@ -1831,6 +1837,8 @@ class GameBananaPane(QWidget):
         usable = current_tool_files(profile) if is_tool else current_files(profile)
         prompt = i18n.t("dl.gb.prompt.import" if is_tool
                         else "dl.gb.prompt.install")
+        if module:
+            prompt = i18n.t("dl.gb.list_module") + "\n" + prompt
         if self.layout_mode == "list":
             self.file_hint.setText(prompt)
         else:

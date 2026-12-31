@@ -716,7 +716,8 @@ class MainWindow(QMainWindow):
             save_sources=write_custom_sources,
             github_client=(github_demo_client() if demo_enabled()
                            else None),
-            mod_list=None if demo_enabled() else ModListClient())
+            mod_list=(None if demo_enabled() else ModListClient(
+                modules=self.view.mode == "recomp")))
         self._gb_catalog_dialog = dialog
 
         def sync_waiting():
@@ -1138,11 +1139,24 @@ class MainWindow(QMainWindow):
                     return
                 self._build_view("recomp")
                 self.view.save_config()
+                # the new view knows its folder only once it has scanned
+                self.view.run_scan()
+                payload["selected_groups"] = selected
+                self._install_after_scan(payload)
+                return
         payload["selected_groups"] = selected
         if self.view is not None:
             self.view._install_downloaded(payload["archive"], payload)
         else:
             self._pending_archives.append(payload)
+
+    def _install_after_scan(self, payload):
+        if self.view is None:
+            return
+        if self.view._scanning or self.view.current_state == "working":
+            QTimer.singleShot(250, lambda: self._install_after_scan(payload))
+            return
+        self.view._install_downloaded(payload["archive"], payload)
 
     def _choose_gb_groups(self, payload, groups, archive=""):
         context = payload.get("context") or {}

@@ -452,7 +452,7 @@ class GitHubDemoDialogTests(unittest.TestCase):
                                   waiting_count=lambda: 0,
                                   client=object())
         window = mw.MainWindow.__new__(mw.MainWindow)
-        window.view = SimpleNamespace()
+        window.view = SimpleNamespace(mode="eden")
         window.github = SimpleNamespace(token="tok")
         window.gb_service = service
         window._gb_catalog_dialog = None

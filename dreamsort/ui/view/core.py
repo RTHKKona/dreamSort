@@ -139,8 +139,8 @@ class ViewCoreMixin:
             config["recomp_path"] = self.display_path
         # kept in every mode: the recomp dump is the reference the trimmed
         # arc check in the emulator modes compares mods against
-        recomp_root = (getattr(self, "paths", {}) or {}).get("recomp") or ""
-        if recomp_root:
+        recomp_root = (getattr(self, "_saved_paths", {}) or {}).get("recomp") or ""
+        if recomp_root and self.mode != "recomp":
             config["recomp_root"] = redact_path(recomp_root)
         try:
             if self.splitter is not None and self._splitter_user_set:
