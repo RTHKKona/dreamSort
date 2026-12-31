@@ -5,7 +5,6 @@ from . import scale as ui_scale
 import html
 import math
 import urllib.parse
-import webbrowser
 
 from PySide6.QtCore import (
     QPoint, QPointF, QRectF, QSize, Qt, QEvent, QTimer, Signal,
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from .. import i18n
 from ..constants import Colors
-from ..helpers.files import open_in_file_explorer
+from ..helpers.files import open_external_url, open_in_file_explorer
 from . import icons
 from .theme import token
 
@@ -935,7 +934,8 @@ class DetailsPanel(QFrame):
         label.setText('<a href="%s" style="color: %s;">%s</a>'
                       % (html.escape(href, quote=True), Colors.NO_CONFLICT_TEXT,
                          html.escape(text or link_text(url) or str(url).strip())))
-        label.setOpenExternalLinks(True)
+        label.setOpenExternalLinks(False)
+        label.linkActivated.connect(open_external_url)
         label.setCursor(Qt.PointingHandCursor)
         label.setTextInteractionFlags(Qt.TextBrowserInteraction)
         label.setToolTip(str(url))
@@ -1108,7 +1108,7 @@ class DetailsPanel(QFrame):
             if isinstance(part, (tuple, list)):
                 text, url = part
                 link = ClickLabel(
-                    text, lambda _checked=False, target=url: webbrowser.open(target),
+                    text, lambda _checked=False, target=url: open_external_url(target),
                     holder, color=Colors.NO_CONFLICT_TEXT, underline=False)
                 link.setMinimumHeight(ui_scale.px(LINE))
                 link.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)

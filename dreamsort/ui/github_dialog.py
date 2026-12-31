@@ -1,7 +1,6 @@
 # GitHub account sign-in and rate-limit dialogs
 
 import threading
-import webbrowser
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
@@ -13,6 +12,7 @@ from PySide6.QtWidgets import (
 from .. import i18n
 from ..constants import Colors
 from ..github import oauth
+from ..helpers.files import open_external_url
 from ..workers import run_in_thread
 from . import scale as ui_scale
 
@@ -278,7 +278,7 @@ class GitHubAccountDialog(QDialog):
         self.copied_label.show()
 
     def _open_github(self):
-        webbrowser.open(oauth.VERIFY_URL)
+        open_external_url(oauth.VERIFY_URL)
 
     def accept(self):
         self._closed = True

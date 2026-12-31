@@ -3,10 +3,9 @@
 import os
 import threading
 import time
-import webbrowser
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import (
-    QAction, QActionGroup, QCursor, QDesktopServices, QGuiApplication, QIcon,
+    QAction, QActionGroup, QCursor, QGuiApplication, QIcon,
     QKeySequence
 )
 from PySide6.QtWidgets import (
@@ -16,7 +15,9 @@ from PySide6.QtWidgets import (
 from ..gamebanana.packages import (
     ROOT_GROUP_NAME, groups_are_alternatives, inspect_package_groups
 )
-from ..helpers.files import format_size
+from ..helpers.files import (
+    format_size, open_external_path, open_external_url, open_in_file_explorer
+)
 from ..gamebanana.service import GameBananaService
 from ..gamebanana.updater import Updater
 from ..gamebanana.policy import is_recomp_module, mode_for_profile
@@ -360,7 +361,7 @@ class MainWindow(QMainWindow):
             dialogs.warn(self, i18n.t("error.title.no_log_file_yet"),
                          i18n.t("error.msg.no_log_file_yet"))
             return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        open_external_path(path)
 
     def _sync_help_debug_menu(self):
         self._set_help_debug_visible(QApplication.keyboardModifiers())
@@ -531,11 +532,11 @@ class MainWindow(QMainWindow):
 
     def _open_themes_folder(self):
         path = theme_ui.ensure_themes_dir()
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        open_in_file_explorer(path)
 
     def _open_icons_folder(self):
         path = icons.ensure_dir()
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        open_in_file_explorer(path)
 
     def _reload_icons(self):
         icons.refresh_icons()
@@ -625,7 +626,7 @@ class MainWindow(QMainWindow):
     def _on_app_update_downloaded(self, path, info, progress):
         progress.accept()
         if not app_update.can_apply():
-            webbrowser.open(info.html_url)
+            open_external_url(info.html_url)
             dialogs.info(
                 self, "Update downloaded",
                 "The install folder cannot be replaced automatically, so "

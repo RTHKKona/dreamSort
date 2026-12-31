@@ -103,6 +103,17 @@ class AutoSortDialogTests(unittest.TestCase):
         dialog.show_unchanged.setChecked(True)
         self.assertGreaterEqual(dialog.order_table.rowCount(), moved_rows)
 
+    def test_warning_with_detail_does_not_crash(self):
+        snapshot = self._snapshot()
+        plan = build_plan(snapshot)
+        plan.warnings.append({
+            "kind": "dependency", "mod": "one", "reason": "missing lib"})
+        dialog = AutoSortDialog(None, snapshot, plan)
+        self.addCleanup(dialog.deleteLater)
+        texts = [dialog.warning_list.item(i).text()
+                 for i in range(dialog.warning_list.count())]
+        self.assertIn("dependency one: missing lib", texts)
+
 
 if __name__ == "__main__":
     unittest.main()

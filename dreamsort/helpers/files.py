@@ -1,11 +1,17 @@
 # file helpers
 
+import logging
 import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import webbrowser
+
+_log = logging.getLogger(__name__)
+OPENER_TIMEOUT = 5
 
 def rename_prefixed_file(path, enabled, kind, progress_queue, display_name=None):
     # toggle the underscore
@@ -46,17 +52,107 @@ def is_process_running(process_name):
     except (subprocess.CalledProcessError, FileNotFoundError):
         return False
 
+def external_env():
+    # frozen builds prepend bundled libraries to child processes; system
+    # openers must load the host libraries instead of the AppImage copies
+    env = os.environ.copy()
+    if not sys.platform.startswith("linux"):
+        return env
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    env.pop("LD_LIBRARY_PATH_ORIG", None)
+    bundle = getattr(sys, "_MEIPASS", "")
+    if bundle:
+        root = os.path.realpath(bundle)
+        for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+            value = env.get(key)
+            if not value:
+                continue
+            kept = []
+            for entry in value.split(os.pathsep):
+                path = os.path.realpath(entry)
+                if path == root or path.startswith(root + os.sep):
+                    continue
+                kept.append(entry)
+            if kept:
+                env[key] = os.pathsep.join(kept)
+            else:
+                env.pop(key, None)
+    return env
+
+
+def _run_opener(command, env):
+    # a temp file avoids deadlocking on GUI children that inherit stderr
+    with tempfile.TemporaryFile() as output:
+        try:
+            result = subprocess.run(
+                command, env=env, stdout=output, stderr=subprocess.STDOUT,
+                timeout=OPENER_TIMEOUT)
+        except FileNotFoundError:
+            return None, "%s not found" % command[0]
+        except subprocess.TimeoutExpired:
+            _log.debug("External opener still running: %s", command[0])
+            return 0, ""
+        except Exception as exc:
+            return 1, str(exc)
+        output.seek(0)
+        detail = output.read().decode("utf-8", "replace").strip()
+    if result.returncode == 0:
+        return 0, ""
+    return result.returncode, detail or "exit %s" % result.returncode
+
+
+def _open_with_system(target):
+    if sys.platform == "win32":
+        try:
+            os.startfile(os.path.normpath(target))
+            return True
+        except Exception as exc:
+            _log.warning("Could not open %s: %s", target, exc)
+            return False
+    env = external_env()
+    if sys.platform == "darwin":
+        commands = [["open", target]]
+    else:
+        commands = [["xdg-open", target], ["gio", "open", target]]
+    errors = []
+    for command in commands:
+        code, detail = _run_opener(command, env)
+        if code == 0:
+            _log.debug("Opened %s with %s", target, command[0])
+            return True
+        errors.append("%s: %s" % (command[0], detail))
+    _log.warning("Could not open %s: %s", target, "; ".join(errors))
+    return False
+
+
 def open_in_file_explorer(path):
     if not path or not os.path.isdir(path):
         return False
-    try:
-        if sys.platform == "win32":
-            os.startfile(os.path.normpath(path))
-        else:
-            subprocess.run(["xdg-open", path])
-        return True
-    except Exception:
+    return _open_with_system(path)
+
+
+def open_external_path(path):
+    if not path or not os.path.exists(path):
         return False
+    return _open_with_system(path)
+
+
+def open_external_url(url):
+    target = str(url or "").strip()
+    if not target:
+        return False
+    if sys.platform == "win32":
+        try:
+            if webbrowser.open(target):
+                return True
+            _log.warning("Could not open %s: no browser accepted the URL", target)
+        except Exception as exc:
+            _log.warning("Could not open %s: %s", target, exc)
+        return False
+    return _open_with_system(target)
 
 
 def format_size(value, zero="", whole_bytes=False):

@@ -269,7 +269,7 @@ class GitHubDialogTests(unittest.TestCase):
 
         with patch.object(github_dialog, "run_in_thread", fake_run), \
                 patch.object(oauth, "start_device_flow", return_value=flow), \
-                patch.object(github_dialog.webbrowser, "open") as open_browser:
+                patch.object(github_dialog, "open_external_url") as open_browser:
             dialog = GitHubAccountDialog("")
             dialog.sign_btn.click()
             fn, args, kwargs = calls[0]

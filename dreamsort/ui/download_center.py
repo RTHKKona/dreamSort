@@ -11,10 +11,10 @@ from string import Template
 
 from PySide6.QtCore import (
     QBuffer, QByteArray, QEvent, QIODevice, QObject, QRectF, QSize, Qt,
-    QTimer, QUrl, Signal,
+    QTimer, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QDesktopServices, QFontMetrics, QFontMetricsF, QIcon,
+    QColor, QFontMetrics, QFontMetricsF, QIcon,
     QImageReader, QPainter, QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -36,7 +36,7 @@ from ..github import catalog as github_catalog
 from ..github.client import GitHubClient
 from ..github.demo import github_demo_client
 from ..github.urls import parse_repo
-from ..helpers.files import format_size
+from ..helpers.files import format_size, open_external_url
 from ..storage import read_config, write_config
 from ..workers import run_in_thread, run_worker
 from ..workers.thread_worker import Worker
@@ -1633,7 +1633,7 @@ class GameBananaPane(QWidget):
         host = ("https://gamebanana.com/tools/%s"
                 if self._profile.get("kind") == "tool"
                 else "https://gamebanana.com/mods/%s")
-        QDesktopServices.openUrl(QUrl(host % self._selected_mod_id))
+        open_external_url(host % self._selected_mod_id)
 
     def _show_profile(self, profile, selected_id):
         if selected_id != self._selected_mod_id:
@@ -2807,7 +2807,7 @@ class GitHubPane(QWidget):
                         if str(item.get("tag") or "") == self._selected_tag),
                        None)
         if release and release.get("html_url"):
-            QDesktopServices.openUrl(QUrl(release["html_url"]))
+            open_external_url(release["html_url"])
 
     def set_status(self, text):
         self._status_text = str(text or "")

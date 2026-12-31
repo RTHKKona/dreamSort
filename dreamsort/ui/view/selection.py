@@ -2,10 +2,9 @@
 
 import os
 import shutil
-import webbrowser
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMenu
-from ...helpers.files import open_in_file_explorer
+from ...helpers.files import open_external_url, open_in_file_explorer
 from ..mod_list import ModListWidget
 from ...github import records as github_records
 from ...redact import redact_path
@@ -392,7 +391,7 @@ class ViewSelectionMixin:
                                lambda: self._update_from_github(mod_id))
                 if state.get("page_url"):
                     menu.addAction(i18n.t("menu.open_github_release"),
-                                   lambda: webbrowser.open(state["page_url"]))
+                                   lambda: open_external_url(state["page_url"]))
             menu.addAction(i18n.t("menu.check_github_update"),
                            lambda: self._check_github_update(mod_id))
             if sidecar_gh:

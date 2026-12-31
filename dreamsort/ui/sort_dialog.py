@@ -316,7 +316,7 @@ class AutoSortDialog(QDialog):
                 detail = str(warning[key])
                 break
         if detail:
-            return "%s %s: %s" % (kind, mod, detail).strip()
+            return ("%s %s: %s" % (kind, mod, detail)).strip()
         return ("%s %s" % (kind, mod)).strip()
 
     def _go_sort_only(self):

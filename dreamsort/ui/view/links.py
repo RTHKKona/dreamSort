@@ -2,7 +2,6 @@
 
 import os
 import threading
-import webbrowser
 from ...gamebanana.updates import known_ids_for, pick_installable_file
 from ...gamebanana.client import GameBananaClient
 from ...gamebanana.links import (
@@ -12,7 +11,7 @@ from ...gamebanana.urls import page_url, parse_link
 from ...github.updates import pick_asset as pick_github_asset
 from ...install.commit import recover_interrupted, sweep_dir
 from ...github.client import GitHubClient, GitHubError
-from ...helpers.files import is_process_running
+from ...helpers.files import is_process_running, open_external_url
 from ...github.urls import parse_repo
 from ...workers import run_in_thread
 from ...github import records as github_records
@@ -30,7 +29,7 @@ class ViewLinksMixin:
     def _open_gb_page(self, mod_id):
         record = self._mod_record(mod_id)
         if record and record.get("page_url"):
-            webbrowser.open(record["page_url"])
+            open_external_url(record["page_url"])
 
     def _link_gb(self, mod_id):
         path = self._mod_folder(mod_id)
