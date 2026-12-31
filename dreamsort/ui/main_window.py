@@ -124,7 +124,10 @@ class MainWindow(QMainWindow):
         self._startup_timer.start(250)
 
         # self-updater check, quiet and throttled by the 24h ttl
-        QTimer.singleShot(10000, self._auto_check_app_update)
+        self._update_check_timer = QTimer(self)
+        self._update_check_timer.setSingleShot(True)
+        self._update_check_timer.timeout.connect(self._auto_check_app_update)
+        self._update_check_timer.start(10000)
 
     # window frame
     def _startup_screen(self):
@@ -1341,6 +1344,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         app_logging.info("Closing main window")
         timer = getattr(self, "_startup_timer", None)
+        if timer is not None:
+            timer.stop()
+        timer = getattr(self, "_update_check_timer", None)
         if timer is not None:
             timer.stop()
         if self.view is not None:

@@ -258,7 +258,7 @@ class HelpMenuHiddenEntryTests(unittest.TestCase):
                 w._sync_help_debug_menu()
             self.assertFalse(w.help_debug_menu.menuAction().isVisible())
         finally:
-            w.view.shutdown(1000)
+            w.close()
             w.hide()
             w.deleteLater()
             self.app.processEvents()

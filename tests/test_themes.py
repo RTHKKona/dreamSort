@@ -361,7 +361,7 @@ class ThemeMenuTests(unittest.TestCase):
                       if a.isCheckable()]
             self.assertEqual(labels, ["dreamSort Dark Theme", "Ocean"])
         finally:
-            window.view.shutdown(1000)
+            window.close()
             window.hide()
             window.deleteLater()
             self.app.processEvents()
@@ -417,7 +417,7 @@ class ThemeMenuTests(unittest.TestCase):
                 }
                 self.assertIn("#aabbcc", ink)
         finally:
-            window.view.shutdown(1000)
+            window.close()
             window.hide()
             window.deleteLater()
             self.app.processEvents()

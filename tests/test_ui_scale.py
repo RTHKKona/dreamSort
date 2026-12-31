@@ -147,6 +147,8 @@ class MainWindowScaleTests(unittest.TestCase):
         w.view.run_scan = lambda: None
         w.show()
         self.app.processEvents()
+        self.assertTrue(w._update_check_timer.isActive())
+        closed_cleanly = False
         try:
             titles = [action.text().replace("&", "")
                       for action in w.menuBar().actions()]
@@ -196,10 +198,12 @@ class MainWindowScaleTests(unittest.TestCase):
             self.assertEqual(scale.current_percent(), 100)
             self.assertEqual(w.view.browse_btn.width(), 44)
         finally:
-            w.view.shutdown(1000)
+            w.close()
+            closed_cleanly = not w._update_check_timer.isActive()
             w.hide()
             w.deleteLater()
             self.app.processEvents()
+            self.assertTrue(closed_cleanly)
 
     def test_mode_switch_survives_config_write_failure(self):
         with open(self.path, "w", encoding="utf-8") as handle:
@@ -224,7 +228,7 @@ class MainWindowScaleTests(unittest.TestCase):
             self.assertTrue(w.view.isVisible())
             self.assertIn("Eden", w.windowTitle())
         finally:
-            w.view.shutdown(1000)
+            w.close()
             w.hide()
             w.deleteLater()
             self.app.processEvents()
