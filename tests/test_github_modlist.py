@@ -22,6 +22,8 @@ from PySide6.QtWidgets import QApplication
 
 from dreamsort.gamebanana.client import GBError
 from dreamsort.gamebanana.links import read_record, update_record, write_record
+from dreamsort.gamebanana.packages import inspect_package_groups
+from dreamsort.gamebanana.policy import is_recomp_module, mode_for_profile
 from dreamsort.gamebanana.updates import CURRENT, UPDATE, evaluate
 from dreamsort.github import modlist
 from dreamsort.github import records as github_records
@@ -29,6 +31,7 @@ from dreamsort.github.client import GitHubError
 from dreamsort.github.updates import evaluate as evaluate_release
 from dreamsort.ui import download_center
 from dreamsort.ui.main_window import MainWindow
+from dreamsort.ui.view.links import ViewLinksMixin
 from dreamsort.workers import DownloadWorker
 
 SHA = "a" * 64
@@ -74,9 +77,13 @@ def _other(name, **changes):
         **changes)
 
 
-def _document(*entries, schema=1):
+def _module(name="Visuals", **changes):
+    return _other(name, **{"category": "", "targets": ["recomp"], **changes})
+
+
+def _document(*entries, schema=1, modules=()):
     return {"schema": schema, "generatedAt": "2026-12-31T00:00:00Z",
-            "mods": list(entries)}
+            "mods": list(entries), "modules": list(modules)}
 
 
 def _png():
@@ -170,6 +177,24 @@ class ModListParsingTests(unittest.TestCase):
                      _document(ENTRY, schema=2)):
             with self.subTest(data=data), self.assertRaises(GitHubError):
                 modlist.parse_list(data)
+
+    def test_modules_come_from_their_own_list(self):
+        document = _document(ENTRY, modules=[_module(), "junk", ENTRY])
+        document["installerOnly"] = [_other("Setup", asset="Setup.exe")]
+        items = modlist.parse_list(document)
+        self.assertEqual(
+            [(item["name"], item["category"]) for item in items],
+            [("Some Mod", "Frameworks/Libraries"),
+             ("Visuals", modlist.MODULE_CATEGORY)])
+        self.assertEqual([is_recomp_module(item) for item in items],
+                         [False, True])
+        self.assertEqual(mode_for_profile(items[1]), "recomp")
+        # older lists have no modules, and odd ones never hide the mods
+        for modules in (None, {}, "x"):
+            document["modules"] = modules
+            self.assertEqual(len(modlist.parse_list(document)), 1)
+        del document["modules"]
+        self.assertEqual(len(modlist.parse_list(document)), 1)
 
 
 class ModListClientTests(unittest.TestCase):
@@ -274,16 +299,17 @@ class _GameBanana:
 
 
 class _List(modlist.ModListClient):
-    def __init__(self, *entries, error=None, delay=0):
+    def __init__(self, *entries, error=None, delay=0, modules=()):
         super().__init__()
         self.entries, self.error, self.delay = entries, error, delay
+        self.modules = modules
         self.image = _png()
 
     def _fetch_list(self):
         time.sleep(self.delay)
         if self.error is not None:
             raise self.error
-        return _document(*self.entries)
+        return _document(*self.entries, modules=self.modules)
 
     def fetch_image(self, url, max_bytes):
         return self.image
@@ -431,6 +457,59 @@ class ModsSideTests(unittest.TestCase):
             self.settled(pane)
             self.assertEqual(pane.files.count(), 1)
 
+    def test_engine_module_says_what_it_is_and_queues_like_a_mod(self):
+        for layout in ("cards3", "list"):
+            with self.subTest(layout=layout):
+                dialog, pane = self.open(
+                    _GameBanana(0), _List(modules=[_module()]), layout)
+                self.settled(pane)
+                self.assertGreaterEqual(
+                    pane.category.findData(modlist.MODULE_CATEGORY), 0)
+                self.assertIn("only use it if you trust its creator",
+                              pane.file_hint.text())
+                requests = []
+                dialog.github_requested.connect(requests.extend)
+                dialog.queue_btn.click()
+                self.assertEqual(requests[0]["kind"], "install")
+                self.assertEqual(requests[0]["sha256"], SHA)
+        # a mod carries no such note
+        _dialog, pane = self.open(_GameBanana(0), _List(ENTRY))
+        self.settled(pane)
+        self.assertNotIn("trust", pane.file_hint.text())
+
+    def test_modules_are_only_listed_in_recomp_mode(self):
+        for mode, names in (("recomp", ["Some Mod", "Visuals"]),
+                            ("eden", ["Some Mod"]),
+                            ("ryujinx", ["Some Mod"])):
+            with self.subTest(mode=mode), \
+                    patch("dreamsort.ui.main_window.DownloadCenterDialog",
+                          side_effect=InterruptedError) as dialog, \
+                    patch("dreamsort.ui.main_window.demo_enabled",
+                          return_value=False):
+                window = SimpleNamespace(
+                    view=SimpleNamespace(mode=mode), github=None,
+                    gb_service=Mock(), _gb_catalog_dialog=None)
+                with self.assertRaises(InterruptedError):
+                    MainWindow.open_gamebanana_catalog(window)
+                client = dialog.call_args.kwargs["mod_list"]
+                client._fetch_list = lambda: _document(
+                    ENTRY, modules=[_module()])
+                self.assertEqual(
+                    [item["name"] for item in client.list_mods()], names)
+
+    def test_engine_module_that_is_not_a_zip_points_to_github(self):
+        for asset in ("Visuals.7z", "Visuals.rar"):
+            with self.subTest(asset=asset), \
+                    patch("dreamsort.gamebanana.policy.rar_backend",
+                          return_value=["7z"]):
+                dialog, pane = self.open(
+                    _GameBanana(0), _List(modules=[_module(asset=asset)]))
+                self.settled(pane)
+                self.assertEqual(pane.files.count(), 0)
+                self.assertFalse(dialog.queue_btn.isEnabled())
+                self.assertIn("is not a .zip", pane.file_hint.text())
+                self.assertIn("href", pane.file_hint.text())
+
     def test_list_trouble_leaves_gamebanana_alone(self):
         for mod_list, note in (
                 (_List(error=GitHubError("Could not reach it")), True),
@@ -577,6 +656,95 @@ class ListInstallTests(unittest.TestCase):
                 os.path.join(installed, "romfs", "data.bin")))
             self.assertEqual(
                 read_record(installed)["github"]["repo"], "Some-Mod")
+
+    def test_module_folder_is_named_after_its_own_library(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = os.path.join(folder, "module.zip")
+            with zipfile.ZipFile(archive, "w") as handle:
+                for name in ("a_loader.dll", "fsr4.dll", "z_other.dll",
+                             "LICENSE.txt"):
+                    handle.writestr("fsr4/" + name, "x")
+            groups = inspect_package_groups(archive)
+            self.assertEqual(len(groups), 1)
+            self.assertEqual(groups[0]["install_kind"], "module")
+            self.assertEqual(groups[0]["module_name"], "fsr4")
+            self.assertEqual(len(groups[0]["member_paths"]), 4)
+
+
+class ModuleUpdateTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = temporary.name
+        write_record(self.folder, {"github": {
+            "owner": "Author", "repo": "Visuals", "tag": "v1.0.0",
+            "asset": "Visuals-1.0.0.zip"}})
+        self.service, self.github = Mock(), Mock()
+        window = SimpleNamespace(
+            github=self.github, gb_service=self.service,
+            updater=SimpleNamespace(prefs={}))
+        self.view = SimpleNamespace(
+            mode="recomp", mod_rows={}, module_rows={"visuals": None},
+            window=lambda: window, _emulator_running=lambda: False,
+            _mod_folder=lambda _id: None, _updates_root=lambda: "root",
+            _module_folder=lambda name: (
+                self.folder if name == "visuals" else None),
+            _status=lambda _text: None)
+
+    def test_installed_module_is_checked_and_updated_in_its_folder(self):
+        records = ViewLinksMixin._github_records(self.view)
+        self.assertEqual(list(records), ["engine_module:visuals"])
+        self.assertEqual(
+            github_records.source(records["engine_module:visuals"])["repo"],
+            "Visuals")
+        self.github.prepare_install.return_value = {
+            "url": "https://github.com/x", "name": "Visuals-1.1.0.zip",
+            "context": {"update_mod_id": "engine_module:visuals"},
+            "record": {"github": {"tag": "v1.1.0"}, "version": "v1.1.0"}}
+        ViewLinksMixin._update_from_github(self.view, "engine_module:visuals")
+        self.github.prepare_install.assert_called_once_with(
+            "engine_module:visuals", want_asset="")
+        context = self.service.install_archive.call_args.kwargs["context"]
+        self.assertEqual(context["update_dir"], self.folder)
+        self.assertEqual(context["update_mod_id"], "engine_module:visuals")
+
+    def test_switching_to_recomp_installs_only_after_its_scan(self):
+        built = SimpleNamespace(
+            mode="recomp", _scanning=False, current_state="idle",
+            save_config=Mock(), _install_downloaded=Mock())
+        built.run_scan = lambda: setattr(built, "_scanning", True)
+        group = {"id": "module:visuals", "install_kind": "module"}
+        window = SimpleNamespace(
+            view=SimpleNamespace(mode="eden"),
+            _choose_gb_groups=Mock(return_value=[group]))
+        window._build_view = lambda _mode: setattr(window, "view", built)
+        window._install_after_scan = (
+            lambda payload: MainWindow._install_after_scan(window, payload))
+        payload = {"archive": "visuals.zip"}
+        with patch("dreamsort.ui.main_window.dialogs.confirm",
+                   return_value=True), \
+                patch("dreamsort.ui.main_window.QTimer.singleShot") as later:
+            MainWindow._resolve_gb_package_groups(window, payload, [group])
+            built._install_downloaded.assert_not_called()
+            built._scanning = False
+            later.call_args.args[1]()
+        built._install_downloaded.assert_called_once_with(
+            "visuals.zip", payload)
+        self.assertEqual(payload["selected_groups"], [group])
+
+    def test_other_modes_keep_the_recomp_folder(self):
+        from dreamsort.ui.view import core
+        for mode, expected in (("eden", "D:/recomp"), ("recomp", "D:/new")):
+            with self.subTest(mode=mode):
+                view = Mock(mode=mode, display_path="D:/new", rules_overrides={},
+                            mod_folders={}, auto_sort_state={}, splitter=None,
+                            pack_muted=set(), _download_strip_height=None,
+                            _saved_paths={"recomp": "D:/recomp"})
+                with patch.object(core, "read_config", return_value={}), \
+                        patch.object(core, "write_config") as write:
+                    core.ViewCoreMixin.save_config(view)
+                self.assertEqual(
+                    write.call_args.args[0]["recomp_root"], expected)
 
 
 if __name__ == "__main__":

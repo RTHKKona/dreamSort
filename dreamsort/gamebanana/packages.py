@@ -351,6 +351,10 @@ def _groups_from_names(names, profile=None):
             "module_name": module_name,
             "has_manifest": False,
         })
+        if (kind == "module" and root
+                and module_name.casefold() == root[-1].casefold()):
+            # <name>/<name>.dll is the module, the others are its libraries
+            group["name"] = group["module_name"] = module_name
         group["member_paths"].append(name)
 
     if not groups:

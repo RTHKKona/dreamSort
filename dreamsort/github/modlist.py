@@ -21,6 +21,7 @@ from .urls import parse_repo, repo_url
 LIST_URL = "https://huss3a.github.io/mhgu-mod-registry/mods.json"
 SCHEMA = 1
 SOURCE = "github"
+MODULE_CATEGORY = "Engine Modules"
 ID_PREFIX = "github:"        # keeps list ids apart from GameBanana's numbers
 MAX_LIST_BYTES = 8 * 1024 * 1024
 IMAGE_TYPES = {"image/gif", "image/jpeg", "image/png", "image/webp"}
@@ -83,7 +84,7 @@ def _pictures(raw):
     return urls
 
 
-def parse_entry(raw):
+def parse_entry(raw, module=False):
     # one catalog item, or None when it cannot be downloaded and checked
     if not isinstance(raw, dict):
         return None
@@ -111,7 +112,8 @@ def parse_entry(raw):
     authors = [_text(author) for author in authors if _text(author)] \
         if isinstance(authors, list) else []
     category = _text(raw.get("category"))
-    category = PRESET_NAMES.get(normalize_category(category), category)
+    category = (MODULE_CATEGORY if module else
+                PRESET_NAMES.get(normalize_category(category), category))
     description = _text(raw.get("description"))
     try:
         page = parse_link(_text(raw.get("gamebanana"))) or {}
@@ -157,9 +159,14 @@ def parse_list(data):
         raise GitHubError("The GitHub mod list is unreadable.")
     if data.get("schema") != SCHEMA:
         raise GitHubError("The GitHub mod list needs a newer dreamSort.")
+    # engine modules have a list of their own, which older lists lack
+    modules = data.get("modules")
+    entries = [(raw, False) for raw in data["mods"]]
+    entries += [(raw, True) for raw in modules
+                ] if isinstance(modules, list) else []
     items = {}
-    for raw in data["mods"]:
-        item = parse_entry(raw)
+    for raw, module in entries:
+        item = parse_entry(raw, module)
         if item is None:
             app_logging.warning(
                 "GitHub mod list entry skipped: %r",
@@ -182,8 +189,9 @@ class ModListClient:
     # the whole list is one small file, so one request answers everything.
     # it lives outside api.github.com: no quota, and the token is never sent
 
-    def __init__(self, timeout=15, cache_ttl=300):
+    def __init__(self, timeout=15, cache_ttl=300, modules=True):
         self.timeout = timeout
+        self.modules = modules   # only the recomp can load them
         self.cache_ttl = cache_ttl
         self._items = []
         self._expires = 0.0
@@ -194,7 +202,8 @@ class ModListClient:
             if self._expires <= time.monotonic():
                 self._items = parse_list(self._fetch_list())
                 self._expires = time.monotonic() + self.cache_ttl
-            return [dict(item) for item in self._items]
+            return [dict(item) for item in self._items
+                    if self.modules or item["category"] != MODULE_CATEGORY]
 
     def _fetch_list(self):
         app_logging.debug("GitHub mod list request: %s", LIST_URL)

@@ -352,6 +352,9 @@ class ViewLinksMixin:
         for mod_id in (getattr(self, "_rows_by_id", None)
                        or getattr(self, "mod_rows", ()) or ()):
             folders.setdefault(mod_id, self._mod_folder(mod_id))
+        for mod_id in (getattr(self, "module_rows", None) or ()):
+            folders.setdefault(ENGINE_MODULE_UPDATE_PREFIX + mod_id,
+                               self._module_folder(mod_id))
         records = {}
         for mod_id, folder in folders.items():
             record = read_record(folder) if folder else None

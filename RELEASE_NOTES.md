@@ -4,3 +4,4 @@
 - Added animated GIF theme backgrounds (`background.image` pointing to a `.gif`), respecting background mode, opacity and overlay; High Contrast disables GIF playback.
 - Added a GitHub login status icon in the top-right menu bar corner showing signed-in versus anonymous state; clicking it opens the GitHub account dialog.
 - Added an icon to the Cheats button on the top action bar, including narrow-window icon-only mode.
+- Added engine modules from the GitHub mod list to the Mod Sites Mods side in Recomp mode under Engine Modules (ZIP-only, PC-program notice, SHA-256 check, and GitHub update checks), with fixes for multi-DLL module folder naming, installing after a Recomp mode-switch scan, and keeping the Recomp folder saved in emulator modes.

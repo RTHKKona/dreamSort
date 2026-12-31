@@ -606,6 +606,8 @@
     "dl.gb.prompt.install": "选择一个或多个文件以安装：",
     "dl.gb.no_files": "没有受支持的压缩包文件。",
     "dl.gb.list_rar": "该模组是 .rar 文件，但未找到 RAR 工具。请安装 7-Zip（PATH 中需有 7z 或 unrar），或从 GitHub 下载。",
+    "dl.gb.list_module": "MHGU Recomp 的引擎模块。它会作为程序在你的电脑上运行，请仅在信任作者时使用。安装后，请在“引擎模块”中勾选并应用。",
+    "dl.gb.list_module_zip": "该引擎模块不是 .zip 文件，dreamSort 无法安装。请从 GitHub 下载。",
     "dl.gb.preview_tip": "点击模组查看其图片画廊。",
     "dl.gb.images_failed": "无法加载图片。",
     "dl.gb.thumb_tip": "点击查看全尺寸图片。",
