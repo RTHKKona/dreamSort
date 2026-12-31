@@ -302,6 +302,7 @@ class GameBananaClient:
                 "size": int(item.get("_nFilesize") or 0),
                 "date": _text(item.get("_tsDateAdded")),
                 "version": _text(item.get("_sVersion")),
+                "archived": bool(item.get("_bIsArchived")),
                 "md5": _text(item.get("_sMd5Checksum")),
                 "url": _text(item.get("_sDownloadUrl"))
                        or (FILE_URL % file_id if file_id else ""),
@@ -513,6 +514,7 @@ class GameBananaClient:
                 "size": int(item.get("_nFilesize") or 0),
                 "date": _text(item.get("_tsDateAdded")),
                 "version": _text(item.get("_sVersion")),
+                "archived": bool(item.get("_bIsArchived")),
                 "md5": _text(item.get("_sMd5Checksum")),
                 "url": _text(item.get("_sDownloadUrl"))
                        or (FILE_URL % file_id if file_id else ""),

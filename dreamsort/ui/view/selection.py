@@ -54,7 +54,10 @@ class ViewSelectionMixin:
             for row in self._rows_for(mod_id):
                 row.set_selected(True)
         self._update_selection_bar()
-        self._after_order_change()
+        try:
+            self._after_order_change(edit=False)
+        except TypeError:
+            self._after_order_change()
 
     def _on_file_activated(self, key):
         # child row details
@@ -213,7 +216,10 @@ class ViewSelectionMixin:
         self._update_selection_bar()
         if not self.selected_mods and not self.selected_files:
             self._show_details_placeholder()
-        self._after_order_change()
+        try:
+            self._after_order_change(edit=False)
+        except TypeError:
+            self._after_order_change()
 
     def _update_selection_bar(self):
         count = len(self.selected_mods)
@@ -342,6 +348,8 @@ class ViewSelectionMixin:
         menu.addSeparator()
         menu.addAction(i18n.t("menu.preset_folders"),
                        lambda: self._apply_preset_folders())
+        menu.addAction(i18n.t("menu.restore_preset_order"),
+                       lambda: self._restore_preset_folder_order())
         menu.addAction(i18n.t("menu.preset_folders_update"),
                        lambda: self._preset_update_categories())
 
@@ -431,6 +439,16 @@ class ViewSelectionMixin:
                            lambda: self._move_mod_to_edge(mod_id, "top"))
             menu.addAction(i18n.t("menu.move_to_bottom"),
                            lambda: self._move_mod_to_edge(mod_id, "bottom"))
+            menu.addSeparator()
+
+        pin_toggle = getattr(self, "_toggle_pin", None)
+        is_pinned = getattr(self, "_is_mod_pinned", None)
+        if (callable(pin_toggle) and callable(is_pinned)
+                and mod_id in self._orderable_ids()):
+            pinned = bool(is_pinned(mod_id))
+            menu.addAction(
+                i18n.t("menu.unpin") if pinned else i18n.t("menu.pin"),
+                lambda: pin_toggle(mod_id))
             menu.addSeparator()
 
         can_folder = (self.view_mode != "raw"

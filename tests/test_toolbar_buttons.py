@@ -51,7 +51,8 @@ class ToolbarButtonAlignmentTests(unittest.TestCase):
                     scale.apply_scale(percent, self.app)
                 self.app.processEvents()
                 refresh = self.view.refresh_btn
-                for button in (self.view.cheat_btn, self.view.more_btn):
+                for button in (self.view.cheat_btn, self.view.more_btn,
+                               self.view.auto_sort_btn):
                     self.assertEqual(button.geometry().top(),
                                      refresh.geometry().top())
                     self.assertEqual(button.height(), refresh.height())

@@ -50,6 +50,7 @@ class ViewRulesMixin:
         rules = {}
         aliases = {}
         folders = {}
+        identities = {}
         for mod_id in self._order_ids():
             on = self._is_mod_enabled(mod_id)
             mod_rules = self._load_mod_rules(mod_id)
@@ -71,6 +72,30 @@ class ViewRulesMixin:
             record = read_record(folder) if folder else None
             if record and record.get("gb_mod_id"):
                 aliases[str(record["gb_mod_id"])] = canonical
+            maker = getattr(self, "_preset_identity", None)
+            if callable(maker):
+                try:
+                    identities[mod_id] = maker(mod_id)
+                except Exception:
+                    identities[mod_id] = {}
+            else:
+                raw = self._load_manifest_raw(mod_id)
+                names = [mod_id, canonical]
+                if folder:
+                    names.append(os.path.basename(folder.rstrip("\\/")))
+                if isinstance(raw, dict):
+                    names.extend([raw.get("id"), raw.get("name")])
+                if record:
+                    names.append(record.get("name"))
+                identities[mod_id] = {
+                    "category": (raw or {}).get("category", "")
+                    if isinstance(raw, dict) else "",
+                    "gb_mod_id": str((record or {}).get("gb_mod_id") or ""),
+                    "gb_category": str((record or {}).get("gb_category") or ""),
+                    "gb_super_category": str(
+                        (record or {}).get("gb_super_category") or ""),
+                    "names": [str(name) for name in names if name],
+                }
         for entry in self._forge_plugin_identities():
             identity, path, on, plugin_raw = entry
             rules.setdefault(identity, ModRules(
@@ -84,6 +109,13 @@ class ViewRulesMixin:
                 enabled.add(identity)
             aliases.setdefault(identity, identity)
             aliases.setdefault(clean_folder(identity), identity)
+            identities.setdefault(identity, {
+                "category": str(plugin_raw.get("category") or ""),
+                "gb_mod_id": "",
+                "names": [name for name in (
+                    identity, os.path.basename(path),
+                    plugin_raw.get("id"), plugin_raw.get("name")) if name],
+            })
         rules = rules_store.merge_overrides(rules, self.rules_overrides,
                                             self.mode)
         if self.mode == "recomp":
@@ -93,6 +125,11 @@ class ViewRulesMixin:
                 installed.add(identity)
                 enabled.add(identity)
                 aliases.setdefault(identity, identity)
+        from ...sorter import masterlist as masterlist_mod
+        target = rules_store.target_for_mode(self.mode)
+        rules, aliases, _matches, _warnings = (
+            masterlist_mod.merge_effective_rules(
+                rules, aliases, identities, target, masterlist_mod.load()))
         # resolve leftover refs by their name tail: manifests may name the
         # dependency by its page id while the folder or plugin differs
         for rule in list(rules.values()):
@@ -157,6 +194,9 @@ class ViewRulesMixin:
         order = self._order_ids()
         if self.mode == "recomp" and hasattr(self, "_recomp_load_order_ids"):
             order = self._recomp_load_order_ids()
+        if (hasattr(self, "_conflict_later_wins")
+                and not self._conflict_later_wins()):
+            order = list(reversed(order))
         return rules_resolver.validate(installed, enabled, rules, aliases,
                                        order,
                                        target=rules_store.target_for_mode(

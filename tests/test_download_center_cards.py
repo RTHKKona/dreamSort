@@ -140,18 +140,24 @@ class DownloadCenterCardsTest(unittest.TestCase):
         self.assertEqual(
             download_center.GameBananaPane._normalised_layout("bad"),
             "cards3")
+        self.assertEqual(
+            download_center.GameBananaPane._normalised_layout("cards4"),
+            "cards4")
         with patch.object(download_center, "read_config", return_value={}):
             self.assertEqual(
                 download_center.read_view_prefs()["layout"], "cards3")
         dialog = self.open_dialog(None)
         self.assertTrue(dialog.layout_buttons["cards3"].isChecked())
+        self.assertEqual(list(dialog.layout_buttons),
+                         ["list", "cards2", "cards3", "cards4"])
         self.assertEqual(dialog.gb_pane.layout_mode, "cards3")
         self.assertEqual(dialog.gh_pane.layout_mode, "cards3")
         dialog.dispose()
         self.pump(0.2)
 
     def test_cards_grids_settle_with_exact_sizes(self):
-        for layout, columns in (("cards2", 2), ("cards3", 3)):
+        for layout, columns in (("cards2", 2), ("cards3", 3),
+                                ("cards4", 4)):
             with self.subTest(layout=layout):
                 dialog = self.open_dialog(layout)
                 pane = dialog.gb_pane

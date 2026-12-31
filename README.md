@@ -65,6 +65,7 @@ Every run writes `dreamsort.log` next to the executable — version, OS, Qt path
 Developed by [Handburger](https://github.com/RTHKKona), presented by definitely not Yoohyeon.
 
 - Janthor — GameBanana updater and downloader
+- pauloaires: Portuguese (Brazil) translation improvements
 - jSQrD (jSQrD-dev) — Linux instructions and support
 - qishiqi — previous application logo
 - Scrimas — [MHGU Definitive Edition](https://github.com/Scrimas/MHGU-Definitive-Edition); the single-file self-update flow (raw executable replacement, SHA-256 verification and restart) is adapted from its installer under GPL-3.0-or-later ([LICENSE-DE.txt](./LICENSE-DE.txt))

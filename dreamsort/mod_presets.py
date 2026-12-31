@@ -1,5 +1,9 @@
 # preset category folders and their load-priority order
 
+import json
+import os
+import sys
+
 from . import mod_folders
 
 # first to last in the load order; on Recomp/Eden a file in a later mod wins
@@ -14,9 +18,13 @@ PRESET_FOLDERS = (
     ("follower", "Follower"),
     ("textures", "Textures"),
     ("skins", "Skins"),
+    ("joke", "Joke/Funny"),
     ("music", "Music"),
     ("bugfixes", "Bugfixes"),
 )
+
+# GameBanana leaf categories that belong to a different game and never classify
+BLOCKED_CATEGORIES = {"mhxx-recomp": "MHXX", "mhxxrecomp": "MHXX"}
 PRESET_NAMES = dict(PRESET_FOLDERS)
 
 # nested presets: key -> parent preset key
@@ -41,15 +49,63 @@ def _flat_keys():
 
 FLAT_PRESET_KEYS = _flat_keys()
 
-# fixed first-to-last order of known mods inside one preset folder
-MEMBER_ORDER = {
-    "frameworks": (
-        ("forge",),
-        ("katlib",),
-        ("purplelib",),
-        ("0mhgusdk", "mhgusdk"),
-    ),
-}
+# masterlist data drives known mods and fixed in-folder order at import
+def _masterlist_file():
+    base = getattr(sys, "_MEIPASS", "")
+    if base:
+        candidate = os.path.join(base, "dreamsort", "sorter", "masterlist.json")
+        if os.path.isfile(candidate):
+            return candidate
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "sorter", "masterlist.json")
+
+
+def _read_masterlist_mods():
+    try:
+        with open(_masterlist_file(), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if isinstance(data, dict) and isinstance(data.get("mods"), list):
+            return [row for row in data["mods"] if isinstance(row, dict)]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+_MASTERLIST_MODS = _read_masterlist_mods()
+_MEMBER_ORDER = {}
+for _entry in _MASTERLIST_MODS:
+    if "priority" not in _entry or not _entry.get("category"):
+        continue
+    _groups = _MEMBER_ORDER.setdefault(_entry["category"], {})
+    _groups.setdefault(_entry.get("priority", 0), []).append(tuple(
+        name for name in _entry.get("names") or () if name))
+MEMBER_ORDER = {}
+for _key, _groups in _MEMBER_ORDER.items():
+    _rows = []
+    for _priority in sorted(_groups):
+        _tokens = []
+        _seen = set()
+        for _raw_names in _groups[_priority]:
+            _norm_names = []
+            for _raw in _raw_names:
+                _token = "".join(
+                    ch for ch in str(_raw or "").casefold() if ch.isalnum())
+                if _token and _token not in _norm_names:
+                    _norm_names.append(_token)
+            if not _norm_names:
+                continue
+            # keep short aliases; numbered sdk names keep their page spelling
+            if len(_norm_names) > 1 and not _norm_names[0][:1].isdigit():
+                _selected = _norm_names[1:]
+            else:
+                _selected = _norm_names
+            for _token in _selected:
+                if _token not in _seen:
+                    _seen.add(_token)
+                    _tokens.append(_token)
+        if _tokens:
+            _rows.append(tuple(_tokens))
+    MEMBER_ORDER[_key] = tuple(_rows)
 
 # default names from older versions, upgraded in place
 LEGACY_NAMES = {
@@ -108,6 +164,10 @@ CATEGORY_FOLDERS = {
     "texture": "textures",
     "textures": "textures",
     "visuals": "textures",
+    "joke": "joke",
+    "jokes": "joke",
+    "funny": "joke",
+    "joke/funny": "joke",
     # roots and retired names
     "music": "music",
     "other/misc": "qol",
@@ -128,152 +188,15 @@ CATEGORY_FOLDERS = {
 # aliases too generic to match inside other names
 EXACT_ALIASES = {"forge"}
 
-# (gamebanana mod id, preset key, page name, extra name/plugin aliases)
-KNOWN_MODS = (
-    # frameworks
-    ("", "frameworks", "Forge", ("forge",)),
-    ("732712", "frameworks", "KatLib - Shared Library for My MHGU Forge Plugins", ("katlib",)),
-    ("740376", "frameworks", "Purple-lib (Native In-game Mod Help and Options)", ("purplelib", "purple lib")),
-    ("", "frameworks", "0-mhgu-sdk", ("mhgusdk",)),
-    ("744723", "frameworks", "Skin Loader (Custom Armor and Weapon Model Loader)", ("skinloader",)),
-    ("752016", "frameworks", "Partial Arc Support (EMULATORS)", ("partialarcsupport",)),
-    # gameplay
-    ("447835", "gameplay", "MHGU/XX Rebalanced", ("rebalanced",)),
-    ("741298", "gameplay", "Modern Gunner, moving while shooting/reloading", ("moderngunner",)),
-    ("762568", "gameplay", "Consumable while Walking", ("consumablewhilewalking",)),
-    ("746875", "gameplay", "Guard Cancelling", ("guardcancelling", "guardcanceling")),
-    ("744966", "gameplay", "360\u00b0 Backroll (Post-Attack Evade Redirection)", ("backroll",)),
-    ("741469", "gameplay", "Progressive Sharpening & Dodge Cancel (PC)", ("progressivesharpening",)),
-    ("764539", "gameplay", "Change Hunting Style mid-hunt (Flex Style Mod)", ("flexstyle", "changehuntingstyle")),
-    ("760588", "gameplay", "Market Item Expansion", ("marketitemexpansion",)),
-    ("736527", "gameplay", "Multiplayer Roaming", ("multiplayerroaming", "onlineroaming")),
-    ("", "gameplay", "MHGU Definitive Edition", ("mhgudefinitiveedition",)),
-    ("", "gameplay", "Consistent Monster Stats", ("consistentmonsterstats",)),
-    ("", "gameplay", "Deviant Sockets", ("deviantsockets",)),
-    ("", "gameplay", "Titanbreak", ("titanbreak",)),
-    # weapons
-    ("736027", "weapons", "Switch Axe Overhaul", ()),
-    ("749780", "weapons", "Guild Style Gunlance Overhaul", ("gunlanceoverhaul",)),
-    ("762739", "weapons", "Rise Courage Hammer for Valor Style", ("couragehammer",)),
-    ("757973", "weapons", "Rise Longsword replaces Guild Style", ("riselongsword",)),
-    ("760041", "weapons", "True Aerial Style", ("trueaerialstyle",)),
-    ("753541", "weapons", "Rise-Style Long Sword for Recomp", ()),
-    ("750308", "weapons", "Rise-Style Charge Blade v0.12-Recomp", ("risestylechargeblade",)),
-    ("735956", "weapons", "Rise Chargeblade for Alchemy Style", ()),
-    ("756043", "weapons", "Rise Hunting Horn for Alchemy Style", ()),
-    ("753503", "weapons", "Rise Surge Slash Combo for Alchemy Greatsword", ("surgeslash",)),
-    ("744881", "weapons", "Aerial Bow Rework", ("aerialbowrework",)),
-    ("741720", "weapons", "Heavenly Blade Dance for Dual Blade (Levi Move)", ("heavenlybladedance",)),
-    ("752694", "weapons", "New Weapon Type: Combat Cross", ("combatcross",)),
-    ("759980", "weapons", "New Weapon Type: ExBlade", ("exblade",)),
-    ("744081", "weapons", "Magnet Spike + Tonfa", ("magnetspike",)),
-    ("745812", "weapons", "MHGU Tonfa [Discontinued]", ("mhgutonfa",)),
-    ("763167", "weapons", "Shield Guard 360\u00b0", ("shieldguard360",)),
-    ("761323", "weapons", "Gunlance shell scaling and alchemy fireball", ()),
-    ("548288", "weapons", "4U Charge Blade for Guild, Aerial, Alchemy Style", ("4uchargeblade",)),
-    ("487007", "weapons", "MH4U Charge Blade Mod for MHGU/MHXX Adept Style", ("mh4uchargeblade",)),
-    ("", "weapons", "Frontier Weapons", ("frontierweapons",)),
-    # monsters
-    ("", "monsters", "MHXR Monsters", ("mhxrmonsters",)),
-    ("", "monsters", "Estrellian", ("estrellian",)),
-    ("", "monsters", "Elzelion MHGU", ("elzelion",)),
-    ("", "monsters", "Frontier Monsters", ("frontiermonsters",)),
-    ("", "monsters", "Zenith Deviants", ("zenithdeviants",)),
-    # ui
-    ("732711", "ui", "UIScale - HUD Scale and Layout Editor", ("uiscale",)),
-    ("735541", "ui", "World(like) Sharpness Gauge", ("sharpnessgauge",)),
-    ("752820", "ui", "World Style UI", ("worldstyleui",)),
-    ("762237", "ui", "MyHUD - Another Generic HUD", ("myhud",)),
-    ("762446", "ui", "GTA SA Menu and HUD", ("gtasamenu",)),
-    ("761233", "ui", "Menu Colors", ("menucolors",)),
-    ("740125", "ui", "MelodyHUD", ("melodyhud",)),
-    ("739370", "ui", "Hunting Horn Melodies HUD", ("melodieshud",)),
-    ("735056", "ui", "Better Skillinfo", ("betterskillinfo",)),
-    ("737929", "ui", "KatSmithy - Smithy Overhaul", ("katsmithy",)),
-    ("741695", "ui", "Kat Equipment Box And Better Transmog", ("katequipmentbox",)),
-    ("735331", "ui", "Modern Weapon trees/Armor Trees/Wishlist", ("modernweapontrees", "modernweapontree")),
-    ("743057", "ui", "Skill Simulator", ("skillsimulator",)),
-    ("739468", "ui", "MHGU Monster Health Bar", ("monsterhealthbar",)),
-    ("733145", "ui", "HUD Speed", ("hudspeed",)),
-    ("727960", "ui", "Key Quest Markers", ("keyquestmarkers",)),
-    ("732716", "ui", "MapAssist - Monster Icons on the Map", ("mapassist",)),
-    ("761554", "ui", "Map Assist-Quest Indicator, Gather Nodes and more.", ("questindicator", "gathernodes")),
-    ("488552", "ui", "Monster Weakness Icons", ("monsterweaknessicons", "weaknessicons")),
-    ("745959", "ui", "Monster Crown Indicator", ("monstercrownindicator",)),
-    ("756952", "ui", "CraftWheel", ("craftwheel",)),
-    ("739088", "ui", "WishFinder (Wishlist and Quest Material Marker)", ("wishfinder",)),
-    ("410805", "ui", "XX Quest Clear Icon", ("questclearicon",)),
-    ("", "ui", "Quest Timer", ("questtimer",)),
-    ("", "ui", "Quest Icon Fix", ("questiconfix",)),
-    ("", "ui", "GU-RewardBox", ("gurewardbox",)),
-    # qol
-    ("745830", "qol", "Disable Startup CG", ("disablestartupcg",)),
-    ("744461", "qol", "Skip Meal Animation", ("skipmealanimation",)),
-    ("732720", "qol", "SkipEndQuestTime - Skip the End-of-Quest Countdown", ("skipendquesttime",)),
-    ("758184", "qol", "ReStock - Automatic Pouch Restock", ("restock",)),
-    ("756944", "qol", "BetterSupplyBox", ("bettersupplybox",)),
-    ("756943", "qol", "Better QuestCounter", ("betterquestcounter",)),
-    ("755065", "qol", "Basically no loading times", ("basicallynoloadingtimes",)),
-    ("689270", "qol", "Better Inputs", ("betterinputs",)),
-    ("739914", "qol", "Better Monster Information", ("bettermonsterinformation",)),
-    ("732709", "qol", "Better Box", ("betterbox",)),
-    ("753178", "qol", "Extended Rumble", ("extendedrumble",)),
-    ("725408", "qol", "Damage Numbers", ("damagenumbers",)),
-    ("731706", "qol", "DPS Meter", ("dpsmeter",)),
-    ("727751", "qol", "FF14-style Damage Text", ("ff14styledamagetext", "damagetext")),
-    ("744093", "qol", "Recomp QoL", ("recompqol",)),
-    ("757035", "qol", "Focus Mode", ("focusmode",)),
-    ("759048", "qol", "grill-x-eat", ("grillxeat",)),
-    ("741475", "qol", "No Accidental Area Transitions", ("noaccidentalareatransitions",)),
-    ("742577", "qol", "No Flinch Online", ("noflinchonline", "noflinch")),
-    ("", "qol", "Faster Field Hunter", ("fasterfieldhunter",)),
-    ("", "qol", "Instant Area Transitions", ("instantareatransitions",)),
-    ("", "qol", "Field QoL", ("fieldqol",)),
-    ("756941", "qol", "Claim All Rewards", ("claimallrewards",)),
-    ("732714", "qol", "CamDistance - Quest Camera Distance Slider", ("camdistance",)),
-    ("452192", "qol", "Camera Distance Increase", ("cameradistanceincrease",)),
-    ("742170", "qol", "Monster Area Teleport v0.1.0 (BETA, PC)", ("monsterareateleport",)),
-    ("739459", "qol", "Better Keyboard", ("betterkeyboard",)),
-    ("741897", "qol", "Modern Camera on Hubs", ("moderncameraonhubs",)),
-    ("740273", "qol", "Steam Integration", ("steamintegration",)),
-    ("744117", "qol", "Free Transmog (Recomp)", ("freetransmog",)),
-    ("752352", "qol", "Detailed Item Descriptions for Recomp PC", ("detaileditemdescriptions",)),
-    ("740382", "qol", "All Items Tradeable", ("allitemstradeable",)),
-    ("741472", "qol", "Monster Hide / Restore", ("monsterhide",)),
-    # quests
-    ("695496", "quests", "7-Star Hub Quest Replacements", ("7starhubquest",)),
-    ("727739", "quests", "MH4G Tower Summit - All Eligible Hunts", ("towersummit",)),
-    ("756341", "quests", "Realms of Mastery [Training arena - For Recomp]", ("realmsofmastery",)),
-    ("756477", "quests", "MHGU Training Grounds", ("traininggrounds",)),
-    ("757221", "quests", "Favorite and Recent Quests", ("favoriteandrecentquests", "favoritesrecents")),
-    ("758046", "quests", "Savior's Guild Crystal - MHGU Recomp", ("saviorsguildcrystal",)),
-    ("", "quests", "Custom Quest", ("customquest",)),
-    ("", "quests", "USJ Restoration", ("mhxxusjrestoration", "usjrestoration")),
-    ("", "quests", "Frontier Maps", ("frontiermaps",)),
-    ("539345", "quests", "MHGU DBouken CQ001 Revival of Monster Modding", ("dbouken",)),
-    ("539354", "quests", "MHGU DBouken CQ002 DKE", ()),
-    # follower
-    ("760433", "follower", "Prowler Overhaul", ("prowleroverhaul",)),
-    ("759346", "follower", "Goo-Coo Follower", ("goocoo", "goocoofollower")),
-    ("741470", "follower", "Three Palicos v0.4.1 (BETA, PC)", ("threepalicos", "3palicos")),
-    ("", "follower", "GuKu", ("guku",)),
-    # textures
-    ("414813", "textures", "MHGU-HD-Project", ("mhguhdproject", "hdproject")),
-    ("737441", "textures", "HD Project (Trimmed)", ("hdprojecttrimmed", "hdproject")),
-    ("", "textures", "HD Nintendo Layout (Trimmed)", ("hdnintendolayout",)),
-    ("", "textures", "Starry Night", ("starrynight",)),
-    ("", "textures", "MHGU Definitive Edition HD", ("zipmhgudefinitiveeditionhd",)),
-    ("763859", "textures", "Big Head Mode", ("bigheadmode",)),
-    ("726009", "textures", "Weapon Transmog (Layered Weapons)", ("weapontransmog",)),
-    ("762606", "textures", "Charge Blade Colour Effect", ()),
-    # music
-    ("", "music", "Deviant BGM", ("deviantbgm",)),
-    # bugfixes
-    ("739130", "bugfixes", "High FPS fixes (Forge plugin, EMULATORS)", ("highfpsfixes", "fpsfixes")),
-    ("738863", "bugfixes", "Lag Compensation (Forge plugin, EMULATORS)", ("lagcompensation",)),
-    ("744785", "bugfixes", "Sanity Checks (Forge, EMULATORS)", ("sanitychecks",)),
-    ("", "bugfixes", "SDK Monster Memory Fix", ("sdkmonstermemoryfix",)),
-    ("", "bugfixes", "Titanbreak DE CompatPatch", ("titanbreakdecompatpatch",)),
+# generated from masterlist.json: (gb id, preset key, page name, extra aliases)
+_PRESET_KEYS = {key for key, _name in PRESET_FOLDERS}
+KNOWN_MODS = tuple(
+    (str(entry.get("gb_id") or ""), entry.get("category"),
+     (entry.get("names") or [""])[0],
+     tuple((entry.get("names") or [""])[1:]))
+    for entry in _MASTERLIST_MODS
+    if entry.get("category") in _PRESET_KEYS
+    and entry.get("names")
 )
 
 
@@ -350,8 +273,32 @@ def _member_tokens():
 _MEMBER_TOKENS = _member_tokens()
 
 
+def category_blocked(identity):
+    # blocked GameBanana categories never classify or auto-slot
+    for raw in ((identity or {}).get("gb_category"),
+                (identity or {}).get("gb_super_category")):
+        token = normalize(raw)
+        if token in BLOCKED_CATEGORIES:
+            return BLOCKED_CATEGORIES[token]
+    return None
+
+
+def classify_fallback(identity):
+    # manifest/GameBanana classification without the known-mod table
+    if category_blocked(identity):
+        return None
+    category = normalize_category((identity or {}).get("category"))
+    if category:
+        return category
+    return category_from_gamebanana(
+        (identity or {}).get("gb_category"),
+        (identity or {}).get("gb_super_category"))
+
+
 def classify(identity):
     # identity: category, gb_mod_id, gb_category, gb_super_category and names
+    if category_blocked(identity):
+        return None
     gb_id = str((identity or {}).get("gb_mod_id") or "")
     if gb_id in _BY_GB_ID:
         return _BY_GB_ID[gb_id]
@@ -473,6 +420,50 @@ def order_preset_blocks(state, flat_ids, rank_fn=None):
     for key in FLAT_PRESET_KEYS:
         new_ids.extend(blocks[key])
     return new_ids
+
+
+def standard_flat_order(state, flat_ids, later_wins=True):
+    # canonical preset blocks preserving current order inside each block
+    ensure_preset(state)
+    by_id = {folder["id"]: folder for folder in state["folders"]}
+
+    def mod_key(mod_id):
+        folder_id = state["assign"].get(mod_id)
+        seen = set()
+        while folder_id and folder_id not in seen and folder_id in by_id:
+            seen.add(folder_id)
+            folder = by_id[folder_id]
+            key = folder.get("preset")
+            if key in PRESET_NAMES:
+                return key
+            folder_id = folder.get("parent")
+        return None
+
+    blocks = {key: [] for key, _name in PRESET_FOLDERS}
+    outside = []
+    for mod_id in flat_ids:
+        key = mod_key(mod_id)
+        if key is None:
+            outside.append(mod_id)
+        else:
+            blocks[key].append(mod_id)
+    if later_wins:
+        result = list(outside)
+        for key in FLAT_PRESET_KEYS:
+            result.extend(blocks[key])
+        return result
+    # Ryujinx screen is reverse(P) at every container level
+    top = [key for key, _name in PRESET_FOLDERS
+           if not PRESET_PARENTS.get(key)]
+    result = []
+    for key in reversed(top):
+        children = [child for child in FLAT_PRESET_KEYS
+                    if PRESET_PARENTS.get(child) == key]
+        for child in reversed(children):
+            result.extend(blocks[child])
+        result.extend(blocks[key])
+    result.extend(outside)
+    return result
 
 
 def apply_preset(state, flat_ids, classify_fn, rank_fn=None, prune_custom=True):

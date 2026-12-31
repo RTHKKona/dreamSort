@@ -1,6 +1,6 @@
-- GameBanana catalog items, profiles, and linked mod records now store tags and full `Parent > Leaf` categories; the downloader shows tags, filters by category path, and refreshes saved tags during category refresh.
-- Preset classification now maps the current GameBanana category names and singular/plural forms, and tags identify Recomp-only mods and engine modules.
-- Multi-file downloads keep each file name in the queue label, and the downloads header shows the combined live download speed while downloads are active.
-- Added hidden Help > Debug > Download Debug (hold Shift while opening Help): shows downloader settings, queue, installed records, files, cache, and account state with paths and PII masked behind password fields and a 10 second eye reveal.
-- Added the missing French `dl.meta.tags` label.
-- Downloader install and update checks now say MHGU Recomp is running in Recomp mode instead of calling it an emulator.
+- Added Auto-Sort with Order, Conflicts, Dependencies and Warnings tabs, Sort Only and Sort & Apply.
+- Added Restore Standard Folder Order, the Joke/Funny folder, and blocked MHXX-Recomp category handling.
+- Added curated masterlist rules, per-mod Auto-Sort pins, and Undo Auto-Sort.
+- Fixed dragging mods or folders to the very top, theme backdrop artifacts around buttons, and downloader header clipping.
+- Renamed Download to Download Mods in every locale, added pauloaires' Brazilian Portuguese translation improvements, and added a fourth downloader column layout.
+- Fixed active-file filtering so older active mod versions remain visible instead of being replaced by the newest version line.

@@ -40,6 +40,9 @@ class ViewRecompListMixin:
         order_section = CollapsibleSection(
             order_title, collapsed=section_states.get(order_title, False),
             body=ModListWidget())
+        order_section.body.entryDropped.connect(
+            lambda kind, item_id, target, body=order_section.body:
+            self._apply_drop_target(kind, item_id, target, body))
         order_section.body.dropPaths.connect(self._on_paths_dropped)
         order_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
@@ -70,6 +73,9 @@ class ViewRecompListMixin:
         romfs_section = CollapsibleSection(
             romfs_title, collapsed=section_states.get(romfs_title, True),
             body=ModListWidget())
+        romfs_section.body.entryDropped.connect(
+            lambda kind, item_id, target, body=romfs_section.body:
+            self._apply_drop_target(kind, item_id, target, body))
         romfs_section.body.dropPaths.connect(self._on_paths_dropped)
         romfs_section.body.reorderRequested.connect(
             lambda mod_id, index, body=romfs_section.body:

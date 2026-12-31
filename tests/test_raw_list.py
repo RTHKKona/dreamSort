@@ -166,13 +166,13 @@ class RawListTests(unittest.TestCase):
                          ["Alpha", "Beta", "Gamma", "Delta"])
         entries = view.raw_widget._visible_entries()
         delta_entry = next(entry for entry in entries
-                           if entry[1].mod_id == "Delta")
+                           if entry[0] == "Delta")
         mime = QMimeData()
         mime.setData(MOD_ROW_MIME, b"Beta")
 
         class DropEvent:
             def position(self):
-                return QPointF(20, delta_entry[2] + 1)
+                return QPointF(20, delta_entry[3] + 1)
 
             def mimeData(self):
                 return mime

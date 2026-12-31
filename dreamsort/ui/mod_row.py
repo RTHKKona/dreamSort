@@ -19,14 +19,15 @@ from .theme import high_contrast, token
 
 
 def drag_ghost_pixmap(text, font=None, *, max_width=280,
-                      device_pixel_ratio=1.0):
+                      device_pixel_ratio=1.0, height=None):
     # compact pill under the cursor instead of a full-width duplicate row
     dpr = max(1.0, float(device_pixel_ratio or 1.0))
     font = font or QFont()
     metrics = QFontMetricsF(font)
     pad = float(ui_scale.px(10))
     gap = float(ui_scale.px(8))
-    height = float(ui_scale.px(32))
+    height = max(float(ui_scale.px(20)),
+                 float(height or ui_scale.px(32)))
     glyph_w = float(ui_scale.px(14))
     limit = max(float(ui_scale.px(80)), float(ui_scale.px(max_width)))
     text_w = max(0.0, limit - pad * 2 - glyph_w - gap)
@@ -413,7 +414,8 @@ class ModRow(QFrame):
         drag.setMimeData(mime)
         pixmap = drag_ghost_pixmap(
             self.display_name, self.name_label.font(),
-            device_pixel_ratio=self.devicePixelRatioF())
+            device_pixel_ratio=self.devicePixelRatioF(),
+            height=self.height())
         drag.setPixmap(pixmap)
         drag.setHotSpot(QPoint(pixmap.width() // 2, pixmap.height() // 2))
         self._set_dragging(True)

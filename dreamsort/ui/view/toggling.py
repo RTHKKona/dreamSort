@@ -68,6 +68,10 @@ class ViewTogglingMixin:
         self._after_order_change(message)
 
     def _set_mod_enabled(self, mod_id, enabled, *, emit=True):
+        if not getattr(self, "_sort_plan_active", False):
+            invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+            if callable(invalidator):
+                invalidator()
         self.mod_enabled[mod_id] = bool(enabled)
         for row in self._rows_for(mod_id):
             if row.checkbox is None:
@@ -106,6 +110,28 @@ class ViewTogglingMixin:
     def _live_conflict_mod_ids(self):
         return [mod_id for mod_id in self._order_ids()
                 if self._is_mod_enabled(mod_id) and self._live_conflicts(mod_id)]
+
+    def _on_raw_entry_dropped(self, source_kind, source_id, target):
+        if source_kind != "mod":
+            return
+        widget = getattr(self, "raw_widget", None)
+        if widget is None:
+            return
+        ids = widget.order_ids()
+        if source_id not in ids:
+            return
+        others = [item for item in ids if item != source_id]
+        if target.target_type == "end":
+            index = len(others)
+        elif target.target_id in others:
+            index = others.index(target.target_id)
+            if target.kind == "after":
+                index += 1
+        else:
+            return
+        if widget.move_row(source_id, index):
+            self._after_order_change(
+                "Order changed. Click 'Apply Changes' to save.")
 
     def _on_reorder_requested(self, mod_id, index, container):
         if container is None:
@@ -204,7 +230,11 @@ class ViewTogglingMixin:
         if wanted != current:
             body.reorder_to(wanted)
 
-    def _after_order_change(self, status_text=None):
+    def _after_order_change(self, status_text=None, *, edit=True):
+        if edit and not getattr(self, "_sort_plan_active", False):
+            invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+            if callable(invalidator):
+                invalidator()
         if getattr(self, "view_mode", "list") != "raw":
             container = self._reorder_container()
             if container is not None:
@@ -223,6 +253,9 @@ class ViewTogglingMixin:
             if self.view_mode == "tree":
                 self.populate_mod_tree()
         self._sync_folder_toggles()
+        updater = getattr(self, "_update_auto_sort_enabled", None)
+        if callable(updater):
+            updater()
         self._mark_unapplied(status_text)
 
     def _mark_unapplied(self, status_text=None):

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from .dnd import (
-    folder_id_from_mime, has_folder, has_local_urls, has_mod_row,
+    DropTarget, folder_id_from_mime, has_folder, has_local_urls, has_mod_row,
     mod_id_from_mime, paths_from_mime,
 )
 from .mod_row import ModRow
@@ -18,9 +18,10 @@ class ModListWidget(QWidget):
     # row stack; folder bodies are stacks of their own
 
     dropPaths = Signal(list)          # install
-    reorderRequested = Signal(str, int)  # mod id, insert index in this stack
-    folderMoved = Signal(str, object, int)  # folder id, into folder or "", index
-    modIntoFolder = Signal(str, str)  # mod id, folder id dropped on its header
+    reorderRequested = Signal(str, int)  # keyboard/button move, pre-removal index
+    folderMoved = Signal(str, object, int)  # legacy folder drop
+    modIntoFolder = Signal(str, str)  # legacy folder drop
+    entryDropped = Signal(str, str, object)  # source kind, source id, DropTarget
 
     def __init__(self, parent=None, accept_drops=True):
         super().__init__(parent)
@@ -36,6 +37,7 @@ class ModListWidget(QWidget):
         self.folder_id = None
         self._drop_index = None
         self._drop_folder = None
+        self._drop_target = None
         self._indicator = None
         self.setAcceptDrops(accept_drops)
 
@@ -64,6 +66,7 @@ class ModListWidget(QWidget):
         self.rows = {}
         self._drop_index = None
         self._drop_folder = None
+        self._drop_target = None
         self._hide_indicator()
 
     def remove_row(self, row, delete=True):
@@ -166,65 +169,85 @@ class ModListWidget(QWidget):
 
     # drag and drop
     def _visible_entries(self):
-        # (flat start index, widget, top, bottom) in this stack's coordinates
+        # direct child rows and folder headers, including empty/collapsed ones
         entries = []
-        counter = [0]
-
-        def walk(container):
-            for widget in container._items:
-                if isinstance(widget, ModRow):
-                    start = counter[0]
-                    counter[0] += 1
-                    if widget.isVisible():
-                        top = widget.mapTo(self, QPoint(0, 0)).y()
-                        entries.append((start, widget, top,
-                                        top + widget.height()))
+        for widget in self._items:
+            if not widget.isVisible():
+                continue
+            if isinstance(widget, ModRow):
+                top = widget.mapTo(self, QPoint(0, 0)).y()
+                entries.append((widget.mod_id, "mod", widget, top,
+                                top + widget.height()))
+            elif self._is_folder(widget):
+                header = widget.header
+                if not header.isVisible():
                     continue
-                if not self._is_folder(widget):
-                    continue
-                body = widget.body
-                if widget.collapsed:
-                    start = counter[0]
-                    counter[0] += len(body.order_ids())
-                    if widget.isVisible():
-                        header = widget.header
-                        top = header.mapTo(self, QPoint(0, 0)).y()
-                        entries.append((start, widget, top,
-                                        top + header.height()))
-                else:
-                    walk(body)
-
-        walk(self)
+                top = header.mapTo(self, QPoint(0, 0)).y()
+                entries.append((widget.folder_id, "folder", widget, top,
+                                top + header.height()))
         return entries
 
-    def _index_at(self, y):
+    def _target_for_point(self, pos):
         entries = self._visible_entries()
-        for start, _widget, top, bottom in entries:
-            if y < top + (bottom - top) / 2:
-                return start
-        return len(self.order_ids())
+        if not entries:
+            return DropTarget("after", "end", "")
+        y = pos.y()
+        for index, (target_id, kind, widget, top, bottom) in enumerate(entries):
+            if y > bottom and index < len(entries) - 1:
+                continue
+            if y < top and index > 0:
+                continue
+            height = max(1, bottom - top)
+            if kind == "mod":
+                if y <= top + height / 2.0:
+                    return DropTarget("before", "mod", target_id)
+                return DropTarget("after", "mod", target_id)
+            top_band = height * 0.25
+            if index == 0:
+                # sticky top band beats the folder header's upper half
+                top_band = max(top_band, float(ui_scale.px(18)))
+            if y <= top + top_band:
+                return DropTarget("before", "folder", target_id)
+            if y >= bottom - height * 0.2:
+                return DropTarget("after", "folder", target_id)
+            return DropTarget("into", "folder", target_id)
+        target_id, kind, _widget, top, bottom = entries[-1]
+        return DropTarget("after", kind, target_id)
 
-    def _mod_drop_index(self, source_id, index):
-        # _index_at counts the dragged row; reorderRequested expects it removed
-        ids = self.order_ids()
-        if source_id in ids and index > ids.index(source_id):
-            return index - 1
-        return index
+    def _target_rect(self, target):
+        for target_id, kind, widget, top, bottom in self._visible_entries():
+            if target_id == target.target_id and kind == target.target_type:
+                return top, bottom, widget
+        return None
 
-    def _show_indicator(self, index):
+    def _show_target(self, target):
+        self._drop_target = target
+        if target is None:
+            self._hide_indicator()
+            self._set_drop_target(None)
+            return
+        if target.target_type == "folder" and target.kind == "into":
+            _top, _bottom, widget = self._target_rect(target)
+            self._hide_indicator()
+            self._set_drop_target(widget)
+            return
+        self._set_drop_target(None)
+        entries = self._visible_entries()
+        if not entries:
+            y = max(1, self.height() - 4)
+        elif target.target_type == "end":
+            y = entries[-1][4] + 1
+        else:
+            rect = self._target_rect(target)
+            if rect is None:
+                self._hide_indicator()
+                return
+            y = rect[1] + 1 if target.kind == "after" else rect[0] - 2
         if self._indicator is None:
             self._indicator = QFrame(self)
             self._indicator.setObjectName("dropIndicator")
             ui_scale.set_fixed(self._indicator, h=3)
             self._indicator.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        entries = self._visible_entries()
-        y = None
-        for start, _widget, top, _bottom in entries:
-            if start >= index:
-                y = top - 4
-                break
-        if y is None:
-            y = (entries[-1][3] + 3) if entries else 2
         self._indicator.setGeometry(4, max(0, int(y)),
                                     max(10, self.width() - 8), 3)
         self._indicator.show()
@@ -247,27 +270,18 @@ class ModListWidget(QWidget):
         if item is not None:
             item.header.set_drop_target(True)
 
-    def _folder_at(self, pos):
-        # visible folder header under a point in this stack's coordinates
-        for widget in self._items:
-            if not self._is_folder(widget):
-                continue
-            header = widget.header
-            if header.isVisible():
-                top = header.mapTo(self, QPoint(0, 0))
-                if QRect(top, header.size()).contains(pos):
-                    return widget
-            if not widget.collapsed and widget.isVisible():
-                inner = widget.body.mapFrom(self, pos)
-                found = widget.body._folder_at(inner)
-                if found is not None:
-                    return found
-        return None
-
     def _clear_drop_marks(self):
+        self._drop_target = None
         self._hide_indicator()
         self._set_drop_target(None)
         self._drop_index = None
+
+    def _source_from_mime(self, mime):
+        if has_folder(mime):
+            return "folder", folder_id_from_mime(mime)
+        if has_mod_row(mime):
+            return "mod", mod_id_from_mime(mime)
+        return None, None
 
     def dragEnterEvent(self, event):
         mime = event.mimeData()
@@ -281,36 +295,12 @@ class ModListWidget(QWidget):
         if has_local_urls(mime):
             event.acceptProposedAction()
             return
-        pos = event.position().toPoint()
-        if has_folder(mime):
-            target = self._folder_at(pos)
-            if target is not None:
-                self._hide_indicator()
-                self._drop_index = None
-                self._set_drop_target(target)
-                event.acceptProposedAction()
-                return
-            self._set_drop_target(None)
-            index = self._index_at(pos.y())
-            self._drop_index = index
-            self._show_indicator(index)
-            event.acceptProposedAction()
+        source_kind, _source_id = self._source_from_mime(mime)
+        if source_kind is None:
+            event.ignore()
             return
-        if has_mod_row(mime):
-            target = self._folder_at(pos)
-            if target is not None:
-                self._hide_indicator()
-                self._drop_index = None
-                self._set_drop_target(target)
-                event.acceptProposedAction()
-                return
-            self._set_drop_target(None)
-            index = self._index_at(pos.y())
-            self._drop_index = index
-            self._show_indicator(index)
-            event.acceptProposedAction()
-            return
-        event.ignore()
+        self._show_target(self._target_for_point(event.position().toPoint()))
+        event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
         self._clear_drop_marks()
@@ -319,44 +309,21 @@ class ModListWidget(QWidget):
     def dropEvent(self, event):
         mime = event.mimeData()
         pos = event.position().toPoint()
-        self._hide_indicator()
-        if has_folder(mime):
-            folder_id = folder_id_from_mime(mime)
-            target = self._folder_at(pos)
-            self._set_drop_target(None)
-            index = self._drop_index
-            self._drop_index = None
-            if target is not None:
-                self.folderMoved.emit(folder_id, target.folder_id, 0)
-                event.acceptProposedAction()
-                return
-            if index is None:
-                index = self._index_at(pos.y())
-            self.folderMoved.emit(folder_id, "", index)
-            event.acceptProposedAction()
-            return
-        if has_mod_row(mime):
-            source_id = mod_id_from_mime(mime)
-            target = self._folder_at(pos)
-            self._set_drop_target(None)
-            index = self._drop_index
-            self._drop_index = None
-            if target is not None:
-                self.modIntoFolder.emit(source_id, target.folder_id)
-                event.acceptProposedAction()
-                return
-            if index is None:
-                index = self._index_at(pos.y())
-            index = self._mod_drop_index(source_id, index)
-            self.reorderRequested.emit(source_id, index)
-            event.acceptProposedAction()
-            return
         if has_local_urls(mime):
-            self._drop_index = None
+            self._clear_drop_marks()
             self.dropPaths.emit(paths_from_mime(mime))
             event.acceptProposedAction()
             return
-        event.ignore()
+        source_kind, source_id = self._source_from_mime(mime)
+        if source_kind is None:
+            event.ignore()
+            return
+        # resolve fresh at drop time; never commit a stale drag-move target
+        target = self._target_for_point(pos)
+        self._clear_drop_marks()
+        if target is not None:
+            self.entryDropped.emit(source_kind, source_id, target)
+        event.acceptProposedAction()
 
 
 class ModScrollArea(QScrollArea):

@@ -59,7 +59,10 @@ class ViewPresetsMixin:
         for mod_id in ids:
             if state["assign"].get(mod_id) in known_folders:
                 continue
-            key = mod_presets.classify(identity_for(mod_id))
+            identity = identity_for(mod_id)
+            if mod_presets.category_blocked(identity):
+                continue
+            key = mod_presets.classify(identity)
             if key in preset_ids:
                 state["assign"][mod_id] = preset_ids[key]
         disabled = {mod_id for mod_id in ids
@@ -205,6 +208,26 @@ class ViewPresetsMixin:
                 message + " Click 'Apply Changes' to save.")
         else:
             self._status(message)
+        return True
+
+    def _restore_preset_folder_order(self):
+        container = self._reorder_container()
+        if container is None:
+            return False
+        state = self._folder_state()
+        before_state = mod_folders.clean_state(state)
+        flat_ids = container.order_ids()
+        new_ids = mod_presets.standard_flat_order(
+            state, flat_ids, later_wins=self._conflict_later_wins())
+        after = mod_folders.order_ids(state, new_ids)
+        state_after = mod_folders.clean_state(state)
+        if after == flat_ids and state_after == before_state:
+            self._status("Folder order already matches the standard.")
+            return False
+        self._save_folder_state(state)
+        self._render_folder_tree(container, after)
+        self._after_order_change(
+            "Folder order restored. Click 'Apply Changes' to save.")
         return True
 
     def _preset_update_categories(self):

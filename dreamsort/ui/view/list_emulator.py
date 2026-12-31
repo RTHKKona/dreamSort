@@ -45,6 +45,9 @@ class ViewEmulatorListMixin:
         mods_section = CollapsibleSection(
             mods_title, collapsed=section_states.get(mods_title, False),
             body=ModListWidget())
+        mods_section.body.entryDropped.connect(
+            lambda kind, item_id, target, body=mods_section.body:
+            self._apply_drop_target(kind, item_id, target, body))
         mods_section.body.dropPaths.connect(self._on_paths_dropped)
         mods_section.body.reorderRequested.connect(
             lambda mod_id, index: self._on_reorder_requested(
@@ -359,8 +362,12 @@ class ViewEmulatorListMixin:
         canon = [aliases.get(mod_id, mod_id) for mod_id in ids]
         enabled = {canon[index] for index, mod_id in enumerate(ids)
                    if self._is_mod_enabled(mod_id)}
+        later_wins = self._conflict_later_wins()
+        # Ryujinx screen order is reverse(P); scan-time resolver works in P
+        p_ids = canon if later_wins else list(reversed(canon))
         ordered = rules_resolver.order_with_load_rules(
-            canon, enabled, rules, aliases)
+            p_ids, enabled, rules, aliases)
+        ordered = ordered if later_wins else list(reversed(ordered))
         by_id = {}
         for mod_id, key in zip(ids, canon):
             by_id.setdefault(key, []).append(mod_id)
@@ -437,6 +444,10 @@ class ViewEmulatorListMixin:
         return state
 
     def _save_folder_state(self, state):
+        if not getattr(self, "_sort_plan_active", False):
+            invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+            if callable(invalidator):
+                invalidator()
         key = self._folder_key()
         if key:
             self.mod_folders[key] = state
@@ -475,7 +486,8 @@ class ViewEmulatorListMixin:
         flat_ids = [mod_id for mod_id in flat_ids if mod_id in keep]
         state = self._folder_state()
         # collapsed folders keep their rows in the body, just hidden
-        plan = mod_folders.flatten(state, flat_ids, visible=False)
+        plan = mod_folders.flatten(state, flat_ids, visible=False,
+                                   reverse_slots=(self.mode == "ryujinx"))
         stack = [container]
         for entry in plan:
             depth = entry["depth"]
@@ -491,6 +503,9 @@ class ViewEmulatorListMixin:
                 item.header.renameCommitted.connect(self._commit_folder_rename)
                 item.header.contextRequested.connect(self._on_folder_context_menu)
                 item.body.dropPaths.connect(self._on_paths_dropped)
+                item.body.entryDropped.connect(
+                    lambda kind, item_id, target, body=item.body:
+                    self._apply_drop_target(kind, item_id, target, body))
                 item.body.reorderRequested.connect(
                     lambda mod_id, index, body=item.body:
                     self._on_reorder_requested(mod_id, index, body))
@@ -722,12 +737,224 @@ class ViewEmulatorListMixin:
         menu.addSeparator()
         menu.addAction(i18n.t("menu.preset_folders"),
                        lambda: self._apply_preset_folders())
+        menu.addAction(i18n.t("menu.restore_preset_order"),
+                       lambda: self._restore_preset_folder_order())
         menu.addAction(i18n.t("menu.preset_folders_update"),
                        lambda: self._preset_update_categories())
         menu.addSeparator()
         menu.addAction(i18n.t("menu.delete_folder"),
                        lambda: self._delete_folder(folder_id))
         menu.exec(global_pos)
+
+    def _apply_drop_target(self, source_kind, source_id, target, container):
+        root = self._reorder_container()
+        if root is None or target is None:
+            return
+        if container is not None and container is not root:
+            # subset stack (recomp romfs): map the target to its visible slot
+            ids = container.order_ids()
+            if target.target_type == "end":
+                index = len(ids)
+            elif target.target_id in ids:
+                index = ids.index(target.target_id)
+                if target.kind == "after":
+                    index += 1
+            else:
+                return
+            if source_kind == "mod":
+                self._apply_recomp_visible_move(source_id, index, container)
+            return
+        state = self._folder_state()
+        flat_ids = root.order_ids()
+        if not state["folders"]:
+            if source_kind != "mod" or source_id not in flat_ids:
+                return
+            others = [item for item in flat_ids if item != source_id]
+            if target.target_type == "end":
+                index = len(others)
+            elif target.target_id in others:
+                index = others.index(target.target_id)
+                if target.kind == "after":
+                    index += 1
+            else:
+                return
+            if root.move_row(source_id, index):
+                self._after_order_change(
+                    "Moved '%s'. Click 'Apply Changes' to save." % source_id)
+            return
+        if source_kind == "mod":
+            self._drop_mod_target(source_id, target, container, state, flat_ids)
+        elif source_kind == "folder":
+            self._drop_folder_target(source_id, target, container, state,
+                                     flat_ids)
+
+    def _folder_mod_members(self, state, flat_ids, folder_id, exclude=None):
+        return [mod_id for mod_id in mod_folders.subtree_mod_ids(
+            state, flat_ids, folder_id) if mod_id != exclude]
+
+    def _parent_anchor(self, state, flat_ids, parent_id, side, exclude=()):
+        # first/last mod in a container, used for empty-folder drop edges
+        block = set(exclude)
+        if parent_id:
+            members = [mod_id for mod_id in mod_folders.subtree_mod_ids(
+                state, flat_ids, parent_id) if mod_id not in block]
+        else:
+            members = [mod_id for mod_id in flat_ids if mod_id not in block]
+        if not members:
+            return None, False, None
+        if side == "before":
+            return members[0], False, None
+        return members[-1], True, None
+
+    def _drop_mod_target(self, mod_id, target, container, state, flat_ids):
+        if mod_id not in flat_ids:
+            return
+        old = state["assign"].get(mod_id)
+        anchor_id = anchor_after = prev_id = None
+        target_folder = container.folder_id
+        if target.target_type == "end":
+            target_folder = container.folder_id
+            if target_folder:
+                members = self._folder_mod_members(
+                    state, flat_ids, target_folder, mod_id)
+                if members:
+                    anchor_id, anchor_after = members[-1], True
+                else:
+                    prev_id = mod_folders.prev_mod_before_folder(
+                        state, flat_ids, target_folder)
+        elif target.target_type == "mod":
+            if target.target_id not in flat_ids or target.target_id == mod_id:
+                return
+            target_folder = state["assign"].get(target.target_id)
+            anchor_id = target.target_id
+            anchor_after = target.kind == "after"
+        elif target.target_type == "folder":
+            folder = mod_folders.find_folder(state, target.target_id)
+            if folder is None:
+                return
+            if target.kind == "into":
+                target_folder = target.target_id
+                members = self._folder_mod_members(
+                    state, flat_ids, target_folder, mod_id)
+                if members:
+                    anchor_id, anchor_after = members[-1], True
+                else:
+                    prev_id = mod_folders.prev_mod_before_folder(
+                        state, flat_ids, target_folder)
+            else:
+                target_folder = folder["parent"]
+                members = self._folder_mod_members(
+                    state, flat_ids, target.target_id, mod_id)
+                if members:
+                    if target.kind == "before":
+                        anchor_id, anchor_after = members[0], False
+                    else:
+                        anchor_id, anchor_after = members[-1], True
+                else:
+                    anchor_id, anchor_after, prev_id = self._parent_anchor(
+                        state, flat_ids, target_folder,
+                        "before" if target.kind == "before" else "after",
+                        exclude={mod_id})
+                    if anchor_id is None and prev_id is None:
+                        # no sibling mods: place at the container edge
+                        ids = [item for item in flat_ids if item != mod_id]
+                        index = 0 if target.kind == "before" else len(ids)
+                        moved = ids[:index] + [mod_id] + ids[index:]
+                        if target_folder:
+                            state["assign"][mod_id] = target_folder
+                        else:
+                            state["assign"].pop(mod_id, None)
+                        self._finish_folder_drop(state, flat_ids, moved, mod_id)
+                        return
+        else:
+            return
+        moved = mod_folders.move_mod(
+            state, flat_ids, mod_id, target_folder,
+            anchor_id=anchor_id, anchor_after=anchor_after, prev_id=prev_id)
+        self._finish_folder_drop(state, flat_ids, moved, mod_id, old)
+
+    def _finish_folder_drop(self, state, flat_ids, moved, source_id, old=None):
+        new_ids = mod_folders.order_ids(state, moved)
+        if new_ids == flat_ids and state["assign"].get(source_id) == old:
+            return
+        root = self._reorder_container()
+        self._save_folder_state(state)
+        self._render_folder_tree(root, new_ids)
+        self._after_order_change(
+            "Moved '%s'. Click 'Apply Changes' to save." % source_id)
+
+    def _drop_folder_target(self, folder_id, target, container, state,
+                            flat_ids):
+        folder = mod_folders.find_folder(state, folder_id)
+        if folder is None:
+            return
+        if target.target_type == "mod":
+            if target.target_id not in flat_ids:
+                return
+            new_parent = state["assign"].get(target.target_id)
+            new_ids = mod_folders.move_folder(
+                state, flat_ids, folder_id, new_parent,
+                anchor_id=target.target_id,
+                anchor_after=target.kind == "after")
+        elif target.target_type == "end":
+            new_ids = mod_folders.move_folder(
+                state, flat_ids, folder_id, container.folder_id)
+        elif target.target_type == "folder":
+            if target.target_id == folder_id:
+                return
+            target_folder = mod_folders.find_folder(state, target.target_id)
+            if target_folder is None:
+                return
+            if target.kind == "into":
+                new_ids = mod_folders.move_folder(
+                    state, flat_ids, folder_id, target_folder["id"])
+            else:
+                new_parent = target_folder["parent"]
+                members = self._folder_mod_members(
+                    state, flat_ids, target.target_id, exclude=folder_id)
+                if members:
+                    anchor_id = (members[0] if target.kind == "before"
+                                 else members[-1])
+                    new_ids = mod_folders.move_folder(
+                        state, flat_ids, folder_id, new_parent,
+                        anchor_id=anchor_id,
+                        anchor_after=target.kind == "after")
+                else:
+                    anchor_id, anchor_after, prev_id = self._parent_anchor(
+                        state, flat_ids, new_parent,
+                        "before" if target.kind == "before" else "after",
+                        exclude=set(mod_folders.subtree_mod_ids(
+                            state, flat_ids, folder_id)))
+                    if anchor_id is None and prev_id is None:
+                        # move to the parent's edge manually
+                        block = mod_folders.subtree_mod_ids(
+                            state, flat_ids, folder_id)
+                        block_set = set(block)
+                        remaining = [item for item in flat_ids
+                                     if item not in block_set]
+                        folder["parent"] = new_parent
+                        index = (0 if target.kind == "before"
+                                 else len(remaining))
+                        new_ids = (remaining[:index] + block
+                                   + remaining[index:])
+                    else:
+                        new_ids = mod_folders.move_folder(
+                            state, flat_ids, folder_id, new_parent,
+                            anchor_id=anchor_id, anchor_after=anchor_after,
+                            prev_id=prev_id)
+        else:
+            return
+        if new_ids is None:
+            self._status("That folder cannot be moved there.")
+            return
+        after = mod_folders.order_ids(state, new_ids)
+        if after == flat_ids:
+            return
+        root = self._reorder_container()
+        self._save_folder_state(state)
+        self._render_folder_tree(root, after)
+        self._after_order_change(
+            "Folder moved. Click 'Apply Changes' to save.")
 
     def _on_folder_moved(self, folder_id, into_folder_id, index, container):
         root = self._reorder_container()

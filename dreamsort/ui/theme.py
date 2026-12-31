@@ -19,7 +19,7 @@ PAD_FOCUS = "3px 9px"
 
 QSS = Template("""
 QWidget {
-    background: $window;
+    background: transparent;
     color: $text;
 }
 QMainWindow, QDialog { background: $window; }

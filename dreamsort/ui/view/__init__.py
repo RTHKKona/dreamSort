@@ -25,6 +25,7 @@ from .apply import ViewApplyMixin
 from .launch import ViewLaunchMixin
 from .profiles import ViewProfilesMixin
 from .rules import ViewRulesMixin
+from .sorting import ViewSortMixin
 
 
 class DreamSortView(
@@ -34,7 +35,8 @@ class DreamSortView(
         ViewInstallMixin, ViewLinksMixin, ViewPresetsMixin, ViewRawListMixin,
         ViewCheatsMixin,
         ViewApplyMixin,
-        ViewLaunchMixin, ViewProfilesMixin, ViewRulesMixin, QWidget,):
+        ViewLaunchMixin, ViewProfilesMixin, ViewRulesMixin,
+        ViewSortMixin, QWidget,):
     # one mode's ui
     def __init__(self, mode="ryujinx", parent=None):
         super().__init__(parent)

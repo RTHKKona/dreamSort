@@ -28,6 +28,9 @@ class ViewApplyMixin:
 
     # apply
     def apply_changes(self):
+        invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+        if callable(invalidator):
+            invalidator()
         if self.current_state == "working" or self._scanning:
             return
         if not self._pack_gate("Apply"):

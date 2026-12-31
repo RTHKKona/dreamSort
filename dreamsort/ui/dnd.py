@@ -1,9 +1,19 @@
 # drop payloads
 
+from dataclasses import dataclass
+
 from PySide6.QtCore import QMimeData
 
 MOD_ROW_MIME = "application/x-dreamsort-modrow"
 FOLDER_MIME = "application/x-dreamsort-folder"
+
+
+@dataclass(frozen=True)
+class DropTarget:
+    # where a dragged row/folder should land; target_type "end" means stack end
+    kind: str          # before, after, into
+    target_type: str   # mod, folder, end
+    target_id: str = ""
 
 
 def has_local_urls(mime: QMimeData) -> bool:

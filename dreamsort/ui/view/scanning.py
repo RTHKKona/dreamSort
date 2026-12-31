@@ -21,6 +21,9 @@ class ViewScanMixin:
         # same as Scan, but reads the disk again first
         if self._closing or self._scanning or self.current_state == "working":
             return
+        invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+        if callable(invalidator):
+            invalidator()
         app_logging.debug("Refresh requested (mode=%s)", self.mode)
         self._rules_cache.clear()
         self._manifest_cache.clear()
@@ -35,6 +38,9 @@ class ViewScanMixin:
         if self._scanning or self.current_state == "working":
             app_logging.debug("Scan skipped (busy or closing)")
             return
+        invalidator = getattr(self, "_invalidate_auto_sort_undo", None)
+        if callable(invalidator):
+            invalidator()
         app_logging.debug("Scan requested (mode=%s)", self.mode)
         self._rules_cache = {}
         self._manifest_cache = {}

@@ -75,7 +75,7 @@ _MODS = [
             {"id": "9200002", "name": "JaggiTaxFraud_v1.4.2_Hotfix.zip",
              "version": "1.4.2", "date": "2026-12-18", "exefs": True},
             {"id": "9200003", "name": "JaggiTaxFraud_v1.3.0.zip",
-             "version": "1.3.0", "date": "2026-09-02"},
+             "version": "1.3.0", "date": "2026-09-02", "archived": True},
         ],
     },
     {
@@ -315,7 +315,7 @@ _MODS = [
             {"id": "9200081", "name": "RentPayingRathalos_v2.0.0.zip",
              "version": "2.0.0", "date": "2026-07-30", "manifest": True},
             {"id": "9200082", "name": "RentPayingRathalos_v1.0.0.zip",
-             "version": "1.0.0", "date": "2026-03-03"},
+             "version": "1.0.0", "date": "2026-03-03", "archived": True},
         ],
     },
     {
@@ -378,7 +378,7 @@ _MODS = [
              "name": "BootlegTextures_Part2of2_v3.0.0.zip",
              "version": "3.0.0", "date": "2026-06-11", "exefs": True},
             {"id": "9200103", "name": "BootlegTextures_v2.9.0_full.zip",
-             "version": "2.9.0", "date": "2025-12-01"},
+             "version": "2.9.0", "date": "2025-12-01", "archived": True},
         ],
     },
     {
@@ -802,6 +802,7 @@ class DemoGameBananaClient(DemoServerMixin, GameBananaClient):
                 "size": len(data),
                 "date": str(_ts(file_spec.get("date") or spec["updated"])),
                 "version": str(file_spec.get("version") or spec["version"]),
+                "archived": bool(file_spec.get("archived")),
                 "md5": hashlib.md5(data).hexdigest(),
                 "url": "%s/dl/%s" % (self._ensure_server(), file_spec["id"]),
                 "integrations": [],

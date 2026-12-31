@@ -15,7 +15,6 @@ UPDATE = "update_available"
 CHOICE = "needs_choice"
 
 
-_CLEAN_VERSION = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.\d+)*$")
 _VERSION_TOKEN = re.compile(r"(?:[a-z]{1,3}\d+[a-z]?|\d{2,}[a-z]?)")
 
 
@@ -27,60 +26,16 @@ def _file_id(file):
 
 
 def current_files(page, check=None):
-    # files from the current GameBanana release that we can install
+    # active GameBanana files: archived uploads are a separate API list, and
+    # active parts can carry independent version numbers (base v1.4 plus a
+    # compat patch v2.3.0), so version lines must not hide active files
     check = check or archive_usable
     files = page.get("files") if isinstance(page, dict) else None
     usable = [file for file in (files or [])
-              if check(file.get("name"))]
-    if len(usable) < 2:
-        return usable
-
-    def key(file):
-        try:
-            file_id = int(file.get("id") or 0)
-        except (TypeError, ValueError):
-            file_id = 0
-        try:
-            date = int(file.get("date") or 0)
-        except (TypeError, ValueError):
-            date = 0
-        return date, file_id
-
-    # the versioned archive is the main release; a versionless companion
-    # uploaded later must not become the grouping anchor
-    versioned = [file for file in usable if _norm(file.get("version"))]
-    if not versioned:
-        # Without versions, active files cannot be grouped by upload time.
-        return _newest_first(usable)
-    newest = max(versioned, key=key)
-    newest_version = _norm(newest.get("version"))
-    line = _version_line(newest_version)
-    if line is None:
-        # a tag we cannot order (alpha, r-tags) hides nothing
-        current = versioned
-    else:
-        # a newer upload only supersedes older release lines; parts on the
-        # same major.minor line (hotfix bumps) stay installable together
-        current = [file for file in versioned
-                   if _same_release_line(file, newest_version, line)]
-    return _page_version_first(current, page)
-
-
-def _version_line(value):
-    # (major, minor) of a plain numeric tag, None for anything fancier
-    match = _CLEAN_VERSION.match(_norm(value))
-    if not match:
-        return None
-    return int(match.group(1)), int(match.group(2) or 0)
-
-
-def _same_release_line(file, newest_version, line):
-    file_version = _norm(file.get("version"))
-    if file_version == newest_version:
-        return True
-    file_line = _version_line(file_version)
-    # unknown schemes are never provably older, and neither are newer lines
-    return file_line is None or file_line >= line
+              if not file.get("archived") and check(file.get("name"))]
+    if not usable:
+        return []
+    return _page_version_first(usable, page)
 
 
 def _page_version_first(files, page):

@@ -1,0 +1,2234 @@
+{
+  "schema": 1,
+  "updated": "2026-12-31",
+  "mods": [
+    {
+      "id": "fexty12573/forge",
+      "gb_id": "",
+      "names": [
+        "Forge"
+      ],
+      "category": "frameworks",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": "",
+      "priority": -30
+    },
+    {
+      "id": "katt404/katlib",
+      "gb_id": "732712",
+      "names": [
+        "KatLib - Shared Library for My MHGU Forge Plugins",
+        "katlib"
+      ],
+      "category": "frameworks",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": "",
+      "priority": -20
+    },
+    {
+      "id": "rokk/purple-lib",
+      "gb_id": "740376",
+      "names": [
+        "Purple-lib (Native In-game Mod Help and Options)",
+        "purplelib"
+      ],
+      "category": "frameworks",
+      "targets": [],
+      "load_after": [
+        "katt404/katlib"
+      ],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": "",
+      "priority": -10
+    },
+    {
+      "id": "mhgu-sdk/mhgu-sdk",
+      "gb_id": "",
+      "names": [
+        "0-mhgu-sdk",
+        "mhgusdk"
+      ],
+      "category": "frameworks",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": "",
+      "priority": 0
+    },
+    {
+      "id": "gamebanana/mod-744723",
+      "gb_id": "744723",
+      "names": [
+        "Skin Loader (Custom Armor and Weapon Model Loader)",
+        "skinloader"
+      ],
+      "category": "frameworks",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "morerokk/partial-arc-support",
+      "gb_id": "752016",
+      "names": [
+        "Partial Arc Support (EMULATORS)",
+        "partialarcsupport"
+      ],
+      "category": "frameworks",
+      "targets": [
+        "game"
+      ],
+      "load_after": [
+        "fexty12573/forge"
+      ],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-447835",
+      "gb_id": "447835",
+      "names": [
+        "MHGU/XX Rebalanced",
+        "rebalanced"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741298",
+      "gb_id": "741298",
+      "names": [
+        "Modern Gunner, moving while shooting/reloading",
+        "moderngunner"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-762568",
+      "gb_id": "762568",
+      "names": [
+        "Consumable while Walking"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-746875",
+      "gb_id": "746875",
+      "names": [
+        "Guard Cancelling",
+        "guardcanceling"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744966",
+      "gb_id": "744966",
+      "names": [
+        "360° Backroll (Post-Attack Evade Redirection)",
+        "backroll"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741469",
+      "gb_id": "741469",
+      "names": [
+        "Progressive Sharpening & Dodge Cancel (PC)",
+        "progressivesharpening"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-764539",
+      "gb_id": "764539",
+      "names": [
+        "Change Hunting Style mid-hunt (Flex Style Mod)",
+        "flexstyle",
+        "changehuntingstyle"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-760588",
+      "gb_id": "760588",
+      "names": [
+        "Market Item Expansion"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-736527",
+      "gb_id": "736527",
+      "names": [
+        "Multiplayer Roaming",
+        "onlineroaming"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "scrimas/mhgu-definitive-edition",
+      "gb_id": "",
+      "names": [
+        "MHGU Definitive Edition"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/consistent-monster-stats",
+      "gb_id": "",
+      "names": [
+        "Consistent Monster Stats"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/deviant-sockets",
+      "gb_id": "",
+      "names": [
+        "Deviant Sockets"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "handburger/titanbreak",
+      "gb_id": "",
+      "names": [
+        "Titanbreak"
+      ],
+      "category": "gameplay",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-736027",
+      "gb_id": "736027",
+      "names": [
+        "Switch Axe Overhaul"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-749780",
+      "gb_id": "749780",
+      "names": [
+        "Guild Style Gunlance Overhaul",
+        "gunlanceoverhaul"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-762739",
+      "gb_id": "762739",
+      "names": [
+        "Rise Courage Hammer for Valor Style",
+        "couragehammer"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-757973",
+      "gb_id": "757973",
+      "names": [
+        "Rise Longsword replaces Guild Style",
+        "riselongsword"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-760041",
+      "gb_id": "760041",
+      "names": [
+        "True Aerial Style"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-753541",
+      "gb_id": "753541",
+      "names": [
+        "Rise-Style Long Sword for Recomp"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-750308",
+      "gb_id": "750308",
+      "names": [
+        "Rise-Style Charge Blade v0.12-Recomp",
+        "risestylechargeblade"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-735956",
+      "gb_id": "735956",
+      "names": [
+        "Rise Chargeblade for Alchemy Style"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756043",
+      "gb_id": "756043",
+      "names": [
+        "Rise Hunting Horn for Alchemy Style"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-753503",
+      "gb_id": "753503",
+      "names": [
+        "Rise Surge Slash Combo for Alchemy Greatsword",
+        "surgeslash"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744881",
+      "gb_id": "744881",
+      "names": [
+        "Aerial Bow Rework"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741720",
+      "gb_id": "741720",
+      "names": [
+        "Heavenly Blade Dance for Dual Blade (Levi Move)",
+        "heavenlybladedance"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-752694",
+      "gb_id": "752694",
+      "names": [
+        "New Weapon Type: Combat Cross",
+        "combatcross"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-759980",
+      "gb_id": "759980",
+      "names": [
+        "New Weapon Type: ExBlade",
+        "exblade"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744081",
+      "gb_id": "744081",
+      "names": [
+        "Magnet Spike + Tonfa",
+        "magnetspike"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-745812",
+      "gb_id": "745812",
+      "names": [
+        "MHGU Tonfa [Discontinued]",
+        "mhgutonfa"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-763167",
+      "gb_id": "763167",
+      "names": [
+        "Shield Guard 360°"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-761323",
+      "gb_id": "761323",
+      "names": [
+        "Gunlance shell scaling and alchemy fireball"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-548288",
+      "gb_id": "548288",
+      "names": [
+        "4U Charge Blade for Guild, Aerial, Alchemy Style",
+        "4uchargeblade"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-487007",
+      "gb_id": "487007",
+      "names": [
+        "MH4U Charge Blade Mod for MHGU/MHXX Adept Style",
+        "mh4uchargeblade"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/frontier-weapons",
+      "gb_id": "",
+      "names": [
+        "Frontier Weapons"
+      ],
+      "category": "weapons",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/mhxr-monsters",
+      "gb_id": "",
+      "names": [
+        "MHXR Monsters"
+      ],
+      "category": "monsters",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/estrellian",
+      "gb_id": "",
+      "names": [
+        "Estrellian"
+      ],
+      "category": "monsters",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/elzelion-mhgu",
+      "gb_id": "",
+      "names": [
+        "Elzelion MHGU",
+        "elzelion"
+      ],
+      "category": "monsters",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/frontier-monsters",
+      "gb_id": "",
+      "names": [
+        "Frontier Monsters"
+      ],
+      "category": "monsters",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/zenith-deviants",
+      "gb_id": "",
+      "names": [
+        "Zenith Deviants"
+      ],
+      "category": "monsters",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-732711",
+      "gb_id": "732711",
+      "names": [
+        "UIScale - HUD Scale and Layout Editor",
+        "uiscale"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-735541",
+      "gb_id": "735541",
+      "names": [
+        "World(like) Sharpness Gauge",
+        "sharpnessgauge"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-752820",
+      "gb_id": "752820",
+      "names": [
+        "World Style UI"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-762237",
+      "gb_id": "762237",
+      "names": [
+        "MyHUD - Another Generic HUD",
+        "myhud"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-762446",
+      "gb_id": "762446",
+      "names": [
+        "GTA SA Menu and HUD",
+        "gtasamenu"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-761233",
+      "gb_id": "761233",
+      "names": [
+        "Menu Colors"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-740125",
+      "gb_id": "740125",
+      "names": [
+        "MelodyHUD"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739370",
+      "gb_id": "739370",
+      "names": [
+        "Hunting Horn Melodies HUD",
+        "melodieshud"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-735056",
+      "gb_id": "735056",
+      "names": [
+        "Better Skillinfo"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-737929",
+      "gb_id": "737929",
+      "names": [
+        "KatSmithy - Smithy Overhaul",
+        "katsmithy"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741695",
+      "gb_id": "741695",
+      "names": [
+        "Kat Equipment Box And Better Transmog",
+        "katequipmentbox"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-735331",
+      "gb_id": "735331",
+      "names": [
+        "Modern Weapon trees/Armor Trees/Wishlist",
+        "modernweapontrees",
+        "modernweapontree"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-743057",
+      "gb_id": "743057",
+      "names": [
+        "Skill Simulator"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739468",
+      "gb_id": "739468",
+      "names": [
+        "MHGU Monster Health Bar",
+        "monsterhealthbar"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-733145",
+      "gb_id": "733145",
+      "names": [
+        "HUD Speed"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-727960",
+      "gb_id": "727960",
+      "names": [
+        "Key Quest Markers"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-732716",
+      "gb_id": "732716",
+      "names": [
+        "MapAssist - Monster Icons on the Map",
+        "mapassist"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-761554",
+      "gb_id": "761554",
+      "names": [
+        "Map Assist-Quest Indicator, Gather Nodes and more.",
+        "questindicator",
+        "gathernodes"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-488552",
+      "gb_id": "488552",
+      "names": [
+        "Monster Weakness Icons",
+        "weaknessicons"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-745959",
+      "gb_id": "745959",
+      "names": [
+        "Monster Crown Indicator"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756952",
+      "gb_id": "756952",
+      "names": [
+        "CraftWheel"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739088",
+      "gb_id": "739088",
+      "names": [
+        "WishFinder (Wishlist and Quest Material Marker)",
+        "wishfinder"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-410805",
+      "gb_id": "410805",
+      "names": [
+        "XX Quest Clear Icon",
+        "questclearicon"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/quest-timer",
+      "gb_id": "",
+      "names": [
+        "Quest Timer"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/quest-icon-fix",
+      "gb_id": "",
+      "names": [
+        "Quest Icon Fix"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/gu-rewardbox",
+      "gb_id": "",
+      "names": [
+        "GU-RewardBox"
+      ],
+      "category": "ui",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-745830",
+      "gb_id": "745830",
+      "names": [
+        "Disable Startup CG"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744461",
+      "gb_id": "744461",
+      "names": [
+        "Skip Meal Animation"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-732720",
+      "gb_id": "732720",
+      "names": [
+        "SkipEndQuestTime - Skip the End-of-Quest Countdown",
+        "skipendquesttime"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-758184",
+      "gb_id": "758184",
+      "names": [
+        "ReStock - Automatic Pouch Restock",
+        "restock"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756944",
+      "gb_id": "756944",
+      "names": [
+        "BetterSupplyBox"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756943",
+      "gb_id": "756943",
+      "names": [
+        "Better QuestCounter"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-755065",
+      "gb_id": "755065",
+      "names": [
+        "Basically no loading times"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-689270",
+      "gb_id": "689270",
+      "names": [
+        "Better Inputs"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739914",
+      "gb_id": "739914",
+      "names": [
+        "Better Monster Information"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-732709",
+      "gb_id": "732709",
+      "names": [
+        "Better Box"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-753178",
+      "gb_id": "753178",
+      "names": [
+        "Extended Rumble"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-725408",
+      "gb_id": "725408",
+      "names": [
+        "Damage Numbers"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-731706",
+      "gb_id": "731706",
+      "names": [
+        "DPS Meter"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-727751",
+      "gb_id": "727751",
+      "names": [
+        "FF14-style Damage Text",
+        "damagetext"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744093",
+      "gb_id": "744093",
+      "names": [
+        "Recomp QoL"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-757035",
+      "gb_id": "757035",
+      "names": [
+        "Focus Mode"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-759048",
+      "gb_id": "759048",
+      "names": [
+        "grill-x-eat"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741475",
+      "gb_id": "741475",
+      "names": [
+        "No Accidental Area Transitions"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-742577",
+      "gb_id": "742577",
+      "names": [
+        "No Flinch Online",
+        "noflinch"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/faster-field-hunter",
+      "gb_id": "",
+      "names": [
+        "Faster Field Hunter"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/instant-area-transitions",
+      "gb_id": "",
+      "names": [
+        "Instant Area Transitions"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/field-qol",
+      "gb_id": "",
+      "names": [
+        "Field QoL"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756941",
+      "gb_id": "756941",
+      "names": [
+        "Claim All Rewards"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-732714",
+      "gb_id": "732714",
+      "names": [
+        "CamDistance - Quest Camera Distance Slider",
+        "camdistance"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-452192",
+      "gb_id": "452192",
+      "names": [
+        "Camera Distance Increase"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-742170",
+      "gb_id": "742170",
+      "names": [
+        "Monster Area Teleport v0.1.0 (BETA, PC)",
+        "monsterareateleport"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739459",
+      "gb_id": "739459",
+      "names": [
+        "Better Keyboard"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741897",
+      "gb_id": "741897",
+      "names": [
+        "Modern Camera on Hubs"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-740273",
+      "gb_id": "740273",
+      "names": [
+        "Steam Integration"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744117",
+      "gb_id": "744117",
+      "names": [
+        "Free Transmog (Recomp)",
+        "freetransmog"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-752352",
+      "gb_id": "752352",
+      "names": [
+        "Detailed Item Descriptions for Recomp PC",
+        "detaileditemdescriptions"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-740382",
+      "gb_id": "740382",
+      "names": [
+        "All Items Tradeable"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741472",
+      "gb_id": "741472",
+      "names": [
+        "Monster Hide / Restore",
+        "monsterhide"
+      ],
+      "category": "qol",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-695496",
+      "gb_id": "695496",
+      "names": [
+        "7-Star Hub Quest Replacements",
+        "7starhubquest"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-727739",
+      "gb_id": "727739",
+      "names": [
+        "MH4G Tower Summit - All Eligible Hunts",
+        "towersummit"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756341",
+      "gb_id": "756341",
+      "names": [
+        "Realms of Mastery [Training arena - For Recomp]",
+        "realmsofmastery"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-756477",
+      "gb_id": "756477",
+      "names": [
+        "MHGU Training Grounds",
+        "traininggrounds"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-757221",
+      "gb_id": "757221",
+      "names": [
+        "Favorite and Recent Quests",
+        "favoritesrecents"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-758046",
+      "gb_id": "758046",
+      "names": [
+        "Savior's Guild Crystal - MHGU Recomp",
+        "saviorsguildcrystal"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/custom-quest",
+      "gb_id": "",
+      "names": [
+        "Custom Quest"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/usj-restoration",
+      "gb_id": "",
+      "names": [
+        "USJ Restoration",
+        "mhxxusjrestoration"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/frontier-maps",
+      "gb_id": "",
+      "names": [
+        "Frontier Maps"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-539345",
+      "gb_id": "539345",
+      "names": [
+        "MHGU DBouken CQ001 Revival of Monster Modding",
+        "dbouken"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-539354",
+      "gb_id": "539354",
+      "names": [
+        "MHGU DBouken CQ002 DKE"
+      ],
+      "category": "quests",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-760433",
+      "gb_id": "760433",
+      "names": [
+        "Prowler Overhaul"
+      ],
+      "category": "follower",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-759346",
+      "gb_id": "759346",
+      "names": [
+        "Goo-Coo Follower",
+        "goocoo"
+      ],
+      "category": "follower",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-741470",
+      "gb_id": "741470",
+      "names": [
+        "Three Palicos v0.4.1 (BETA, PC)",
+        "threepalicos",
+        "3palicos"
+      ],
+      "category": "follower",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/guku",
+      "gb_id": "",
+      "names": [
+        "GuKu"
+      ],
+      "category": "follower",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "handburger/hd-project",
+      "gb_id": "414813",
+      "names": [
+        "MHGU-HD-Project",
+        "hdproject"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "handburger/hd-project-main-trimmed",
+      "gb_id": "737441",
+      "names": [
+        "HD Project (Trimmed)"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [
+        "handburger/hd-project"
+      ],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/hd-nintendo-layout-trimmed",
+      "gb_id": "",
+      "names": [
+        "HD Nintendo Layout (Trimmed)",
+        "hdnintendolayout"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/starry-night",
+      "gb_id": "",
+      "names": [
+        "Starry Night"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/mhgu-definitive-edition-hd",
+      "gb_id": "",
+      "names": [
+        "MHGU Definitive Edition HD",
+        "zipmhgudefinitiveeditionhd"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-763859",
+      "gb_id": "763859",
+      "names": [
+        "Big Head Mode"
+      ],
+      "category": "joke",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-749005",
+      "gb_id": "749005",
+      "names": [
+        "Dance Gesture Pack"
+      ],
+      "category": "joke",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-726009",
+      "gb_id": "726009",
+      "names": [
+        "Weapon Transmog (Layered Weapons)",
+        "weapontransmog"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-762606",
+      "gb_id": "762606",
+      "names": [
+        "Charge Blade Colour Effect"
+      ],
+      "category": "textures",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/deviant-bgm",
+      "gb_id": "",
+      "names": [
+        "Deviant BGM"
+      ],
+      "category": "music",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-739130",
+      "gb_id": "739130",
+      "names": [
+        "High FPS fixes (Forge plugin, EMULATORS)",
+        "highfpsfixes",
+        "fpsfixes"
+      ],
+      "category": "bugfixes",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-738863",
+      "gb_id": "738863",
+      "names": [
+        "Lag Compensation (Forge plugin, EMULATORS)",
+        "lagcompensation"
+      ],
+      "category": "bugfixes",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "gamebanana/mod-744785",
+      "gb_id": "744785",
+      "names": [
+        "Sanity Checks (Forge, EMULATORS)",
+        "sanitychecks"
+      ],
+      "category": "bugfixes",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "known/sdk-monster-memory-fix",
+      "gb_id": "",
+      "names": [
+        "SDK Monster Memory Fix"
+      ],
+      "category": "bugfixes",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [],
+      "substrings": [],
+      "note": ""
+    },
+    {
+      "id": "handburger/titanbreak-de-compatpatch",
+      "gb_id": "",
+      "names": [
+        "Titanbreak DE CompatPatch"
+      ],
+      "category": "bugfixes",
+      "targets": [],
+      "load_after": [],
+      "load_before": [],
+      "requires": [],
+      "conflicts": [],
+      "patch_for": [
+        "handburger/titanbreak"
+      ],
+      "substrings": [],
+      "note": ""
+    }
+  ]
+}

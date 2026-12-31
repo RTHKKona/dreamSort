@@ -19,10 +19,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog,
-    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit,
     QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSizePolicy,
     QSplitter, QSplitterHandle, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget, QWidgetItem,
 )
 
 from .. import i18n
@@ -59,18 +59,256 @@ CAROUSEL_HEIGHT = 282
 DESC_COLLAPSED_LINES = 4
 OPTIONS_HEIGHT = 92
 SEG_PAD_X = 10
-LAYOUTS = ("list", "cards2", "cards3")
+LAYOUTS = ("list", "cards2", "cards3", "cards4")
 LAYOUT_ICONS = {"list": "view-list", "cards2": "view-columns2",
-                "cards3": "view-columns3"}
+                "cards3": "view-columns3", "cards4": "view-columns4"}
 
 
 def _layout_labels():
     return ((i18n.t("dl.layout.list"), "list"),
             (i18n.t("dl.layout.cards2"), "cards2"),
-            (i18n.t("dl.layout.cards3"), "cards3"))
+            (i18n.t("dl.layout.cards3"), "cards3"),
+            (i18n.t("dl.layout.cards4"), "cards4"))
 VIEW_DEFAULTS = {"layout": "cards3", "desc_minimised": False,
                  "gh_source": "", "gb_kind": "mods", "demo": False}
 _IMAGE_CACHE_LIMIT = QSize(1040, 620)
+
+class _FlowLayout(QLayout):
+    # wraps controls instead of clipping when a locale is wide
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []
+        self._gap = 8
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def addWidget(self, widget, stretch=0):
+        self.addChildWidget(widget)
+        item = QWidgetItem(widget)
+        self.addItem(item)
+        if stretch:
+            widget.setProperty("flowStretch", True)
+        widget.show()
+
+    def addStretch(self, stretch=0):
+        pass
+
+    def setSpacing(self, spacing):
+        self._gap = int(spacing)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items.pop(index)
+        return None
+
+    def expandingDirections(self):
+        return Qt.Orientations(Qt.Orientation(0))
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._layout(QRectF(0, 0, width, 0), True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._layout(QRectF(rect), False)
+
+    def sizeHint(self):
+        width = self._preferred_width()
+        return QSize(width, self.heightForWidth(max(1, width)))
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._visible_items():
+            widget = item.widget()
+            minimum = (widget.minimumSizeHint() if widget is not None
+                       else item.sizeHint())
+            size = size.expandedTo(QSize(
+                minimum.width(),
+                minimum.height() + (self.contentsMargins().top()
+                                    + self.contentsMargins().bottom())))
+        return size
+
+    def _visible_items(self):
+        for item in self._items:
+            widget = item.widget()
+            if widget is not None and widget.isHidden():
+                continue
+            yield item
+
+    def _metrics(self, item):
+        widget = item.widget()
+        hint = widget.sizeHint() if widget is not None else item.sizeHint()
+        if widget is not None:
+            min_hint = widget.minimumSizeHint()
+            minimum = max(min_hint.width(), 1)
+            if widget.minimumWidth() > 0:
+                minimum = max(widget.minimumWidth(), 1)
+            preferred = max(hint.width(), minimum)
+            height = max(hint.height(), min_hint.height())
+            stretch = bool(widget.property("flowStretch"))
+        else:
+            minimum = preferred = max(1, item.sizeHint().width())
+            height = max(1, item.sizeHint().height())
+            stretch = False
+        return widget, preferred, minimum, height, stretch
+
+    def _preferred_width(self):
+        items = list(self._visible_items())
+        if not items:
+            return 0
+        gap = float(ui_scale.px(self._gap))
+        total = 0.0
+        for item in items:
+            _widget, preferred, _minimum, _height, _stretch = self._metrics(item)
+            total += preferred
+        margins = self.contentsMargins()
+        return int(total + gap * (len(items) - 1)
+                   + margins.left() + margins.right())
+
+    def _lines(self, available, gap):
+        items = list(self._visible_items())
+        if not items:
+            return []
+        metrics = [self._metrics(item) for item in items]
+        total = sum(entry[1] for entry in metrics) + gap * max(0, len(items) - 1)
+        if total <= available:
+            return [items]
+        # shrink stretch widgets before wrapping if that restores one line
+        widths = [entry[1] for entry in metrics]
+        deficit = total - available
+        for index, entry in enumerate(metrics):
+            if not entry[4] or deficit <= 0:
+                continue
+            take = min(deficit, max(0.0, widths[index] - entry[2]))
+            widths[index] -= take
+            deficit -= take
+        if deficit <= 0:
+            return [items]
+        lines = []
+        line = []
+        width = 0.0
+        for item, entry in zip(items, metrics):
+            preferred = entry[1]
+            if line and width + gap + preferred > available:
+                lines.append(line)
+                line = []
+                width = 0.0
+            line.append(item)
+            width += (gap if len(line) > 1 else 0.0) + preferred
+        if line:
+            lines.append(line)
+        return lines
+
+    def _item_height(self, item, width):
+        widget, _preferred, _minimum, height, _stretch = self._metrics(item)
+        if widget is not None and widget.hasHeightForWidth():
+            try:
+                height = max(height, widget.heightForWidth(max(1, int(width))))
+            except (AttributeError, TypeError, RuntimeError):
+                pass
+        elif item.hasHeightForWidth():
+            try:
+                height = max(height, item.heightForWidth(max(1, int(width))))
+            except (AttributeError, TypeError, RuntimeError):
+                pass
+        return height
+
+    def _layout(self, rect, test_only):
+        gap = float(ui_scale.px(self._gap))
+        margins = self.contentsMargins()
+        left = rect.x() + margins.left()
+        right = rect.x() + rect.width() - margins.right()
+        available = max(1.0, right - left)
+        lines = self._lines(available, gap)
+        y = rect.y() + margins.top()
+        for line in lines:
+            entries = [self._metrics(item) for item in line]
+            widths = [entry[1] for entry in entries]
+            count = len(entries)
+            total = sum(widths) + gap * max(0, count - 1)
+            # shrink stretch widgets first, then any widget if it alone overflows
+            if total > available:
+                deficit = total - available
+                for index, entry in enumerate(entries):
+                    if not entry[4] or deficit <= 0:
+                        continue
+                    minimum = entry[2]
+                    take = min(deficit, max(0.0, widths[index] - minimum))
+                    widths[index] -= take
+                    deficit -= take
+                total = sum(widths) + gap * max(0, count - 1)
+            if total > available and count > 1:
+                # push overflowing tail items to the next line
+                new_lines = self._lines(available, gap)
+                if len(new_lines) > len(lines):
+                    return self._layout(rect, test_only)
+            elif total < available:
+                slack = available - total
+                stretch = [i for i, entry in enumerate(entries) if entry[4]]
+                if stretch:
+                    share = slack / len(stretch)
+                    for index in stretch:
+                        widths[index] += share
+            line_widths = []
+            line_heights = []
+            for index, (widget, _preferred, _minimum, _height, _stretch) in enumerate(entries):
+                width = min(widths[index], available) if count == 1 else widths[index]
+                line_widths.append(width)
+                line_heights.append(self._item_height(line[index], width))
+            line_height = max(line_heights or [0.0])
+            x = left
+            for index, _entry in enumerate(entries):
+                width = line_widths[index]
+                height = line_heights[index]
+                if not test_only:
+                    top = y + (line_height - height) / 2.0
+                    rect_item = QRectF(x, top, width, height).toRect()
+                    line[index].setGeometry(rect_item)
+                x += width + gap
+            y += line_height + gap
+        if lines:
+            y -= gap
+        return int(y - rect.y() + margins.bottom())
+
+
+class _FlowHost(QWidget):
+    # container that reports wrapped height to its parent layout
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.flow = _FlowLayout(self)
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def addWidget(self, widget, stretch=0):
+        self.flow.addWidget(widget, stretch)
+
+    def addStretch(self, stretch=0):
+        pass
+
+    def setSpacing(self, spacing):
+        self.flow.setSpacing(spacing)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.flow.heightForWidth(width)
+
+    def sizeHint(self):
+        return self.flow.sizeHint()
+
+
 
 DIALOG_QSS = Template("""
 QPushButton#segBtn { padding: 4px 10px; border-radius: 6px; }
@@ -683,8 +921,8 @@ class GameBananaPane(QWidget):
 
         # the bar itself sits in the dialog header row next to the source
         # switch, so the top of the dialog stays one line
-        self.toolbar = QWidget(self)
-        toolbar = QHBoxLayout(self.toolbar)
+        self.toolbar = _FlowHost(self)
+        toolbar = self.toolbar.flow
         ui_scale.set_margins(toolbar, 0, 0, 0, 0)
         ui_scale.set_spacing(toolbar, 8)
         self.kind_group = QButtonGroup(self)
@@ -743,6 +981,10 @@ class GameBananaPane(QWidget):
     @staticmethod
     def _normalised_layout(value):
         return value if value in LAYOUTS else "cards3"
+
+    @staticmethod
+    def _normalised_columns(value):
+        return {"cards2": 2, "cards3": 3, "cards4": 4}.get(value, 3)
 
     def _search_placeholder(self):
         if self._is_demo():
@@ -1251,7 +1493,7 @@ class GameBananaPane(QWidget):
         self._layout_card_grid()
 
     def _card_columns(self):
-        return 2 if self.layout_mode == "cards2" else 3
+        return self._normalised_columns(self.layout_mode)
 
     def _layout_card_grid(self, viewport_width=None):
         if self._grid is None:
@@ -1842,14 +2084,14 @@ class GitHubPane(QWidget):
         self._resize_watcher = None
 
         # bar lives in the dialog header row, like the GameBanana one
-        self.toolbar = QWidget(self)
-        toolbar = QHBoxLayout(self.toolbar)
+        self.toolbar = _FlowHost(self)
+        toolbar = self.toolbar.flow
         ui_scale.set_margins(toolbar, 0, 0, 0, 0)
         ui_scale.set_spacing(toolbar, 8)
         toolbar.addWidget(QLabel(i18n.t("dl.gh.repository"), self.toolbar))
         self.repo_combo = QComboBox(self.toolbar)
         ui_scale.set_limits(self.repo_combo, min_w=360)
-        toolbar.addWidget(self.repo_combo)
+        toolbar.addWidget(self.repo_combo, 1)
         self.add_btn = QPushButton(i18n.t("dl.gh.add_repo"), self.toolbar)
         self.add_btn.clicked.connect(self._add_repository)
         toolbar.addWidget(self.add_btn)
@@ -2064,7 +2306,7 @@ class GitHubPane(QWidget):
         if self._grid is None:
             return
         cards = list(self.cards.values())
-        columns = 2 if self.layout_mode == "cards2" else 3
+        columns = GameBananaPane._normalised_columns(self.layout_mode)
         spacing = 14 if columns == 2 else 12
         host = _stable_grid_width(self._scroll) if self._scroll else 0
         _fill_card_rows(self._grid, self._grid_host, cards, columns, spacing,
@@ -2625,8 +2867,9 @@ class DownloadCenterDialog(QDialog):
         self.gb_pane.offlineFallback.connect(self._fallback_to_demo)
         self.gh_pane.demoFallback.connect(self._fallback_gh_to_demo)
 
-        # one toolbar row: source switch, the pane's own controls, layout
-        header = QHBoxLayout()
+        # toolbar wraps to a second row when the locale is wide
+        self.header = _FlowHost(self)
+        header = self.header.flow
         ui_scale.set_spacing(header, 8)
         self.source_group = QButtonGroup(self)
         self.source_group.setExclusive(True)
@@ -2668,10 +2911,10 @@ class DownloadCenterDialog(QDialog):
                  self.gh_pane.repo_combo, self.gh_pane.add_btn,
                  self.gh_pane.pre_releases,
                  self.layout_buttons["list"], self.layout_buttons["cards2"],
-                 self.layout_buttons["cards3"]]
+                 self.layout_buttons["cards3"], self.layout_buttons["cards4"]]
         for first, second in zip(order, order[1:]):
             QWidget.setTabOrder(first, second)
-        root.addLayout(header)
+        root.addWidget(self.header)
         root.addWidget(self.stack, 1)
         self.gh_pane.toolbar.hide()
 

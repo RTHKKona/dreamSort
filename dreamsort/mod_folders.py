@@ -138,7 +138,7 @@ def _entries(state, flat_ids, parent_id, direct, children, pos, subtree_pos,
     return entries
 
 
-def flatten(state, flat_ids, visible=False):
+def flatten(state, flat_ids, visible=False, reverse_slots=False):
     # rows in load order; visible=True hides the members of collapsed folders
     state = clean_state(state)
     folders = state["folders"]
@@ -174,29 +174,32 @@ def flatten(state, flat_ids, visible=False):
     slotted = {}
     for folder in folders:
         if "slot" in folder:
+            slot = folder["slot"]
+            rank = -slot if reverse_slots else slot
             slotted.setdefault(folder["parent"], []).append(
-                (folder["slot"], subtree_hits(folder["id"])))
+                (rank, subtree_hits(folder["id"])))
 
     def slot_place(folder):
         if "slot" not in folder:
             return None
         slot = folder["slot"]
+        rank = -slot if reverse_slots else slot
         parent = folder["parent"]
         siblings = slotted.get(parent, ())
         earlier = [max(hits) for other, hits in siblings
-                   if other < slot and hits]
+                   if other < rank and hits]
         later = [min(hits) for other, hits in siblings
-                 if other > slot and hits]
+                 if other > rank and hits]
         if earlier:
-            return max(earlier) + 0.5 + slot * 1e-4
+            return max(earlier) + 0.5 + rank * 1e-4
         if later:
-            return min(later) - 0.5 + slot * 1e-4
+            return min(later) - 0.5 + rank * 1e-4
         if parent is None:
-            return -1.0 + slot * 1e-4
+            return -1.0 + rank * 1e-4
         direct_mods = [pos[mod_id] for mod_id in direct.get(parent, ())
                        if mod_id in pos]
         base = max(direct_mods) if direct_mods else -1.0
-        return base + 0.5 + slot * 1e-4
+        return base + 0.5 + rank * 1e-4
 
     rows = []
 

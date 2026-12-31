@@ -309,8 +309,17 @@ class GameBananaCatalogTests(unittest.TestCase):
                 ],
             },
             "_sDescription": "Description",
-            "_aFiles": [],
+            "_aFiles": [
+                {"_idRow": 10, "_sFile": "current.zip", "_sVersion": "1.4"},
+                {"_idRow": 11, "_sFile": "old.zip", "_sVersion": "1.3",
+                 "_bIsArchived": True},
+            ],
         }, "123")
+        self.assertEqual(profile["description"], "Description")
+        self.assertEqual(
+            [item["archived"] for item in profile["files"]], [False, True])
+        self.assertEqual([item["id"] for item in current_files(profile)],
+                         ["10"])
         self.assertEqual(profile["description"], "Description")
         self.assertEqual(
             profile["preview_image_url"],
@@ -321,18 +330,18 @@ class GameBananaCatalogTests(unittest.TestCase):
         files = current_files({
             "files": [
                 {"id": "30", "name": "older.zip", "date": "100",
-                 "version": "1.0"},
+                 "version": "1.0", "archived": True},
                 {"id": "40", "name": "current-a.zip", "date": "200",
-                 "version": "2.0"},
+                 "version": "2.0", "archived": False},
                 {"id": "41", "name": "current-b.zip", "date": "201",
-                 "version": "2.0"},
+                 "version": "2.0", "archived": False},
             ],
         })
         self.assertEqual([item["id"] for item in files], ["41", "40"])
 
-        # main archive carries the release tag; optional companions were
-        # uploaded seconds later without one (mod 736527, r17)
-        profile = {"files": [
+        # main archive carries the release tag; optional companions without a
+        # version are still active files and stay visible after the main one
+        profile = {"version": "r17", "files": [
             {"id": "1915254", "name": "multiplayer-roaming-r17.zip",
              "date": "1796217558", "version": "r17"},
             {"id": "1915255", "name": "village-quests-in-hub-r8.zip",
@@ -341,14 +350,15 @@ class GameBananaCatalogTests(unittest.TestCase):
              "date": "1793849032", "version": ""},
         ]}
         files = current_files(profile)
-        self.assertEqual([item["id"] for item in files], ["1915254"])
+        self.assertEqual([item["id"] for item in files],
+                         ["1915254", "1915255", "1877207"])
         self.assertEqual(pick_installable_file(profile, None)["id"],
                          "1915254")
         self.assertEqual(
             pick_installable_file(profile, None,
                                   want_id="1915254")["id"], "1915254")
 
-        # one page, three parts: only the compat patch moved to a hotfix
+        # one page, three parts plus an active versionless companion
         profile = {"version": "v1.4", "files": [
             {"id": "1936819", "name": "titanbreak-alldiff-new.7z",
              "date": "1797336885", "version": "v1.4"},
@@ -361,9 +371,30 @@ class GameBananaCatalogTests(unittest.TestCase):
         ]}
         files = current_files(profile)
         self.assertEqual([item["id"] for item in files],
-                         ["1936819", "1926232", "1943214"])
+                         ["1936819", "1926232", "1943214", "1472940"])
         self.assertEqual(pick_installable_file(profile, None)["id"],
                          "1936819")
+
+        # live Titanbreak shape: compat patch bumped to 2.3.0 while the base
+        # and endemic files stayed on 1.4; archived uploads are separate
+        profile = {"version": "v1.4.1;2.3.0", "files": [
+            {"id": "1936819", "name": "titanbreak-alldiff-new.7z",
+             "date": "1797336885", "version": "v1.4"},
+            {"id": "1964374",
+             "name": "titanbreak-de-compatpatch-alldiff-6-3-0.7z",
+             "date": "1798678302", "version": "v2.3.0"},
+            {"id": "1926232", "name": "titanbreak-endemicdlc-alldiff.7z",
+             "date": "1796795112", "version": "v1.4"},
+            {"id": "1472940", "name": "hb_tb_defence_nerf_-OJIDmj.zip",
+             "date": "1751866354", "version": ""},
+            {"id": "1943214",
+             "name": "titanbreak-de-compatpatch-alldiff_03559.7z",
+             "date": "1797696940", "version": "v1.4.1", "archived": True},
+        ]}
+        files = current_files(profile)
+        self.assertEqual([item["id"] for item in files],
+                         ["1964374", "1936819", "1926232", "1472940"])
+        self.assertNotIn("1943214", [item["id"] for item in files])
 
         # a later patch tagged alpha must not hide the main release (752694)
         profile = {"version": "v1.e", "files": [

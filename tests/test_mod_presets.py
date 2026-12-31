@@ -144,6 +144,22 @@ class PresetClassifyTests(unittest.TestCase):
                          "weapons")
         self.assertEqual(mod_presets.classify({"gb_mod_id": "447835"}),
                          "gameplay")
+        self.assertEqual(mod_presets.classify({"gb_category": "Joke/Funny"}),
+                         "joke")
+        self.assertEqual(mod_presets.classify({"gb_mod_id": "763859"}),
+                         "joke")
+        self.assertEqual(mod_presets.classify({"gb_mod_id": "749005"}),
+                         "joke")
+        self.assertEqual(mod_presets.classify({"names": ["Big Head Mode"]}),
+                         "joke")
+        self.assertEqual(mod_presets.classify(
+            {"names": ["Dance Gesture Pack"]}), "joke")
+        self.assertEqual(mod_presets.category_blocked(
+            {"gb_category": "MHXX-Recomp"}), "MHXX")
+        self.assertEqual(mod_presets.category_blocked(
+            {"gb_super_category": "MHXX-Recomp"}), "MHXX")
+        self.assertIsNone(mod_presets.classify(
+            {"gb_category": "MHXX-Recomp", "gb_mod_id": "732712"}))
 
     def test_real_modlist_names_are_classified(self):
         cases = {
@@ -203,8 +219,8 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(
             [folder["name"] for folder in state["folders"]],
             ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
-             "Weapons", "Monsters", "Follower", "Textures", "Skins", "Music",
-             "Bugfixes"])
+             "Weapons", "Monsters", "Follower", "Textures", "Skins",
+             "Joke/Funny", "Music", "Bugfixes"])
         by_key = {folder["preset"]: folder for folder in state["folders"]}
         self.assertIsNone(by_key["gameplay"]["parent"])
         for child in ("quests", "weapons", "monsters"):
@@ -221,7 +237,8 @@ class PresetApplyTests(unittest.TestCase):
             row_labels(state, new_ids),
             ["Loose", "Mystery", "Frameworks/Libraries", "KatLib", "UI",
              "QoL", "BetterBox", "Gameplay", "Quests", "Weapons", "Monsters",
-             "Follower", "Textures", "Skins", "Skin1", "Music", "Bugfixes"])
+             "Follower", "Textures", "Skins", "Skin1", "Joke/Funny", "Music",
+             "Bugfixes"])
         # saved state survives the config round trip
         restored = mod_folders.clean_state(json.loads(json.dumps(state)))
         self.assertEqual(row_labels(restored, new_ids),
@@ -232,7 +249,7 @@ class PresetApplyTests(unittest.TestCase):
             lambda name: self.classify_names(table.get(name, {})))
         self.assertEqual(again, new_ids)
         self.assertEqual(summary2["removed_folders"], 0)
-        self.assertEqual(len(state["folders"]), 12)
+        self.assertEqual(len(state["folders"]), 13)
 
     def test_adopts_matching_folder_and_removes_emptied_custom_folder(self):
         state = mod_folders.new_state()
@@ -337,8 +354,8 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(
             row_labels(state, ["A", "B"]),
             ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
-             "Weapons", "Monsters", "Follower", "Textures", "Skins", "Music",
-             "Bugfixes", "A", "B"])
+             "Weapons", "Monsters", "Follower", "Textures", "Skins",
+             "Joke/Funny", "Music", "Bugfixes", "A", "B"])
         state = mod_folders.new_state()
         new_ids, _summary = mod_presets.apply_preset(
             state, ["A", "B"],
@@ -348,7 +365,7 @@ class PresetApplyTests(unittest.TestCase):
             row_labels(state, new_ids),
             ["B", "Frameworks/Libraries", "UI", "A", "QoL", "Gameplay",
              "Quests", "Weapons", "Monsters", "Follower", "Textures", "Skins",
-             "Music", "Bugfixes"])
+             "Joke/Funny", "Music", "Bugfixes"])
 
     def test_frameworks_block_keeps_fixed_member_order(self):
         state = mod_folders.new_state()
@@ -420,7 +437,7 @@ class PresetViewTests(unittest.TestCase):
         self.assertEqual([folder["name"] for folder in state["folders"]],
                          names)
         body = view.recomp_mods_section.body
-        self.assertEqual(len(body.findChildren(ModFolderItem)), 12)
+        self.assertEqual(len(body.findChildren(ModFolderItem)), 13)
         self.assertEqual(body.order_ids(), [])
         self.assertFalse(view._unapplied)
 
@@ -435,7 +452,7 @@ class PresetViewTests(unittest.TestCase):
         self.assertEqual([folder["name"] for folder in state["folders"]],
                          names)
         body = view.mod_section.body
-        self.assertEqual(len(body.findChildren(ModFolderItem)), 12)
+        self.assertEqual(len(body.findChildren(ModFolderItem)), 13)
         self.assertEqual(body.order_ids(), [])
 
     def test_populate_adopts_existing_folders_and_orders_blocks(self):
@@ -468,7 +485,7 @@ class PresetViewTests(unittest.TestCase):
             engine_modules_path="", mods_path=mods)
         view.populate_recomp_list()
         state = view._folder_state()
-        self.assertEqual(len(state["folders"]), 12)
+        self.assertEqual(len(state["folders"]), 13)
         by_preset = {folder["preset"]: folder
                      for folder in state["folders"]}
         self.assertEqual(by_preset["frameworks"]["id"], "l1")
@@ -613,7 +630,7 @@ class PresetViewTests(unittest.TestCase):
                 [folder["name"] for folder in state["folders"]],
                 ["Frameworks/Libraries", "UI", "QoL", "Gameplay", "Quests",
                  "Weapons", "Monsters", "Follower", "Textures", "Skins",
-                 "Music", "Bugfixes"])
+                 "Joke/Funny", "Music", "Bugfixes"])
             by_preset = {folder.get("preset"): folder
                          for folder in state["folders"]}
             self.assertEqual(by_preset["quests"]["parent"],

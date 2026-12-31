@@ -40,10 +40,10 @@ class ViewShellMixin:
         if wide == self._actions_wide:
             return
         self._actions_wide = wide
-        for button, text in ((self.import_mods_btn, "Import Mods"),
-                             (self.gamebanana_btn, "Download"),
-                             (self.refresh_btn, "Refresh"),
-                             (self.more_btn, "More")):
+        for button, text in ((self.import_mods_btn, i18n.t("shell.import")),
+                             (self.gamebanana_btn, i18n.t("shell.download")),
+                             (self.refresh_btn, i18n.t("shell.refresh")),
+                             (self.more_btn, i18n.t("shell.more"))):
             button.setText(text if wide else "")
 
     # ui
@@ -146,6 +146,13 @@ class ViewShellMixin:
         self.refresh_btn.setToolTip(t("shell.refresh.tooltip"))
         self.refresh_btn.clicked.connect(self.refresh_mods)
         actions.addWidget(self.refresh_btn)
+
+        self.auto_sort_btn = QPushButton(t("shell.auto_sort"), bar)
+        set_icon(self.auto_sort_btn, "auto-sort")
+        self.auto_sort_btn.setToolTip(t("shell.auto_sort.tooltip"))
+        self.auto_sort_btn.setEnabled(False)
+        self.auto_sort_btn.clicked.connect(self.open_auto_sort)
+        actions.addWidget(self.auto_sort_btn)
 
         # one Cheats dropdown where the three fixed buttons were
         self.cheat_menu = QMenu(bar)
@@ -272,6 +279,14 @@ class ViewShellMixin:
                     lambda _checked=False, item=record:
                     self._open_tool_folder(item))
             menu.addSeparator()
+        undo_check = getattr(self, "_can_undo_auto_sort", None)
+        if callable(undo_check) and undo_check():
+            undo_slot = getattr(self, "_undo_auto_sort", None)
+            if callable(undo_slot):
+                menu.addAction(action_icon("auto-sort"),
+                               i18n.t("menu.more.undo_auto_sort"),
+                               undo_slot).setToolTip(
+                    i18n.t("menu.more.undo_auto_sort.tip"))
         menu.addAction(action_icon("disable"), i18n.t("menu.more.disable_mods"),
                        self.clear_all_mods).setToolTip(
             i18n.t("menu.more.disable_mods.tip"))
@@ -400,6 +415,7 @@ class ViewShellMixin:
         self.list_scroll.stepRequested.connect(self._step_selection)
         self.raw_widget = ModListWidget(accept_drops=True)
         self.raw_widget.dropPaths.connect(self._on_paths_dropped)
+        self.raw_widget.entryDropped.connect(self._on_raw_entry_dropped)
         self.raw_widget.reorderRequested.connect(
             self._on_raw_reorder_requested)
         self.raw_scroll = ModScrollArea(self.raw_widget)
