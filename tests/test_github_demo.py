@@ -102,7 +102,9 @@ class GitHubDemoDataTests(unittest.TestCase):
                 "%s/gh/nope" % self.client._ensure_server(), timeout=5)
         self.assertEqual(caught.exception.code, 404)
 
-    def test_release_options_cover_every_asset_role(self):
+    @patch("sys.platform", "win32")
+    @patch("platform.machine", return_value="x86_64")
+    def test_release_options_cover_every_asset_role(self, *_mocks):
         forge = self.client.list_releases("Fexty12573", "forge")
         tags = [release["tag"] for release in forge]
         self.assertEqual(tags, ["v2.2.0-rc1-bootleg", "v2.1.0-bootleg",

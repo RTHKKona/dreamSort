@@ -81,7 +81,9 @@ class AssetRoleTests(unittest.TestCase):
 
 
 class ReleaseOptionsTests(unittest.TestCase):
-    def test_release_options_platform_order_and_roles(self):
+    @patch("sys.platform", "win32")
+    @patch("platform.machine", return_value="x86_64")
+    def test_release_options_platform_order_and_roles(self, *_mocks):
         rows = catalog.release_options(
             _release(DE_ASSETS),
             {"kind": "mod", "owner": "Scrimas",

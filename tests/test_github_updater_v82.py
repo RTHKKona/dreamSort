@@ -233,24 +233,34 @@ class InstallerWatchTests(unittest.TestCase):
         cached = {"checked_at": now, "releases": {
             "scrimas/mhgu-definitive-edition": {
                 "release": de_release, "fetched_at": now}}}
-        service = GitHubUpdates(prefs={})
-        events = []
-        service.statuses_ready.connect(lambda payload: events.append(payload))
-        with patch.object(gh_cache, "load", return_value=cached):
-            started = service.check(
-                "recomp", self.mods_root, {}, force=False,
-                installer_roots=[self.mods_root])
-        self.assertFalse(started)
-        self.assertTrue(events)
-        self.assertEqual(service.items, {})
-        rows = service.installer_items
-        self.assertEqual(len(rows), 1)
-        row = next(iter(rows.values()))
-        self.assertEqual(row["status"], "update_available")
-        self.assertEqual(row["tag"], "v6.3.1")
-        self.assertEqual(row["installed_tag"], "6.0.0")
-        self.assertTrue(row["asset"]["name"].endswith(".exe"))
-        self.assertEqual(row["source"], "installer")
+        with patch("sys.platform", "win32"), \
+                patch("platform.machine", return_value="x86_64"):
+            service = GitHubUpdates(prefs={})
+            events = []
+            service.statuses_ready.connect(lambda payload: events.append(payload))
+            with patch.object(gh_cache, "load", return_value=cached):
+                started = service.check(
+                    "recomp", self.mods_root, {}, force=False,
+                    installer_roots=[self.mods_root])
+            self.assertFalse(started)
+            self.assertTrue(events)
+            self.assertEqual(service.items, {})
+            rows = service.installer_items
+            self.assertEqual(len(rows), 1)
+            row = next(iter(rows.values()))
+            self.assertEqual(row["status"], "update_available")
+            self.assertEqual(row["tag"], "v6.3.1")
+            self.assertEqual(row["installed_tag"], "6.0.0")
+            self.assertTrue(row["asset"]["name"].endswith(".exe"))
+            self.assertEqual(row["source"], "installer")
+
+        with patch("sys.platform", "linux"), \
+                patch("platform.machine", return_value="x86_64"):
+            row = installer_watch.build_item(
+                self.source, {"release": de_release},
+                {"installed_version": "6.0.0"})
+            self.assertIsNone(row["asset"])
+            self.assertEqual(row["status"], "update_available")
 
     def test_updates_dialog_installer_row_and_github_ignore(self):
         gb_stub = SimpleNamespace(items={}, prefs={}, error="")
