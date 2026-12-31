@@ -1,7 +1,9 @@
 # manifest filenames, one place
 
-ROOT_MANIFEST_NAMES = ("manifest.json", "manifest.txt")
-# read priority: the root pair first, then the looser author names
+PRIMARY_MANIFEST_NAME = "manifest_dreamsort.json"
+ROOT_MANIFEST_NAMES = (
+    PRIMARY_MANIFEST_NAME, "manifest.json", "manifest.txt")
+# read priority: the preferred root names first, then the looser author names
 READ_ORDER = ROOT_MANIFEST_NAMES + (
     "mod.txt", "info.txt", "mod.json", "info.json", "plugin.json")
 

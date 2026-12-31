@@ -152,7 +152,7 @@ class GameBananaPackageDialog(QDialog):
         self.generate_manifest_check = None
         if needs_manifest_choice:
             self.generate_manifest_check = QCheckBox(
-                "Generate manifest.json if the selected mod has no manifest",
+                "Generate manifest_dreamsort.json if the selected mod has no manifest",
                 self)
             self.generate_manifest_check.setChecked(True)
             self.generate_manifest_check.setToolTip(

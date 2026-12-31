@@ -1,20 +1,21 @@
-# regression tests for the review fixes: size formatting, engine stream sink,
-# RAR extraction paths, link screening, shared update caches
+# helper, archive, protocol, and external opener tests
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from dreamsort import helpers
 from dreamsort.arcbarber import arctool, service
 from dreamsort.gamebanana.updater import cache as gb_cache
 from dreamsort.github import cache as gh_cache
-from dreamsort.helpers import archive
+from dreamsort.helpers import archive, files
+from dreamsort.platform import protocol
 from dreamsort.storage import cache as shared_cache
-
 
 class FormatSizeTests(unittest.TestCase):
     def test_format_size_variants(self):
@@ -94,7 +95,7 @@ class RarExtractTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         dest = tempfile.mkdtemp(prefix="ds_test_rar_dest_")
-        self.addCleanup(lambda: __import__("shutil").rmtree(dest, ignore_errors=True))
+        self.addCleanup(shutil.rmtree, dest, True)
         with patch.object(archive, "rar_backend", lambda: ["7z.exe"]), \
                 patch.object(archive.subprocess, "run", fake_run):
             archive._extract_rar("fake.rar", dest, **kwargs)
@@ -133,7 +134,7 @@ class RarExtractTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 2, "", "bad")
 
         dest = tempfile.mkdtemp(prefix="ds_test_rar_fail_")
-        self.addCleanup(lambda: __import__("shutil").rmtree(dest, ignore_errors=True))
+        self.addCleanup(shutil.rmtree, dest, True)
         with patch.object(archive, "rar_backend", lambda: ["7z.exe"]), \
                 patch.object(archive.subprocess, "run", fail):
             with self.assertRaises(archive.ArchiveSafetyError):
@@ -143,7 +144,7 @@ class RarExtractTests(unittest.TestCase):
 class LinkScreeningTests(unittest.TestCase):
     def test_directory_symlink_is_rejected(self):
         dest = tempfile.mkdtemp(prefix="ds_test_link_")
-        self.addCleanup(lambda: __import__("shutil").rmtree(dest, ignore_errors=True))
+        self.addCleanup(shutil.rmtree, dest, True)
         os.makedirs(os.path.join(dest, "real"))
         with open(os.path.join(dest, "real", "a.txt"), "w", encoding="utf-8") as handle:
             handle.write("x")
@@ -169,7 +170,7 @@ class LinkScreeningTests(unittest.TestCase):
 class SharedCacheTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="ds_test_cache_")
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.config = os.path.join(self.tmp, "config.json")
         patcher = patch("dreamsort.storage.config_path", lambda: self.config)
         patcher.start()
@@ -236,6 +237,158 @@ class SharedCacheTests(unittest.TestCase):
         self.assertEqual(sorted(gh_cache.prune(
             {"a": releases["a"], "b": {"fetched_at": 0}}, now + gh_cache.KEEP)), ["a"])
 
+class ZipTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="ds_zip_")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _make(self, entries, name="a.zip"):
+        path = os.path.join(self.root, name)
+        with zipfile.ZipFile(path, "w") as handle:
+            for member, body in entries:
+                handle.writestr(member, body)
+        return path
+
+    def test_extract_progress_and_safety_refusals(self):
+        calls = []
+        path = self._make([("romfs/a.bin", b"x"),
+                           ("manifest.txt", b"id=me/mod")])
+        archive.safe_extract(path, os.path.join(self.root, "out"),
+                             progress=lambda done, total: calls.append(done))
+        self.assertTrue(os.path.exists(
+            os.path.join(self.root, "out", "romfs", "a.bin")))
+        self.assertEqual(calls[-1], 2)
+        path = self._make([("../escape.txt", b"x")], "traversal.zip")
+        with self.assertRaises(archive.ArchiveSafetyError):
+            archive.safe_extract(path, os.path.join(self.root, "out"))
+        path = self._make([("tool.exe", b"MZ")], "exe.zip")
+        with self.assertRaises(archive.ArchiveSafetyError):
+            archive.safe_extract(path, os.path.join(self.root, "out"))
+
+
+@unittest.skipUnless(archive.PY7ZR_SUPPORT, "py7zr not installed")
+class SevenZipTests(unittest.TestCase):
+    # py7zr >= 0.21 refuses a plain function as callback
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="ds_7z_")
+        self.source = os.path.join(self.root, "src")
+        os.makedirs(os.path.join(self.source, "romfs"))
+        with open(os.path.join(self.source, "romfs", "a.bin"), "wb") as handle:
+            handle.write(b"payload")
+        self.path = os.path.join(self.root, "a.7z")
+        with archive.py7zr.SevenZipFile(self.path, "w") as handle:
+            handle.writeall(self.source, "mod")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_extracts_with_and_without_progress(self):
+        calls = []
+        archive.safe_extract(self.path, os.path.join(self.root, "out"),
+                             progress=lambda done, total: calls.append(
+                                 (done, total)))
+        self.assertTrue(os.path.exists(
+            os.path.join(self.root, "out", "mod", "romfs", "a.bin")))
+        self.assertEqual(calls[-1], (1, 1))
+        archive.safe_extract(self.path, os.path.join(self.root, "out2"))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "out2", "mod")))
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_launch_command_and_sources(self):
+        # a browser click runs with a foreign cwd, -m dreamsort would fail
+        command = protocol._launch_command()
+        self.assertIn('"%1"', command)
+        self.assertTrue(os.path.isabs(protocol._launch_targets()[0]))
+        if getattr(sys, "frozen", False):
+            self.skipTest("frozen build")
+        for path in protocol._launch_targets():
+            self.assertTrue(os.path.exists(path), path)
+
+class ExternalOpenTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ds_test_open_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_external_env_sanitizes_linux_bundle(self):
+        bundle = os.path.join(self.tmp, "_internal")
+        bundled = os.path.join(bundle, "PySide6", "Qt", "plugins")
+        host = os.path.join(self.tmp, "host-plugins")
+        original = {
+            "LD_LIBRARY_PATH": bundled,
+            "LD_LIBRARY_PATH_ORIG": "/usr/lib/host",
+            "QT_PLUGIN_PATH": os.pathsep.join([bundled, host]),
+            "QT_QPA_PLATFORM_PLUGIN_PATH": bundled,
+        }
+        with patch.dict(files.os.environ, original, clear=True), \
+                patch.object(files.sys, "platform", "linux"), \
+                patch.object(files.sys, "_MEIPASS", bundle, create=True):
+            result = files.external_env()
+        self.assertEqual(result["LD_LIBRARY_PATH"], "/usr/lib/host")
+        self.assertNotIn("LD_LIBRARY_PATH_ORIG", result)
+        self.assertEqual(result["QT_PLUGIN_PATH"], host)
+        self.assertNotIn("QT_QPA_PLATFORM_PLUGIN_PATH", result)
+
+        with patch.dict(files.os.environ,
+                        {"LD_LIBRARY_PATH": bundled}, clear=True), \
+                patch.object(files.sys, "platform", "linux"):
+            self.assertNotIn("LD_LIBRARY_PATH", files.external_env())
+
+    def test_open_paths_use_sanitized_env_and_fallback(self):
+        folder = os.path.join(self.tmp, "mods")
+        os.makedirs(folder)
+        log_file = os.path.join(self.tmp, "dreamsort.log")
+        with open(log_file, "w", encoding="utf-8") as handle:
+            handle.write("log")
+        calls = []
+        missing_xdg = [False]
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            if command[0] == "xdg-open" and missing_xdg[0]:
+                raise FileNotFoundError(command[0])
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        with patch.dict(files.os.environ, {
+                    "LD_LIBRARY_PATH": "/tmp/.mount_abc/_internal",
+                    "LD_LIBRARY_PATH_ORIG": "/usr/lib/host"},
+                clear=False), \
+                patch.object(files.sys, "platform", "linux"), \
+                patch.object(files.subprocess, "run", fake_run):
+            self.assertTrue(files.open_in_file_explorer(folder))
+            self.assertEqual(calls[0][0], ["xdg-open", folder])
+            self.assertEqual(calls[0][1]["env"]["LD_LIBRARY_PATH"],
+                             "/usr/lib/host")
+            self.assertTrue(files.open_external_path(log_file))
+            self.assertEqual(calls[1][0], ["xdg-open", log_file])
+
+            missing_xdg[0] = True
+            calls.clear()
+            url = "https://gamebanana.com/mods/1"
+            self.assertTrue(files.open_external_url(url))
+        self.assertEqual([item[0] for item in calls],
+                         [["xdg-open", url], ["gio", "open", url]])
+
+    def test_opener_failure_logs_details(self):
+        folder = os.path.join(self.tmp, "mods")
+        os.makedirs(folder)
+
+        def fake_run(command, **kwargs):
+            kwargs["stdout"].write(b"no handler")
+            return subprocess.CompletedProcess(command, 1, b"", b"")
+
+        with patch.dict(files.os.environ, {}, clear=False), \
+                patch.object(files.sys, "platform", "linux"), \
+                patch.object(files.subprocess, "run", fake_run):
+            with self.assertLogs("dreamsort.helpers.files",
+                                 level="WARNING") as logs:
+                self.assertFalse(files.open_in_file_explorer(folder))
+        output = "\n".join(logs.output)
+        self.assertIn("xdg-open", output)
+        self.assertIn("gio", output)
+        self.assertIn("no handler", output)
 
 if __name__ == "__main__":
     unittest.main()

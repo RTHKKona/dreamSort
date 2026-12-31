@@ -6,7 +6,7 @@ import re
 
 from .. import mod_presets
 from ..helpers.archive import archive_kind, rar_backend
-from ..manifest_files import is_manifest_name
+from ..manifest_files import PRIMARY_MANIFEST_NAME, is_manifest_name
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from .packages import is_root_group
 
@@ -128,7 +128,7 @@ def manifest_at_root(folder):
 def write_generated_manifest(folder, metadata):
     if manifest_at_root(folder):
         return False
-    path = os.path.join(folder, "manifest.json")
+    path = os.path.join(folder, PRIMARY_MANIFEST_NAME)
     try:
         with open(path, "x", encoding="utf-8") as handle:
             json.dump(metadata, handle, ensure_ascii=False, indent=2)
@@ -138,7 +138,8 @@ def write_generated_manifest(folder, metadata):
             return False
         raise
     except OSError as exc:
-        raise OSError("Could not generate manifest.json: %s" % exc) from exc
+        raise OSError("Could not generate %s: %s"
+                      % (PRIMARY_MANIFEST_NAME, exc)) from exc
     return True
 
 

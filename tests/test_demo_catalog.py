@@ -155,7 +155,7 @@ class DemoCatalogDataTests(unittest.TestCase):
         self.assertEqual(len(fetched), main_file["size"])
         self.assertEqual(hashlib.md5(fetched).hexdigest(), main_file["md5"])
         names = zipfile.ZipFile(io.BytesIO(fetched)).namelist()
-        self.assertIn("manifest.json", names)
+        self.assertIn("manifest_dreamsort.json", names)
         self.assertTrue(any(name.startswith("romfs/data/bootleg/")
                             for name in names))
         folder = tempfile.mkdtemp()
@@ -172,7 +172,7 @@ class DemoCatalogDataTests(unittest.TestCase):
         plain = self.client.fetch_profile("9100002")
         data = urllib.request.urlopen(plain["files"][0]["url"],
                                       timeout=5).read()
-        self.assertNotIn("manifest.json", zipfile.ZipFile(
+        self.assertNotIn("manifest_dreamsort.json", zipfile.ZipFile(
             io.BytesIO(data)).namelist())
         archive = os.path.join(folder, "plain.zip")
         with open(archive, "wb") as handle:

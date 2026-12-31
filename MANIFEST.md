@@ -2,7 +2,7 @@
 
 How dreamSort reads mod manifests. Start from `manifest_blank.txt` or `manifest_blank.json` (every key present, nothing to comment out), or read the annotated `manifest_template.txt` / `manifest_template.json` for the target-scope examples.
 
-A manifest sits at the romfs folder's depth (`/modName/manifest.txt` beside `/modName/romfs/...`). A plugin picks up the manifest at or above its `.nro`.
+A manifest sits at the romfs folder's depth (`/modName/manifest_dreamsort.json` beside `/modName/romfs/...`). A plugin picks up the manifest at or above its `.nro`.
 
 ```
 manifest_version=4
@@ -33,7 +33,7 @@ load_before=
 * Recomp provides Forge and partial-arc loading itself, so `fexty12573/forge` is dropped from `requires` and `conflicts` there at any version — the details sheet says *provided by the Recomp* instead of asking for an install — while `morerokk/partial-arc-support` still resolves as present when unversioned. The same plugin under its older `morerokk/partial-archives` or `arcbarber/partial-arc-support` id counts too. On CFW, Ryujinx and Eden the requirement stands and is checked against the installed loader.
 * `load_after` / `load_before` only order two enabled mods; they are not requirements.
 
-Formats: `manifest.json`, `manifest.txt`, `mod.txt`, `info.txt`, `mod.json`, `info.json`, `plugin.json`.
+Formats (in read-priority order): `manifest_dreamsort.json`, `manifest.json`, `manifest.txt`, `mod.txt`, `info.txt`, `mod.json`, `info.json`, `plugin.json`.
 
 Common Options: `fexty12573/forge`, `katt404/katlib`, `purplefinneptuna/purple-lib`, `morerokk/partial-arc-support`
 

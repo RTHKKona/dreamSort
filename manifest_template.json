@@ -1,5 +1,5 @@
 // dreamSort mod manifest
-// Save this file as manifest.json in the mod's ROOT folder:
+// Save this file as manifest_dreamsort.json in the mod's ROOT folder:
 //   - a romFS/exeFS mod: the folder that directly contains romfs/ or exefs/
 //   - a Forge plugin:    the folder that directly contains the .nro
 //   - an engine module:  the folder that directly contains the .dll/.so

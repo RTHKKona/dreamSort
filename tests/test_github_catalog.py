@@ -18,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DE_ASSETS = [
     "manifest.json",
+    "manifest_dreamsort.json",
     "MHGU-Definitive-Edition-Installer-6.0.0-arm64.AppImage",
     "MHGU-Definitive-Edition-Installer-6.0.0-arm64.exe",
     "MHGU-Definitive-Edition-Installer-6.0.0-x86_64.AppImage",
@@ -47,6 +48,7 @@ class AssetRoleTests(unittest.TestCase):
         roles = {name: catalog.asset_role(name, "mod") for name in DE_ASSETS}
         expected_mod = {
             "manifest.json": "metadata",
+            "manifest_dreamsort.json": "metadata",
             "mod.json": "metadata",
             "SHA256SUMS-6.0.0": "metadata",
             "MHGU-Definitive-Edition-Installer-6.0.0-x86_64.exe": "installer",
@@ -96,6 +98,7 @@ class ReleaseOptionsTests(unittest.TestCase):
         self.assertEqual(len(muted), 2)
         names = [row["filename"] for row in rows]
         self.assertNotIn("manifest.json", names)
+        self.assertNotIn("manifest_dreamsort.json", names)
         self.assertNotIn("SHA256SUMS-6.0.0", names)
 
         rows = catalog.release_options(

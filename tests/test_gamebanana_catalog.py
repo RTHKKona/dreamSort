@@ -414,7 +414,7 @@ class GameBananaCatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             archive_path = os.path.join(temporary, "package.zip")
             with zipfile.ZipFile(archive_path, "w") as archive:
-                archive.writestr("manifest.json", "{}")
+                archive.writestr("manifest_dreamsort.json", "{}")
                 archive.writestr("Mods/alpha/romfs/main.arc", "alpha")
                 archive.writestr("Mods/beta/romfs/main.arc", "beta")
                 archive.writestr("Mods/optional/readme.txt", "optional")
@@ -431,7 +431,7 @@ class GameBananaCatalogTests(unittest.TestCase):
                 member_paths=by_prefix["Mods/alpha"]["member_paths"])
             self.assertEqual(
                 (destination / "romfs" / "main.arc").read_text(), "alpha")
-            self.assertTrue((destination / "manifest.json").is_file())
+            self.assertTrue((destination / "manifest_dreamsort.json").is_file())
             self.assertFalse((destination / "romfs" / "other.arc").exists())
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -505,7 +505,7 @@ class GameBananaCatalogTests(unittest.TestCase):
                 "name": "Example Mod",
             }
             self.assertTrue(write_generated_manifest(temporary, metadata))
-            path = os.path.join(temporary, "manifest.json")
+            path = os.path.join(temporary, "manifest_dreamsort.json")
             with open(path, "r", encoding="utf-8") as handle:
                 self.assertEqual(json.load(handle), metadata)
             self.assertFalse(write_generated_manifest(
@@ -519,7 +519,7 @@ class GameBananaCatalogTests(unittest.TestCase):
             self.assertFalse(write_generated_manifest(
                 temporary, {"id": "gamebanana/mod-123"}))
             self.assertFalse(os.path.exists(
-                os.path.join(temporary, "manifest.json")))
+                os.path.join(temporary, "manifest_dreamsort.json")))
 
     def test_module_package_classification_and_extraction(self):
         with tempfile.TemporaryDirectory() as temporary:

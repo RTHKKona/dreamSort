@@ -152,8 +152,8 @@ class InstallWorker(Worker):
             write_generated_manifest(source, metadata)
         if job.get("require_manifest") and not manifest_at_root(source):
             raise ValueError(
-                "no manifest.json or manifest.txt at the mod root; "
-                "GameBanana installs need one")
+                "no manifest_dreamsort.json, manifest.json, or manifest.txt "
+                "at the mod root; GameBanana installs need one")
         if install_kind == "module":
             module_name = commit.get("module_name") or commit.get("dest_name")
             if (not module_name or module_name.startswith(".")

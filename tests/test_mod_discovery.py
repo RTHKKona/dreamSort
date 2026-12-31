@@ -1,5 +1,7 @@
-# bundle detection: one archive or folder holding many complete mods
+# title-id auto-find and bundle detection tests
 
+from types import SimpleNamespace
+from unittest.mock import patch
 import json
 import os
 import shutil
@@ -11,6 +13,75 @@ from dreamsort.gamebanana.packages import (exclusive_bundle_names,
                                            groups_are_alternatives,
                                            inspect_package_groups)
 from dreamsort.helpers.archive import safe_extract
+from dreamsort.manifest_files import PRIMARY_MANIFEST_NAME
+from dreamsort.ui import main_window as mw
+from dreamsort.ui.main_window import DreamSortView
+
+class AutoFindModsTests(unittest.TestCase):
+    def make_view(self, mode="ryujinx", exe_path=""):
+        view = DreamSortView.__new__(DreamSortView)
+        view.mode = mode
+        view.emulator = SimpleNamespace(TITLE_ID="0100770008DD8000")
+        view.ryujinx_exe_path = exe_path
+        view._saved_paths = {}
+        view.updated = []
+        view.scans = []
+        view.statuses = []
+        view._update_path_display = view.updated.append
+        view.run_scan = lambda: view.scans.append(1)
+        view._status = view.statuses.append
+        return view
+
+    def test_ryujinx_autofind_selects_and_reports_missing_title(self):
+        with tempfile.TemporaryDirectory() as root:
+            contents = os.path.join(root, "mods", "contents")
+            target = os.path.join(contents, "0100770008dd8000")
+            os.makedirs(target)
+            os.makedirs(os.path.join(contents, "0100b04011742000"))
+            view = self.make_view(exe_path=os.path.join(root, "Ryujinx.exe"))
+            with patch.object(mw.dialogs.FolderPickerDialog, "ask") as ask:
+                DreamSortView._auto_find_ryujinx_mods(view)
+            self.assertEqual(view.updated, [target])
+            self.assertEqual(view.scans, [1])
+            ask.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as root:
+            contents = os.path.join(root, "mods", "contents")
+            os.makedirs(os.path.join(contents, "0100b04011742000"))
+            home = os.path.join(root, "home")
+            os.makedirs(home)
+            view = self.make_view(exe_path=os.path.join(root, "Ryujinx.exe"))
+            with patch.object(mw.os.path, "expanduser", return_value=home), \
+                    patch.dict(mw.os.environ, {"RYUJINX_DATA_DIR": ""}), \
+                    patch.object(mw.dialogs, "warn") as warn, \
+                    patch.object(mw.dialogs.FolderPickerDialog, "ask") as ask:
+                DreamSortView._auto_find_ryujinx_mods(view)
+            self.assertEqual(view.updated, [])
+            self.assertEqual(view.scans, [])
+            warn.assert_called_once()
+            ask.assert_not_called()
+
+    def test_eden_autofind_and_default_ryujinx_path(self):
+        with tempfile.TemporaryDirectory() as home:
+            load = os.path.join(home, "AppData", "Roaming", "eden", "load")
+            target = os.path.join(load, "0100770008DD8000")
+            os.makedirs(target)
+            os.makedirs(os.path.join(load, "0100b04011742000"))
+            view = self.make_view(mode="eden")
+            with patch.object(mw.os.path, "expanduser", return_value=home), \
+                    patch.object(mw.dialogs.FolderPickerDialog, "ask") as ask:
+                DreamSortView._auto_find_eden_mods(view)
+            self.assertEqual(view.updated, [target])
+            self.assertEqual(view.scans, [1])
+            ask.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as root:
+            contents = os.path.join(root, "mods", "contents")
+            target = os.path.join(contents, "0100770008dd8000")
+            os.makedirs(target)
+            os.makedirs(os.path.join(contents, "0100b04011742000"))
+            view = self.make_view(exe_path=os.path.join(root, "Ryujinx.exe"))
+            self.assertEqual(DreamSortView._default_path_for_mode(view), target)
 
 try:
     import py7zr
@@ -42,7 +113,7 @@ def _write_mod(root, folder, slug, conflicts=(), page=None):
     data = _manifest(slug, conflicts)
     if page:
         data["gamebananalink"] = page
-    with open(os.path.join(path, "manifest.json"), "w",
+    with open(os.path.join(path, PRIMARY_MANIFEST_NAME), "w",
               encoding="utf-8") as handle:
         json.dump(data, handle)
     with open(os.path.join(path, "romfs", "nativeNX", "partial", folder,
@@ -128,11 +199,11 @@ class BundleDetectionTests(unittest.TestCase):
         target = os.path.join(self.root, "out")
         # "01 - Alpha" is a string prefix of "01 - Alphabeta"
         safe_extract(archive, target, member_prefix="Pack/01 - Alpha")
-        self.assertTrue(os.path.isfile(os.path.join(target, "manifest.json")))
+        self.assertTrue(os.path.isfile(
+            os.path.join(target, PRIMARY_MANIFEST_NAME)))
         self.assertTrue(os.path.isdir(os.path.join(target, "romfs")))
         leaks = [name for name in os.listdir(target) if "Alphabeta" in name]
         self.assertEqual(leaks, [])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 from ..errors import ErrorCode
 from ..helpers import demo as demo_kit
 from ..helpers.demo import DemoServerMixin
+from ..manifest_files import PRIMARY_MANIFEST_NAME
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from ..storage import read_config
 from .client import GBError, GameBananaClient
@@ -603,7 +604,7 @@ def _archive_bytes(spec, file_spec):
             write("README.txt", _readme(spec))
         else:
             if file_spec.get("manifest"):
-                write("manifest.json", _manifest_text(spec, file_spec))
+                write(PRIMARY_MANIFEST_NAME, _manifest_text(spec, file_spec))
             if file_spec.get("plugin"):
                 write("romfs/nativeNX/plugins/%s.nro" % slug,
                       b"NRO0" + demo_kit.filler(2048, spec["id"], "nro"))

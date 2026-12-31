@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 
 from ..helpers import demo as demo_kit
 from ..helpers.demo import DemoServerMixin
+from ..manifest_files import PRIMARY_MANIFEST_NAME
 from ..rules.manifest import CURRENT_MANIFEST_VERSION
 from .client import GitHubClient, GitHubError, parse_release
 
@@ -277,7 +278,7 @@ def _mod_zip(repo, release, name, filler, plugin=False):
             repo["owner"], repo["repo"]),
         "page_url": _page_url(repo, release["tag"]),
     }
-    entries = [("manifest.json",
+    entries = [(PRIMARY_MANIFEST_NAME,
                 (json.dumps(manifest, ensure_ascii=False, indent=2)
                  + "\n").encode("utf-8"))]
     if plugin:

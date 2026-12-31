@@ -1,4 +1,5 @@
 # dreamSort Mod Manager
+<img width="2000" height="1125" alt="dreamSort8 1 1" src="https://github.com/user-attachments/assets/9fbce915-ae85-44cc-b91d-8e3f9ebd5789" />
 
 <img src="./icon.png" alt="Definitely-not-Yoohyeon from Dreamcatcher" width="180"/>
 
@@ -65,11 +66,12 @@ Every run writes `dreamsort.log` next to the executable — version, OS, Qt path
 Developed by [Handburger](https://github.com/RTHKKona), presented by definitely not Yoohyeon.
 
 - Janthor — GameBanana updater and downloader
-- pauloaires: Portuguese (Brazil) translation improvements
+- pauloaires — Portuguese (Brazil) translation improvements
 - jSQrD (jSQrD-dev) — Linux instructions and support
 - qishiqi — previous application logo
 - Scrimas — [MHGU Definitive Edition](https://github.com/Scrimas/MHGU-Definitive-Edition); the single-file self-update flow (raw executable replacement, SHA-256 verification and restart) is adapted from its installer under GPL-3.0-or-later ([LICENSE-DE.txt](./LICENSE-DE.txt))
 - Lucide Icons — [Lucide](https://lucide.dev); UI icon set under the ISC License, with Feather-derived icons under the MIT License ([LICENSE-lucide.txt](./dreamsort/assets/icons/LICENSE-lucide.txt))
+- Everyone who helped with reporting bugs
 
 ## Contributing
 

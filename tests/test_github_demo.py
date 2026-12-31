@@ -156,8 +156,9 @@ class GitHubDemoDataTests(unittest.TestCase):
         names = zipfile.ZipFile(io.BytesIO(data)).namelist()
         self.assertIn("romfs/nativeNX/plugins/forge-2-1-0-mods.nro", names)
         manifest, warnings = parse_manifest_text(
-            zipfile.ZipFile(io.BytesIO(data)).read("manifest.json").decode(),
-            "manifest.json")
+            zipfile.ZipFile(io.BytesIO(data)).read(
+                "manifest_dreamsort.json").decode(),
+            "manifest_dreamsort.json")
         self.assertEqual(manifest["id"], "bootleg/forge-2-1-0-mods")
         self.assertEqual(warnings, [])
         path = os.path.join(folder, "forge.zip")
@@ -230,8 +231,9 @@ class GitHubDemoDataTests(unittest.TestCase):
         data = urllib.request.urlopen(release["assets"][0]["url"],
                                       timeout=5).read()
         manifest, warnings = parse_manifest_text(
-            zipfile.ZipFile(io.BytesIO(data)).read("manifest.json").decode(),
-            "manifest.json")
+            zipfile.ZipFile(io.BytesIO(data)).read(
+                "manifest_dreamsort.json").decode(),
+            "manifest_dreamsort.json")
         self.assertEqual(warnings, [])
         self.assertTrue(manifest["id"].startswith("bootleg/"))
         cover = self.client.cover_image("Handburger", "Bootleg-Mod")
