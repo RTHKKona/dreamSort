@@ -130,12 +130,9 @@ class _RotatingFileHandler(RotatingFileHandler):
 
 
 def default_log_dir():
-    # same base the frozen config uses: the folder holding the exe
-    if getattr(sys, "frozen", False):
-        from .storage import app_root
-        return app_root()
-    # project root when running from source
-    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # same folder as config: app folder when portable, user data folder otherwise
+    from .storage import config_path
+    return os.path.dirname(config_path())
 
 
 def _is_admin():

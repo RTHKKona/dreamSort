@@ -366,6 +366,9 @@ class ViewSelectionMixin:
 
         menu.addAction(i18n.t("menu.open_mod_folder"),
                        lambda: self._open_mod_folder(mod_id))
+        if not multi:
+            menu.addAction(i18n.t("menu.trim"),
+                           lambda: self._trim_mod(mod_id))
 
         record = self._mod_record(mod_id)
         if record and record.get("gb_mod_id"):
@@ -485,6 +488,16 @@ class ViewSelectionMixin:
         menu = QMenu(self)
         self._build_row_context_menu(menu, mod_id, reorder_body)
         menu.exec(global_pos)
+
+    def _trim_mod(self, mod_id):
+        folder = self._module_folder(mod_id) if self.mode == "recomp" else None
+        if not folder:
+            folder = self._mod_folder(mod_id)
+        if not folder or not os.path.isdir(folder):
+            dialogs.warn(self, i18n.t("error.title.not_found"),
+                         i18n.t("error.msg.no_folder_loaded"))
+            return
+        self.open_arcbarber(mode="trim", sources=[folder])
 
     def _delete_mod(self, mod_id):
         if self._delete_mod_path(mod_id):

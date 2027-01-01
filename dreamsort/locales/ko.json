@@ -422,6 +422,7 @@
     "menu.enable_selected": "선택 항목 활성화 ({count})",
     "menu.disable_selected": "선택 항목 비활성화 ({count})",
     "menu.open_mod_folder": "모드 폴더 열기",
+    "menu.trim": "arcBarber로 트림…",
     "menu.update": "업데이트…",
     "menu.open_mod_page": "모드 페이지 열기",
     "menu.link_gb": "GameBanana에 연결…",

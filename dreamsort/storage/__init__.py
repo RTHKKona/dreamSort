@@ -55,30 +55,39 @@ def _writable_directory(path):
         return False
 
 
-def _user_config_dir():
+def _portable_root(root):
+    # portable archives ship downloads/ and update_cache/ beside the app
+    return all(os.path.isdir(os.path.join(root, name))
+               for name in ("downloads", "update_cache"))
+
+
+def _user_data_dir():
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    else:
-        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
-            os.path.expanduser("~"), ".config")
-    return os.path.join(base, "dreamSort")
+        return os.path.join(base, "dreamSort")
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "dreamsort")
 
 
 def config_path():
-    # portable config when the app folder is writable; user folder otherwise
+    # frozen Linux keeps data in the user folder unless a portable folder
+    # (downloads + update_cache beside the app) ships with it
     global _config_path_cache
     if _config_path_cache is not None:
         return _config_path_cache
     root = app_root()
-    if _writable_directory(root):
+    portable = (os.name == "nt" or not getattr(sys, "frozen", False)
+                or _portable_root(root))
+    if portable and _writable_directory(root):
         _config_path_cache = os.path.join(root, "config.json")
-    else:
-        folder = _user_config_dir()
-        try:
-            os.makedirs(folder, exist_ok=True)
-        except OSError:
-            pass
-        _config_path_cache = os.path.join(folder, "config.json")
+        return _config_path_cache
+    folder = _user_data_dir()
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        pass
+    _config_path_cache = os.path.join(folder, "config.json")
     return _config_path_cache
 
 

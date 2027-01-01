@@ -52,34 +52,60 @@ def is_process_running(process_name):
     except (subprocess.CalledProcessError, FileNotFoundError):
         return False
 
+def _bundle_roots():
+    roots = []
+    for value in (getattr(sys, "_MEIPASS", ""), os.environ.get("APPDIR", "")):
+        if value:
+            roots.append(os.path.realpath(value))
+    return roots
+
+
+def _is_appimage_mount(path):
+    # stale mounts linger after the updater relaunches a new AppImage
+    parts = path.replace("\\", "/").split("/")
+    return any(part.startswith(".mount_")
+               or part.startswith("appimage_extracted_") for part in parts)
+
+
+def _host_paths(value, roots):
+    kept = []
+    for entry in str(value or "").split(os.pathsep):
+        if not entry:
+            continue
+        path = os.path.realpath(entry)
+        in_bundle = any(path == root or path.startswith(root + os.sep)
+                        for root in roots)
+        if in_bundle or _is_appimage_mount(path):
+            continue
+        kept.append(entry)
+    return kept
+
+
 def external_env():
     # frozen builds prepend bundled libraries to child processes; system
     # openers must load the host libraries instead of the AppImage copies
     env = os.environ.copy()
     if not sys.platform.startswith("linux"):
         return env
-    if "LD_LIBRARY_PATH_ORIG" in env:
-        env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
-    else:
+    roots = _bundle_roots()
+    lib_path = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if lib_path is None:
         env.pop("LD_LIBRARY_PATH", None)
-    env.pop("LD_LIBRARY_PATH_ORIG", None)
-    bundle = getattr(sys, "_MEIPASS", "")
-    if bundle:
-        root = os.path.realpath(bundle)
-        for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
-            value = env.get(key)
-            if not value:
-                continue
-            kept = []
-            for entry in value.split(os.pathsep):
-                path = os.path.realpath(entry)
-                if path == root or path.startswith(root + os.sep):
-                    continue
-                kept.append(entry)
-            if kept:
-                env[key] = os.pathsep.join(kept)
-            else:
-                env.pop(key, None)
+    else:
+        kept = _host_paths(lib_path, roots)
+        if kept:
+            env["LD_LIBRARY_PATH"] = os.pathsep.join(kept)
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
+        value = env.get(key)
+        if not value:
+            continue
+        kept = _host_paths(value, roots)
+        if kept:
+            env[key] = os.pathsep.join(kept)
+        else:
+            env.pop(key, None)
     return env
 
 

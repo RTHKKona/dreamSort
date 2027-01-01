@@ -336,6 +336,29 @@ class ExternalOpenTests(unittest.TestCase):
                 patch.object(files.sys, "platform", "linux"):
             self.assertNotIn("LD_LIBRARY_PATH", files.external_env())
 
+    def test_external_env_drops_stale_appimage_mount_libraries(self):
+        bundle = os.path.join(self.tmp, "new-mount", "_internal")
+        stale = os.path.join(self.tmp, ".mount_dreamSold123", "_internal")
+        host = os.path.join(self.tmp, "host-libs")
+        original = {
+            "LD_LIBRARY_PATH": os.pathsep.join([bundle, host]),
+            "LD_LIBRARY_PATH_ORIG": os.pathsep.join(
+                [stale, os.path.join(stale, "PySide6")]),
+        }
+        with patch.dict(files.os.environ, original, clear=True), \
+                patch.object(files.sys, "platform", "linux"), \
+                patch.object(files.sys, "_MEIPASS", bundle, create=True):
+            result = files.external_env()
+        self.assertNotIn("LD_LIBRARY_PATH", result)
+        self.assertNotIn("LD_LIBRARY_PATH_ORIG", result)
+
+        original["LD_LIBRARY_PATH_ORIG"] = os.pathsep.join([host, stale])
+        with patch.dict(files.os.environ, original, clear=True), \
+                patch.object(files.sys, "platform", "linux"), \
+                patch.object(files.sys, "_MEIPASS", bundle, create=True):
+            result = files.external_env()
+        self.assertEqual(result["LD_LIBRARY_PATH"], host)
+
     def test_open_paths_use_sanitized_env_and_fallback(self):
         folder = os.path.join(self.tmp, "mods")
         os.makedirs(folder)

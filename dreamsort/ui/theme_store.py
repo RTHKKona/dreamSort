@@ -414,8 +414,8 @@ def themes_dir(create=False):
     if override:
         root = os.path.abspath(override)
     else:
-        from ..storage import app_root
-        root = os.path.join(app_root(), "themes")
+        from ..storage import config_path
+        root = os.path.join(os.path.dirname(config_path()), "themes")
     if create:
         try:
             os.makedirs(root, exist_ok=True)

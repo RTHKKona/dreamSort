@@ -422,6 +422,7 @@
     "menu.enable_selected": "啟用所選 ({count})",
     "menu.disable_selected": "停用所選 ({count})",
     "menu.open_mod_folder": "開啟模組資料夾",
+    "menu.trim": "用 arcBarber 裁切…",
     "menu.update": "更新…",
     "menu.open_mod_page": "開啟模組頁面",
     "menu.link_gb": "連結至 GameBanana…",

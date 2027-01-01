@@ -12,7 +12,7 @@ from PySide6.QtCore import QBuffer, QIODevice, QPoint
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QImage,
 )
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QToolButton
 
 from dreamsort.ui import download_center
 from dreamsort.ui import scale as ui_scale
@@ -266,6 +266,30 @@ class DownloadCenterCardsTest(unittest.TestCase):
                     self.assertEqual(side, ui_scale.px(16))
                     self.assertGreaterEqual(
                         button.width(), side + 2 * ui_scale.px(8))
+        finally:
+            ui_scale.apply_scale(old, self.app)
+            dialog.dispose()
+            self.pump(0.2)
+
+    def test_search_icon_button_is_centered_at_every_scale(self):
+        old = ui_scale.current_percent()
+        dialog = self.open_dialog("cards3")
+        try:
+            for percent in (100, 125, 150):
+                ui_scale.apply_scale(percent, self.app)
+                self.app.processEvents()
+                self.pump(0.05)
+                edit = dialog.gb_pane.search_edit
+                buttons = edit.findChildren(QToolButton)
+                self.assertTrue(buttons)
+                geom = buttons[0].geometry()
+                top = geom.top()
+                bottom = edit.height() - geom.top() - geom.height()
+                self.assertGreaterEqual(top, 0, "search icon button clipped at top")
+                self.assertGreaterEqual(bottom, 0, "search icon button clipped at bottom")
+                self.assertLessEqual(abs(top - bottom), 1)
+                self.assertGreaterEqual(geom.left(), 0)
+                self.assertLessEqual(geom.right(), edit.width())
         finally:
             ui_scale.apply_scale(old, self.app)
             dialog.dispose()

@@ -123,9 +123,13 @@ class PresetClassifyTests(unittest.TestCase):
         self.assertEqual(mod_presets.classify({
             "gb_category": "Unknown Leaf",
             "gb_super_category": "Visuals"}), "textures")
-        self.assertIsNone(mod_presets.classify({
+        self.assertEqual(mod_presets.classify({
             "gb_category": "Unknown Leaf",
-            "gb_super_category": "Content"}))
+            "gb_super_category": "Content"}), "gameplay")
+        self.assertEqual(mod_presets.classify({
+            "gb_super_category": "Equipment"}), "weapons")
+        self.assertEqual(mod_presets.classify({
+            "gb_super_category": "Technical"}), "frameworks")
         self.assertEqual(mod_presets.classify({"gb_category": "Skins"}),
                          "skins")
         self.assertEqual(mod_presets.classify({"gb_category": "Monsters"}),
@@ -160,6 +164,45 @@ class PresetClassifyTests(unittest.TestCase):
             {"gb_super_category": "MHXX-Recomp"}), "MHXX")
         self.assertIsNone(mod_presets.classify(
             {"gb_category": "MHXX-Recomp", "gb_mod_id": "732712"}))
+
+    def test_active_gamebanana_roots_and_leaves_are_classified(self):
+        # live MHGU category tree (2027-01-01), excluding blocked MHXX-Recomp
+        roots = {
+            "Content": "gameplay", "Equipment": "weapons",
+            "Gameplay": "gameplay", "Interface": "ui", "Joke/Funny": "joke",
+            "Music": "music", "Other/Misc": "qol", "Technical": "frameworks",
+            "Visuals": "textures",
+        }
+        leaves = {
+            ("Content", "Custom Maps"): "quests",
+            ("Content", "Followers"): "follower",
+            ("Content", "Monsters"): "monsters",
+            ("Content", "Palicoes"): "follower",
+            ("Content", "Quests"): "quests",
+            ("Equipment", "Armours"): "skins",
+            ("Equipment", "Items"): "qol",
+            ("Equipment", "Weapons"): "weapons",
+            ("Gameplay", "Bugfixes"): "bugfixes",
+            ("Gameplay", "FPS"): "qol",
+            ("Gameplay", "Mechanics"): "gameplay",
+            ("Gameplay", "Quality-of-Life"): "qol",
+            ("Interface", "Localization"): "ui",
+            ("Interface", "UI"): "ui",
+            ("Technical", "Compatibility Patches"): "bugfixes",
+            ("Technical", "Libraries"): "frameworks",
+            ("Visuals", "EFX"): "textures",
+            ("Visuals", "Models"): "textures",
+            ("Visuals", "Overhaul"): "textures",
+            ("Visuals", "Skins"): "skins",
+            ("Visuals", "Textures"): "textures",
+        }
+        for super_category, folder in roots.items():
+            self.assertEqual(mod_presets.classify({
+                "gb_super_category": super_category}), folder, super_category)
+        for (super_category, category), folder in leaves.items():
+            self.assertEqual(mod_presets.classify({
+                "gb_category": category,
+                "gb_super_category": super_category}), folder, category)
 
     def test_real_modlist_names_are_classified(self):
         cases = {

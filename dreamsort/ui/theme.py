@@ -254,6 +254,17 @@ QToolButton {
 QToolButton:hover   { background: $surfaceHover; border-color: $borderHover; }
 QToolButton:pressed { background: $surfacePressed; }
 QToolButton::menu-indicator { image: none; width: 0px; }
+/* line edit action buttons are QToolButtons: no padding or min-height */
+QLineEdit QToolButton {
+    background: transparent;
+    color: $text;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    min-height: 0;
+}
+QLineEdit QToolButton:hover { background: transparent; }
+QLineEdit QToolButton:pressed { background: $surfacePressed; }
 
 QPushButton[kbFocus="true"], QToolButton[kbFocus="true"] {
     border: 2px solid $focus;

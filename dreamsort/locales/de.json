@@ -432,6 +432,7 @@
     "menu.enable_selected": "Ausgewählte aktivieren ({count})",
     "menu.disable_selected": "Ausgewählte deaktivieren ({count})",
     "menu.open_mod_folder": "Mod-Ordner öffnen",
+    "menu.trim": "Mit arcBarber trimmen…",
     "menu.update": "Aktualisieren…",
     "menu.open_mod_page": "Mod-Seite öffnen",
     "menu.link_gb": "Mit GameBanana verknüpfen…",

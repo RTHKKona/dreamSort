@@ -342,7 +342,7 @@ class _ArcBarberWorker(Worker):
 class ArcBarberDialog(QDialog):
     # arcBarber v2 window: pick a cut, fill the fields, run and read the log
 
-    def __init__(self, parent=None, game_root="", mode="trim"):
+    def __init__(self, parent=None, game_root="", mode="trim", sources=None):
         super().__init__(parent)
         self.setWindowTitle("arcBarber v2")
         self.setModal(True)
@@ -509,6 +509,8 @@ class ArcBarberDialog(QDialog):
                 form.set_value("game", self._game_root)
             if form.has_field("out") and default_out:
                 form.set_value("out", default_out)
+            if form.has_field("mods") and sources:
+                form.set_value("mods", sources)
 
         prefs = self._load_prefs()
         saved_root = expand_path(str(prefs.get("modpack_root") or ""))

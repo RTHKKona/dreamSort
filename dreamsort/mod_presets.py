@@ -120,6 +120,7 @@ ADOPT_ALIASES = {
 # GameBanana MHGU category -> preset key; parents act as fallbacks
 CATEGORY_FOLDERS = {
     # Content
+    "content": "gameplay",
     "custom map": "quests",
     "custom maps": "quests",
     "follower": "follower",
@@ -133,6 +134,7 @@ CATEGORY_FOLDERS = {
     # Equipment
     "armour": "skins",
     "armours": "skins",
+    "equipment": "weapons",
     "item": "qol",
     "items": "qol",
     "weapon": "weapons",
@@ -154,6 +156,7 @@ CATEGORY_FOLDERS = {
     "compatibility patches": "bugfixes",
     "libraries": "frameworks",
     "library": "frameworks",
+    "technical": "frameworks",
     # Visuals
     "efx": "textures",
     "model": "textures",

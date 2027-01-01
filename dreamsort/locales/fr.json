@@ -432,6 +432,7 @@
     "menu.enable_selected": "Activer la sélection ({count})",
     "menu.disable_selected": "Désactiver la sélection ({count})",
     "menu.open_mod_folder": "Ouvrir le dossier du mod",
+    "menu.trim": "Découper avec arcBarber…",
     "menu.update": "Mettre à jour…",
     "menu.open_mod_page": "Ouvrir la page du mod",
     "menu.link_gb": "Lier à GameBanana…",

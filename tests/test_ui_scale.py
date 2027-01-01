@@ -250,8 +250,8 @@ class ConfigFallbackTests(unittest.TestCase):
             expected = os.path.join(self.tmp, "dreamSort", "config.json")
         else:
             env_patch = patch.dict(
-                os.environ, {"XDG_CONFIG_HOME": self.tmp})
-            expected = os.path.join(self.tmp, "dreamSort", "config.json")
+                os.environ, {"XDG_DATA_HOME": self.tmp})
+            expected = os.path.join(self.tmp, "dreamsort", "config.json")
         with env_patch:
             storage._config_path_cache = None
             storage._writable_directory = lambda _path: False
@@ -259,6 +259,64 @@ class ConfigFallbackTests(unittest.TestCase):
             self.assertEqual(path, expected)
             storage.write_config({"mode": "eden", "remember_mode": True})
             self.assertEqual(storage.read_config()["mode"], "eden")
+
+    def test_linux_frozen_appimage_uses_xdg_data_dir(self):
+        from dreamsort import app_logging
+        from dreamsort.app_update import settings as update_settings
+        from dreamsort.ui import theme_store
+        apps = os.path.join(self.tmp, "Applications")
+        os.makedirs(os.path.join(apps, "update_cache"))
+        exe = os.path.join(apps, "dreamSort-8.1.4-x86_64.AppImage")
+        with open(exe, "w", encoding="utf-8") as handle:
+            handle.write("")
+        data = os.path.join(self.tmp, "xdg-data")
+        extra = {
+            "XDG_DATA_HOME": data,
+            "XDG_CONFIG_HOME": os.path.join(self.tmp, "xdg-config"),
+        }
+        with patch.object(storage.os, "name", "posix"), \
+                patch.object(storage.sys, "frozen", True, create=True), \
+                patch.object(storage.sys, "executable", exe), \
+                patch.dict(os.environ, extra, clear=False):
+            for key in ("APPDIR", "APPIMAGE", "DREAMSORT_THEMES_DIR",
+                        "DREAMSORT_UPDATE_ROOT"):
+                os.environ.pop(key, None)
+            storage._config_path_cache = None
+            path = storage.config_path()
+            self.assertEqual(
+                path, os.path.join(data, "dreamsort", "config.json"))
+            self.assertFalse(os.path.exists(os.path.join(apps, "config.json")))
+            self.assertEqual(app_logging.default_log_dir(),
+                             os.path.dirname(path))
+            self.assertEqual(theme_store.themes_dir(),
+                             os.path.join(os.path.dirname(path), "themes"))
+            self.assertEqual(update_settings.app_dir(),
+                             os.path.dirname(path))
+            self.assertEqual(update_settings.state_dir(),
+                             os.path.dirname(path))
+            storage.write_config({"mode": "ryujinx", "remember_mode": True})
+            self.assertTrue(os.path.isfile(path))
+            self.assertEqual(storage.read_config()["mode"], "ryujinx")
+
+    def test_linux_frozen_portable_folder_stays_beside_app(self):
+        apps = os.path.join(self.tmp, "Portable")
+        os.makedirs(os.path.join(apps, "downloads"))
+        os.makedirs(os.path.join(apps, "update_cache"))
+        exe = os.path.join(apps, "dreamSort-linux-x64")
+        with open(exe, "w", encoding="utf-8") as handle:
+            handle.write("")
+        data = os.path.join(self.tmp, "xdg-data")
+        with patch.object(storage.os, "name", "posix"), \
+                patch.object(storage.sys, "frozen", True, create=True), \
+                patch.object(storage.sys, "executable", exe), \
+                patch.dict(os.environ, {"XDG_DATA_HOME": data}, clear=False):
+            for key in ("APPDIR", "APPIMAGE"):
+                os.environ.pop(key, None)
+            storage._config_path_cache = None
+            path = storage.config_path()
+            self.assertEqual(path, os.path.join(apps, "config.json"))
+            self.assertFalse(os.path.exists(
+                os.path.join(data, "dreamsort", "config.json")))
 
 class ToolbarButtonAlignmentTests(unittest.TestCase):
     @classmethod

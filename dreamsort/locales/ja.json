@@ -422,6 +422,7 @@
     "menu.enable_selected": "選択を有効化 ({count})",
     "menu.disable_selected": "選択を無効化 ({count})",
     "menu.open_mod_folder": "モッドフォルダーを開く",
+    "menu.trim": "arcBarberでトリム…",
     "menu.update": "更新…",
     "menu.open_mod_page": "モッドページを開く",
     "menu.link_gb": "GameBanana にリンク…",

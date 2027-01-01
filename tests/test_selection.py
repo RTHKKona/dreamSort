@@ -4,12 +4,13 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
 from dreamsort import i18n
 from dreamsort.analyzers.eden import EdenAnalyzer
@@ -58,12 +59,6 @@ class _ViewCase(unittest.TestCase):
     def row_key(row):
         return row.key if isinstance(row, FileRow) else row.mod_id
 
-
-class DetailsDeselectTests(_ViewCase):
-    def placeholder_text(self, view):
-        widget = view.details._layout.itemAt(0).widget()
-        return widget.text() if widget is not None else ""
-
     def make_ryujinx_view(self):
         root = tempfile.mkdtemp()
         mods = os.path.join(root, "mods", "contents", "0100770008DD8000")
@@ -78,6 +73,12 @@ class DetailsDeselectTests(_ViewCase):
         view.populate_mod_list()
         self.app.processEvents()
         return view
+
+
+class DetailsDeselectTests(_ViewCase):
+    def placeholder_text(self, view):
+        widget = view.details._layout.itemAt(0).widget()
+        return widget.text() if widget is not None else ""
 
     def test_clicking_selected_mod_again_clears_details(self):
         view = self.make_ryujinx_view()
@@ -397,6 +398,64 @@ class KeyboardNavTests(_ViewCase):
             self.assertEqual(view.selected_files, set())
             self.assertFalse(cheat_row.property("selected"))
             self.assertEqual(view.current_details_mod, "ModB")
+        finally:
+            self.close_view(view)
+
+class TrimContextMenuTests(_ViewCase):
+    def test_trim_action_passes_mod_folder_to_arcbarber(self):
+        view = self.make_ryujinx_view()
+        try:
+            folder = os.path.join(view.emulator.mods_path, "ModA")
+            menu = QMenu(view)
+            view._build_row_context_menu(menu, "ModA")
+            action = next(a for a in menu.actions()
+                          if a.text() == i18n.t("menu.trim"))
+            calls = []
+
+            class FakeDialog:
+                def __init__(self, parent=None, game_root="", mode="trim",
+                             sources=None):
+                    calls.append((mode, list(sources or [])))
+
+                def exec(self):
+                    return 0
+
+                def deleteLater(self):
+                    pass
+
+            with patch("dreamsort.ui.view.scanning.ArcBarberDialog",
+                       FakeDialog):
+                action.trigger()
+            self.assertEqual(calls, [("trim", [folder])])
+        finally:
+            self.close_view(view)
+
+    def test_trim_dialog_starts_in_trim_mode_with_sources(self):
+        from dreamsort.ui.arcbarber_dialog import ArcBarberDialog
+        view = self.make_ryujinx_view()
+        try:
+            folder = os.path.join(view.emulator.mods_path, "ModA")
+            dialog = ArcBarberDialog(view, game_root="", mode="trim",
+                                     sources=[folder])
+            try:
+                self.assertEqual(dialog._current_mode, "trim")
+                self.assertEqual(
+                    dialog._forms["trim"].values()["mods"], [folder])
+            finally:
+                dialog.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+                self.app.processEvents()
+        finally:
+            self.close_view(view)
+
+    def test_trim_hidden_for_multi_selection(self):
+        view = self.make_ryujinx_view()
+        try:
+            view.selected_mods = {"ModA", "ModB"}
+            menu = QMenu(view)
+            view._build_row_context_menu(menu, "ModA")
+            texts = [action.text() for action in menu.actions()]
+            self.assertNotIn(i18n.t("menu.trim"), texts)
         finally:
             self.close_view(view)
 

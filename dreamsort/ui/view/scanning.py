@@ -367,8 +367,9 @@ class ViewScanMixin:
         else:
             dialogs.warn(self, i18n.t("error.title.not_found"), i18n.t("error.msg.no_folder_loaded"))
 
-    def open_arcbarber(self):
-        dialog = ArcBarberDialog(self, game_root=self._arcbarber_game_root())
+    def open_arcbarber(self, mode="trim", sources=None):
+        dialog = ArcBarberDialog(self, game_root=self._arcbarber_game_root(),
+                                 mode=mode, sources=sources)
         dialog.exec()
         dialog.deleteLater()
 

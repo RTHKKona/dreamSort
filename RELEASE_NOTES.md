@@ -1,2 +1,4 @@
-- Fixed the content-folder installation picker for mutually exclusive mod bundles (such as Titanbreak difficulty packs): ticking a variant now switches directly to it instead of greying out every other option, and only one variant can be selected at a time.
-- Added Select All and Select None buttons to the content-folder and file selection dialogs, translated into all 9 supported languages.
+- Centered the mod downloader search icon so it no longer clips into the bottom edge at any UI scale.
+- Added a Trim with arcBarber option to the mod right-click menu that opens Trim mode with the mod folder preselected.
+- Mapped the remaining GameBanana MHGU mod categories, adding Content, Equipment and Technical super-category fallbacks while keeping MHXX-Recomp blocked.
+- Linux AppImage builds now keep config, logs, themes, downloads and update cache under `~/.local/share/dreamsort` (or `$XDG_DATA_HOME/dreamsort`) unless run from a portable folder, and external openers no longer inherit bundled or stale AppImage libraries.

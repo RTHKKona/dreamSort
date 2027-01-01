@@ -35,8 +35,8 @@ def save_settings(settings):
 
 
 def app_dir():
-    from ..storage import app_root
-    return app_root()
+    from ..storage import config_path
+    return os.path.dirname(config_path())
 
 
 def state_dir():
