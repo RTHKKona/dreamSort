@@ -1,4 +1,2 @@
-- Centered the mod downloader search icon so it no longer clips into the bottom edge at any UI scale.
-- Added a Trim with arcBarber option to the mod right-click menu that opens Trim mode with the mod folder preselected.
-- Mapped the remaining GameBanana MHGU mod categories, adding Content, Equipment and Technical super-category fallbacks while keeping MHXX-Recomp blocked.
-- Linux AppImage builds now keep config, logs, themes, downloads and update cache under `~/.local/share/dreamsort` (or `$XDG_DATA_HOME/dreamsort`) unless run from a portable folder, and external openers no longer inherit bundled or stale AppImage libraries.
+- Added a CI warning when app files change since the last release tag without updating RELEASE_NOTES.md.
+- Clarified the Linux external opener environment rules in code and split their tests into named cases.

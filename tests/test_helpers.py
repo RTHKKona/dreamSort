@@ -312,7 +312,7 @@ class ExternalOpenTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="ds_test_open_")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
-    def test_external_env_sanitizes_linux_bundle(self):
+    def test_external_env_filters_bundle_paths_from_origin(self):
         bundle = os.path.join(self.tmp, "_internal")
         bundled = os.path.join(bundle, "PySide6", "Qt", "plugins")
         host = os.path.join(self.tmp, "host-plugins")
@@ -331,6 +331,9 @@ class ExternalOpenTests(unittest.TestCase):
         self.assertEqual(result["QT_PLUGIN_PATH"], host)
         self.assertNotIn("QT_QPA_PLATFORM_PLUGIN_PATH", result)
 
+    def test_external_env_without_origin_drops_library_path(self):
+        bundle = os.path.join(self.tmp, "_internal")
+        bundled = os.path.join(bundle, "PySide6", "Qt", "plugins")
         with patch.dict(files.os.environ,
                         {"LD_LIBRARY_PATH": bundled}, clear=True), \
                 patch.object(files.sys, "platform", "linux"):

@@ -84,6 +84,8 @@ def _host_paths(value, roots):
 def external_env():
     # frozen builds prepend bundled libraries to child processes; system
     # openers must load the host libraries instead of the AppImage copies
+    # rules: no LD_LIBRARY_PATH_ORIG drops LD_LIBRARY_PATH; entries inside
+    # bundle roots or an AppImage mount are filtered from every kept variable
     env = os.environ.copy()
     if not sys.platform.startswith("linux"):
         return env

@@ -82,6 +82,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main
 
+      # warning only: user-facing changes since the last tag should update
+      # RELEASE_NOTES.md because the release body is read from that file
+      - name: Warn if release notes are stale
+        shell: bash
+        run: python scripts/check_release_notes.py
+
       - name: Bump version
         id: bump
         shell: bash
